@@ -268,7 +268,7 @@ const initialize = () => {
   initNodeManager();
   systemInfo.initialize();
   processExit.initialize();
-  processExit.registerExitHandler(onExit);
+  processExit.registerExitHandler(fullQuit);
   monitor.initialize();
   cronJobs.initialize();
   i18nMain.initialize();

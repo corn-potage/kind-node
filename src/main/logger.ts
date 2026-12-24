@@ -4,6 +4,16 @@ import { createLogger, format, transports } from 'winston';
 
 // import DailyRotateFile from 'winston-daily-rotate-file';
 
+// The terminal that started the app can close while the app is still running.
+// Writing to it then fails with EPIPE, which would crash the app if not handled.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') {
+      throw err;
+    }
+  });
+}
+
 const logsPath = path.join(app.getPath('userData'), 'logs');
 console.log('set log path to: ', logsPath);
 app.setAppLogsPath(logsPath);

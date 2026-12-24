@@ -77,7 +77,7 @@ const getControllerPackages = async (): Promise<NodeSpecification[]> => {
   const controllerPackages: NodeSpecification[] = (
     await httpGetJson(controllerPackagesApiURL, isHttp)
   ).data;
-  // simple validation (only for nicenode api, not user defined api)
+  // simple validation (only for kindnode api, not user defined api)
   const isEthereumPackageFound = controllerPackages.find(
     (spec) => spec.specId === 'ethereum',
   );
@@ -95,7 +95,7 @@ const getControllers = async (): Promise<NodeSpecification[]> => {
   const controllers: NodeSpecification[] = (
     await httpGetJson(controllersApiURL, isHttp)
   ).data;
-  // simple validation (only for nicenode api, not user defined api)
+  // simple validation (only for kindnode api, not user defined api)
   const isGethFound = controllers.find((spec) => spec.specId === 'geth');
   if (!isGethFound) {
     throw new Error('Geth controller not found in the controller packages API');

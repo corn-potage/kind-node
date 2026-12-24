@@ -37,7 +37,7 @@ export const getMainProcessUsage = (): any => {
 };
 
 export const getDebugInfo = (): any => {
-  return { niceNodeVersion: '0.0.0-zeta' };
+  return { kindNodeVersion: '0.0.0-zeta' };
 };
 
 export const checkSystemHardware = (): string[] => {

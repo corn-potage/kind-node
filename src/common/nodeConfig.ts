@@ -46,7 +46,7 @@ export type ConfigTranslation = {
   valuesJoinStr?: string;
   valuesWrapChar?: string;
   defaultValue?: ConfigValue;
-  niceNodeDefaultValue?: ConfigValue;
+  kindNodeDefaultValue?: ConfigValue;
   documentation?: string;
   infoDescription?: string;
   warning?: string;

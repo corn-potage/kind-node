@@ -118,7 +118,7 @@
         ]
       },
       "defaultValue": "Enabled",
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "documentation": "https://docs.teku.consensys.net/en/stable/Reference/CLI/CLI-Syntax/#rest-api-enabled"
     },
     "httpPort": {

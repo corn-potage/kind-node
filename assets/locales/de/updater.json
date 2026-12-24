@@ -1,10 +1,10 @@
 {
-  "UpdateAvailable": "Updates für NiceNode verfügbar",
-  "DownloadingUpdate": "NiceNode Update wird heruntergeladen...",
-  "UpdateNiceNode": "Möchten Sie NiceNode jetzt aktualisieren? NiceNode wird nach dem Herunterladen des Updates neu gestartet. Aktualisieren auf Version.",
+  "UpdateAvailable": "Updates für KindNode verfügbar",
+  "DownloadingUpdate": "KindNode Update wird heruntergeladen...",
+  "UpdateKindNode": "Möchten Sie KindNode jetzt aktualisieren? KindNode wird nach dem Herunterladen des Updates neu gestartet. Aktualisieren auf Version.",
   "Yes": "Ja",
   "No": "Nein",
   "NoUpdateAvailable": "Kein Update verfügbar",
-  "ErrorUpdating": "Entschuldigung, beim Aktualisieren von NiceNode ist ein Fehler aufgetreten",
-  "UnableToInstallUpdate": "Kann die neue Version von NiceNode nicht installieren. Sie können versuchen, die neue Version manuell unter {{downloadLink}} herunterzuladen"
+  "ErrorUpdating": "Entschuldigung, beim Aktualisieren von KindNode ist ein Fehler aufgetreten",
+  "UnableToInstallUpdate": "Kann die neue Version von KindNode nicht installieren. Sie können versuchen, die neue Version manuell unter {{downloadLink}} herunterzuladen"
 }

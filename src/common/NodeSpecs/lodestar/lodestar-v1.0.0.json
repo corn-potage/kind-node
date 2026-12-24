@@ -100,7 +100,7 @@
           }
         ]
       },
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "defaultValue": "Disabled"
     },
     "p2pPorts": {

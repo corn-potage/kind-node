@@ -11,7 +11,7 @@ import {
   runCommand as runPodmanCommand,
 } from './podman';
 
-const NICENODE_MACHINE_NAME = 'nicenode-machine';
+const KINDNODE_MACHINE_NAME = 'kindnode-machine';
 
 export const startOnMac = async (): Promise<any> => {
   logger.info('Podman startOnMac...');
@@ -35,15 +35,15 @@ export const startOnMac = async (): Promise<any> => {
     // todo: change volumes and disk-size as node storage paths change?
     // todoo: machine ls command
     //          if machine, yay? if not, start?
-    //          name machine nicenode-machine?
+    //          name machine kindnode-machine?
 
-    const isNiceNodeMachineCreated = await startMachineIfCreated();
+    const isKindNodeMachineCreated = await startMachineIfCreated();
     // todo: stop start other machine logic here
 
-    if (!isNiceNodeMachineCreated) {
+    if (!isKindNodeMachineCreated) {
       // Set disk size to 1.5TB for now (ok even though system disk is smaller)
       const diskSize = 1500;
-      const command = `machine init --rootful -v $HOME:$HOME -v /Volumes:/Volumes -v /private:/private -v /var/folders:/var/folders --cpus ${cpuCount} --memory ${memoryMBs} --disk-size ${diskSize} --now ${NICENODE_MACHINE_NAME}`;
+      const command = `machine init --rootful -v $HOME:$HOME -v /Volumes:/Volumes -v /private:/private -v /var/folders:/var/folders --cpus ${cpuCount} --memory ${memoryMBs} --disk-size ${diskSize} --now ${KINDNODE_MACHINE_NAME}`;
       // On macOS, external drives are mounted to /Volumes by default. Other volumes are Podman defaults.
       logger.info(`Podman startOnMac command: ${command}`);
       const machineInitOutput = await runPodmanCommand(command, true);
@@ -65,16 +65,16 @@ export const startOnWindows = async (): Promise<any> => {
     // the first time podman machine init is called, podman will install windows subsystem
     //  linux v2 and then require a restart
 
-    const isNiceNodeMachineCreated = await startMachineIfCreated();
+    const isKindNodeMachineCreated = await startMachineIfCreated();
 
-    if (!isNiceNodeMachineCreated) {
+    if (!isKindNodeMachineCreated) {
       // todoo?: prompt user for restart?
       // todoo?: save a settings flag to do something on restart?
 
       // Can't set podman machine hardware resources on Windows. WSL2 scales automatically.
       // (optionally, we could change a wslconfig file)
       const machineInitOutput = await runPodmanCommand(
-        `machine init --rootful --now ${NICENODE_MACHINE_NAME}`,
+        `machine init --rootful --now ${KINDNODE_MACHINE_NAME}`,
       );
       logger.info(`Start podman (machine init) output: ${machineInitOutput}`);
     }

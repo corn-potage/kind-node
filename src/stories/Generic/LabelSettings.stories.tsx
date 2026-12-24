@@ -27,7 +27,7 @@ export const About = {
             label: 'Launch on startup',
             value: <Toggle checked={true} />,
             description:
-              'NiceNode will automatically open when your computer starts up.',
+              'KindNode will automatically open when your computer starts up.',
             learnMoreLink: 'https://ethereum.org',
           },
           {

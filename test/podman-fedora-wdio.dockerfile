@@ -103,13 +103,13 @@ ENV _CONTAINERS_USERNS_CONFIGURED="" \
 # My additions to the podman official podman-in-podman image
 # can be built and run with:
 #   podman build -t podman-fedora-wdio -f ./test/podman-fedora-wdio.dockerfile .
-#   podman run --rm -v ./:/home/podman/nice-node -u podman podman-fedora-wdio
+#   podman run --rm -v ./:/home/podman/kind-node -u podman podman-fedora-wdio
 
 RUN dnf install -y nodejs npm git zip dpkg fakeroot rpmdevtools sudo
 RUN dnf install -y nss nss-tools libxcb xorg-x11-server-Xvfb dbus-devel atk-devel at-spi2-atk cups-libs gtk3-devel
 
-RUN mkdir /home/podman/nice-node
-WORKDIR /home/podman/nice-node
+RUN mkdir /home/podman/kind-node
+WORKDIR /home/podman/kind-node
 
 
 # Allow 'podman' user to run sudo without password (useful for manually installing packages)

@@ -42,7 +42,7 @@ export const FolderInputPrimary = {
   render: FolderTemplate,
 
   args: {
-    placeholder: '/Users/Danneh/Library/Application Library/NiceNode/nodes',
+    placeholder: '/Users/Danneh/Library/Application Library/KindNode/nodes',
     onClickChange: () => {
       alert('Platform specific user prompt to select a folder location');
     },

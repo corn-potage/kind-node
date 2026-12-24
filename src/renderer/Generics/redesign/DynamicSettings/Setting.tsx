@@ -54,8 +54,8 @@ const Setting = ({
   useEffect(() => {
     let newValue = currentValue;
     if (currentValue === undefined) {
-      if (configTranslation.niceNodeDefaultValue !== undefined) {
-        newValue = configTranslation.niceNodeDefaultValue;
+      if (configTranslation.kindNodeDefaultValue !== undefined) {
+        newValue = configTranslation.kindNodeDefaultValue;
       } else if (configTranslation.defaultValue !== undefined) {
         newValue = configTranslation.defaultValue;
       }

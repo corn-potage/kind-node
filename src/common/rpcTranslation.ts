@@ -13,12 +13,12 @@ export type RpcTranslation = {
   }[];
 };
 
-// export type NiceNodeRpcTranslation = {
+// export type KindNodeRpcTranslation = {
 //   peerCount?: RpcTranslation;
 //   sync?: RpcTranslation;
 // };
 
-export type NiceNodeRpcTranslation =
+export type KindNodeRpcTranslation =
   | 'eth-l1'
   | 'eth-l1-beacon'
   | 'eth-l2-op-stack'
@@ -32,7 +32,7 @@ export type NiceNodeRpcTranslation =
 //     sync?: RpcTranslation;
 //   };
 
-// export const BeaconNodeRpcTranslation: NiceNodeRpcTranslation = {
+// export const BeaconNodeRpcTranslation: KindNodeRpcTranslation = {
 //   peerCount: {
 //     request: {
 //       method: 'GET',
@@ -59,7 +59,7 @@ export type NiceNodeRpcTranslation =
 //   },
 // };
 
-// export const ExecutionNodeRpcTranslation: NiceNodeRpcTranslation = {
+// export const ExecutionNodeRpcTranslation: KindNodeRpcTranslation = {
 //   peerCount: {
 //     request: {
 //       method: 'POST',

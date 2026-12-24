@@ -16,7 +16,7 @@ import {
   REACT_DEVELOPER_TOOLS,
   installExtension,
 } from 'electron-extension-installer';
-import { setCorsForNiceNode } from './corsMiddleware';
+import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
@@ -58,7 +58,7 @@ if (isTest && process.env.TEST_ENV === 'wdio') {
 // }
 
 // fixPathEnvVar();
-logger.info(`NICENODE_ENV: ${process.env.NICENODE_ENV}`);
+logger.info(`KINDNODE_ENV: ${process.env.KINDNODE_ENV}`);
 logger.info(`MP_PROJECT_ENV: ${process.env.MP_PROJECT_ENV}`);
 
 const errorEventReporting = store.get(
@@ -69,7 +69,7 @@ if (errorEventReporting === null || errorEventReporting) {
     dsn: process.env.SENTRY_DSN,
     maxBreadcrumbs: 50,
     debug: process.env.NODE_ENV === 'development',
-    environment: process.env.NICENODE_ENV || 'development',
+    environment: process.env.KINDNODE_ENV || 'development',
   });
 }
 
@@ -149,7 +149,7 @@ export const createWindow = async () => {
   if (isLinux()) {
     const iconPath = isDevelopment
       ? 'assets/icon.png'
-      : '/usr/share/icons/hicolor/256x256/apps/nice-node.png';
+      : '/usr/share/icons/hicolor/256x256/apps/kind-node.png';
     browserWindowOptions.icon = iconPath;
   }
   mainWindow = new BrowserWindow(browserWindowOptions);
@@ -206,7 +206,7 @@ export const createWindow = async () => {
   });
 
   // Intercepts web requests from the UI an internet and sets origins
-  setCorsForNiceNode(mainWindow);
+  setCorsForKindNode(mainWindow);
 };
 
 /**

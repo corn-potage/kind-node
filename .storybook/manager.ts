@@ -1,6 +1,6 @@
 import { addons } from '@storybook/manager-api';
-import niceNodeTheme from './niceNodeTheme';
+import kindNodeTheme from './kindNodeTheme';
 
 addons.setConfig({
-  theme: niceNodeTheme,
+  theme: kindNodeTheme,
 });

@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "お使いのコンピュータは、選択したノードに対する推奨要件と照らし合わせてチェックされます。",
   "nodeRequirementsUnavailable": "要件は利用できません。ノードプロバイダにご確認ください。",
   "nodeRequirementsLearnMore": "要件について詳しく学ぶ",
-  "ThisSystemDoesNotMeetReqs": "この{{systemName}}はNiceNodeのシステム要件を満たしていません。"
+  "ThisSystemDoesNotMeetReqs": "この{{systemName}}はKindNodeのシステム要件を満たしていません。"
 }

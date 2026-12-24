@@ -2,7 +2,7 @@ import type { LabelValuesSectionItemsProps } from '../renderer/Generics/redesign
 import type { SystemRequirements } from './systemRequirements';
 
 import type { ConfigTranslationMap, ConfigValuesMap } from './nodeConfig';
-import type { NiceNodeRpcTranslation } from './rpcTranslation';
+import type { KindNodeRpcTranslation } from './rpcTranslation';
 
 export type ExecutionTypes = 'docker' | 'binary' | 'nodePackage';
 export type Architectures = 'amd64' | 'arm64';
@@ -16,7 +16,7 @@ export type Architectures = 'amd64' | 'arm64';
 export type BaseNodeExecution = {
   executionTypes: ExecutionTypes[];
   defaultExecutionType?: ExecutionTypes;
-  dataPath?: string; // defaults to NiceNode app route
+  dataPath?: string; // defaults to KindNode app route
   architectures?: { docker?: Architectures[]; binary?: Architectures[] };
   input?: {
     default?: string[];
@@ -95,13 +95,13 @@ export type NodeSpecification = {
   displayTagline?: string;
   execution: NodeExecution;
   systemRequirements?: SystemRequirements;
-  rpcTranslation?: NiceNodeRpcTranslation;
+  rpcTranslation?: KindNodeRpcTranslation;
   configTranslation?: ConfigTranslationMap;
   minorityClient?: boolean;
   nodeReleasePhase?: 'alpha' | 'beta';
-  // rpcTranslation?: NiceNodeRpcTranslation;
+  // rpcTranslation?: KindNodeRpcTranslation;
   // todo: define a standard for translating rpc calls for common node data
-  //  which NiceNode uses to show the state of the node.
+  //  which KindNode uses to show the state of the node.
   //  (ex. peers, syncing, latest block num, etc.)
   iconUrl?: string;
   category?: string;
@@ -137,12 +137,12 @@ export type NodePackageSpecification = {
   execution: NodePackageExecution;
   displayTagline?: string;
   systemRequirements?: SystemRequirements;
-  rpcTranslation?: NiceNodeRpcTranslation;
+  rpcTranslation?: KindNodeRpcTranslation;
   configTranslation?: ConfigTranslationMap;
   nodeReleasePhase?: 'alpha' | 'beta';
-  // rpcTranslation?: NiceNodeRpcTranslation;
+  // rpcTranslation?: KindNodeRpcTranslation;
   // todo: define a standard for translating rpc calls for common node data
-  //  which NiceNode uses to show the state of the node.
+  //  which KindNode uses to show the state of the node.
   //  (ex. peers, syncing, latest block num, etc.)
   iconUrl?: string;
   category?: string;

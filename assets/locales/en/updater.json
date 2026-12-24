@@ -1,10 +1,10 @@
 {
-  "UpdateAvailable": "Updates for NiceNode available",
-  "DownloadingUpdate": "Downloading NiceNode update...",
-  "UpdateNiceNode": "Do you want to update NiceNode now? NiceNode will restart after downloading the update. Update to version",
+  "UpdateAvailable": "Updates for KindNode available",
+  "DownloadingUpdate": "Downloading KindNode update...",
+  "UpdateKindNode": "Do you want to update KindNode now? KindNode will restart after downloading the update. Update to version",
   "Yes": "Yes",
   "No": "No",
   "NoUpdateAvailable": "No update available",
-  "ErrorUpdating": "Sorry, there was an error updating NiceNode",
-  "UnableToInstallUpdate": "Unable to install the new version of NiceNode. You can try downloading the new version manually at {{downloadLink}}"
+  "ErrorUpdating": "Sorry, there was an error updating KindNode",
+  "UnableToInstallUpdate": "Unable to install the new version of KindNode. You can try downloading the new version manually at {{downloadLink}}"
 }

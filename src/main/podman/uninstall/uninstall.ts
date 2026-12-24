@@ -1,6 +1,6 @@
 import logger from '../../logger';
 import * as platform from '../../platform';
-import { removeNiceNodeMachine } from '../machine';
+import { removeKindNodeMachine } from '../machine';
 import uninstallOnLinux from './uninstallOnLinux';
 import uninstallOnMac from './uninstallOnMac';
 import uninstallOnWindows from './uninstallOnWindows';
@@ -8,8 +8,8 @@ import uninstallOnWindows from './uninstallOnWindows';
 const uninstallPodman = async (): Promise<boolean | { error: string }> => {
   logger.info('Starting podman uninstall...');
 
-  // force stop and remove nicenode-machine
-  await removeNiceNodeMachine();
+  // force stop and remove kindnode-machine
+  await removeKindNodeMachine();
 
   let result;
   if (platform.isMac()) {

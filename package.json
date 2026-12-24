@@ -1,9 +1,9 @@
 {
-  "name": "nice-node",
+  "name": "kind-node",
   "version": "6.4.4-alpha",
   "description": "Run a node at home, the easy way.",
-  "homepage": "https://nicenode.xyz",
-  "productName": "NiceNode",
+  "homepage": "https://github.com/corn-potage/kind-node",
+  "productName": "KindNode",
   "type": "module",
   "main": ".vite/build/main.js",
   "scripts": {
@@ -120,9 +120,8 @@
     "winston-transport": "^4.7.1"
   },
   "author": {
-    "name": "NiceNode LLC",
-    "email": "johns@nicenode.xyz",
-    "url": "http://nicenode.xyz"
+    "name": "corn-potage",
+    "url": "https://github.com/corn-potage"
   },
   "license": "MIT",
   "keywords": [
@@ -138,6 +137,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NiceNode/nice-node.git"
+    "url": "git+https://github.com/corn-potage/kind-node.git"
   }
 }

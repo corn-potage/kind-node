@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "Nach Updates suchen...",
-  "AboutNiceNode": "Über NiceNode",
-  "HideNiceNode": "NiceNode verbergen",
+  "AboutKindNode": "Über KindNode",
+  "HideKindNode": "KindNode verbergen",
   "Quit": "Beenden",
   "Edit": "Bearbeiten",
   "Undo": "Rückgängig",
@@ -18,7 +18,7 @@
   "Close": "Schließen",
   "Bring All to Front": "Alles in den Vordergrund",
   "Help": "Hilfe",
-  "NiceNodeWebsite": "NiceNode-Website",
+  "KindNodeWebsite": "KindNode-Website",
   "ReportAProblem": "Ein Problem melden",
   "RemoveAllNodesAndData": "Alle Knoten und Daten entfernen",
   "UninstallPodman": "Podman deinstallieren",

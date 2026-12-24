@@ -136,7 +136,7 @@ export const sendLogsToUI = (node: Node) => {
 
 /**
  * Called on app launch.
- * Check's node processes and updates internal NiceNode records.
+ * Check's node processes and updates internal KindNode records.
  */
 export const initialize = async () => {
   logger.info('initialize pm2 connection');
@@ -225,7 +225,7 @@ export const startProccess = async (
 
   // {
   //   script:
-  //     '/home/johns/.config/Electron/geth-linux-amd64-1.10.17-25c9b49f/geth --http --http.corsdomain nice-node://,http://localhost',
+  //     '/home/johns/.config/Electron/geth-linux-amd64-1.10.17-25c9b49f/geth --http --http.corsdomain kind-node://,http://localhost',
   //   name: 'gethpm2',
   // },
 };

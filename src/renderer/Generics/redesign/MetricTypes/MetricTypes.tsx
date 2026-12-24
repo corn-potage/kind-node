@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { NiceNodeRpcTranslation } from '../../../../common/rpcTranslation';
+import type { KindNodeRpcTranslation } from '../../../../common/rpcTranslation';
 import { Icon } from '../Icon/Icon';
 import { SYNC_STATUS } from '../consts';
 import {
@@ -35,7 +35,7 @@ export interface MetricTypesProps {
   statsType?: MetricStats;
   statsValue?: string | number;
   info?: string;
-  rpcTranslation?: NiceNodeRpcTranslation;
+  rpcTranslation?: KindNodeRpcTranslation;
 }
 
 const getStatusDetails = (statusValue: string, t: any) => {
@@ -96,7 +96,7 @@ const getStatsDetails = (
   statsType: MetricStats,
   statsValue: string | number,
   t: any,
-  rpcTranslation?: NiceNodeRpcTranslation,
+  rpcTranslation?: KindNodeRpcTranslation,
 ) => {
   switch (statsType) {
     case 'currentBlock':

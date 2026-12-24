@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Su computadora se comprueba con los requisitos recomendados para el nodo seleccionado.",
   "nodeRequirementsUnavailable": "Los requisitos no están disponibles. Por favor, compruebe con el proveedor del nodo.",
   "nodeRequirementsLearnMore": "Aprenda más sobre los requisitos",
-  "ThisSystemDoesNotMeetReqs": "Este {{systemName}} no cumple con los requisitos del sistema NiceNode."
+  "ThisSystemDoesNotMeetReqs": "Este {{systemName}} no cumple con los requisitos del sistema KindNode."
 }

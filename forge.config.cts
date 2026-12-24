@@ -19,12 +19,12 @@ console.log("forge.config.ts iconDir: ", iconDir);
 const packagerConfig: ForgePackagerOptions = {
   asar: true,
   icon: path.resolve(iconDir, '..', 'icon'),
-  executableName: 'nice-node', // required for linux?
-  appBundleId: 'org.jgr.NiceNode',
+  executableName: 'kind-node', // required for linux?
+  appBundleId: 'com.corn-potage.KindNode',
   protocols: [
     {
-      name: 'NiceNode Protocol',
-      schemes: ['nice-node'],
+      name: 'KindNode Protocol',
+      schemes: ['kind-node'],
     }
   ],
   appVersion: versionPostfix ? `${version}${versionPostfix}` : version
@@ -46,12 +46,12 @@ const commonLinuxConfig = {
     '32x32': path.resolve(iconDir, '32x32.png'),
     '16x16': path.resolve(iconDir, '16x16.png'),
   },
-  executableName: 'nice-node',
-  productName: 'NiceNode',
+  executableName: 'kind-node',
+  productName: 'KindNode',
   productDescription: "By running a node you become part of a global movement to decentralize a world of information. Prevent leaking your personal data to third party nodes. Ensure access when you need it, and don't be censored. Decentralization starts with you. Voice your choice, help your peers.",
-  maintainer: "NiceNode LLC <johns@nicenode.xyz>",
+  maintainer: 'corn-potage',
   categories: ['Utility', 'System', 'Network', 'Development'],
-  mimeType: ['application/x-nice-node', 'x-scheme-handler/nice-node'],
+  mimeType: ['application/x-kind-node', 'x-scheme-handler/kind-node'],
 }
 
 // skip signing & notarizing on local builds
@@ -82,11 +82,11 @@ const config: ForgeConfig = {
       name: '@electron-forge/maker-squirrel',
       platforms: ['win32'],
       config: (arch: string) => ({
-        name: 'nice-node',
-        authors: 'NiceNode LLC',
-        exe: 'nice-node.exe',
+        name: 'kind-node',
+        authors: 'corn-potage',
+        exe: 'kind-node.exe',
         noMsi: true,
-        setupExe: `NiceNode-${version}-windows-${arch}-setup.exe`,
+        setupExe: `KindNode-${version}-windows-${arch}-setup.exe`,
         setupIcon: path.resolve(iconDir, '..', 'icon.ico')
       }),
     },
@@ -104,7 +104,7 @@ const config: ForgeConfig = {
     new MakerDMG({
       background: './assets/dmg-background.tiff',
       // installer name. default includes version number in filename
-      // name: "NiceNode Installer",
+      // name: "KindNode Installer",
       icon: './assets/installer.icns',
       overwrite: true,
     }),
@@ -152,8 +152,8 @@ const config: ForgeConfig = {
       name: '@electron-forge/publisher-github',
       config: {
         repository: {
-          owner: 'NiceNode',
-          name: 'nice-node',
+          owner: 'corn-potage',
+          name: 'kind-node',
         },
         prerelease: true,
         generateReleaseNotes: true

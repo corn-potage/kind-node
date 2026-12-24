@@ -1,5 +1,5 @@
 import type { NodeId } from '../../../common/node';
-import type { NiceNodeRpcTranslation } from '../../../common/rpcTranslation';
+import type { KindNodeRpcTranslation } from '../../../common/rpcTranslation';
 import type { NodeBackgroundId } from '../../../renderer/assets/images/nodeBackgrounds';
 
 export interface ClientStatusProps {
@@ -53,7 +53,7 @@ export interface NodeOverviewProps {
   title: string;
   info: string;
   screenType: 'nodePackage' | 'client' | 'validator';
-  rpcTranslation: NiceNodeRpcTranslation;
+  rpcTranslation: KindNodeRpcTranslation;
   version?: string;
   status: ClientStatusProps;
   stats: ClientStatsProps;

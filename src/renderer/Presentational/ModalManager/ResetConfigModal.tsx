@@ -29,7 +29,7 @@ export const ResetConfigModal = ({ modalOnClose }: Props) => {
     } catch (err) {
       console.error(err);
       throw new Error(
-        'There was an error resetting config to default. Try again and please report the error to the NiceNode team in Discord.',
+        'There was an error resetting config to default. Try again and please report the error to the KindNode team in Discord.',
       );
     }
     modalOnClose();

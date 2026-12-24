@@ -5,7 +5,7 @@ export type NNEvent =
   | 'RemoveNodePackage'
   | 'InstalledPodman'
   | 'OpenAddNodeModal'
-  | 'UpdatedNiceNode'
+  | 'UpdatedKindNode'
   | 'UserCheckForUpdateNN'
   | 'DisablePreReleaseUpdates'
   | 'EnablePreReleaseUpdates'

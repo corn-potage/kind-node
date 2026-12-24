@@ -27,7 +27,7 @@ const defaultFormat = format.combine(format.timestamp(), format.prettyPrint());
 const logger = createLogger({
   level: 'info',
   format: defaultFormat,
-  defaultMeta: { service: 'nice-node-service' },
+  defaultMeta: { service: 'kind-node-service' },
   transports: [
     //
     // - Write all logs with importance level of `error` or less to `error.log`

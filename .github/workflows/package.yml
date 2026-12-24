@@ -59,7 +59,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           MP_PROJECT_TOKEN: ${{ secrets.MP_PROJECT_TOKEN }}
           MP_PROJECT_ENV: ${{ vars.MP_PROJECT_ENV }}
-          NICENODE_ENV: ${{ vars.NICENODE_ENV }}
+          KINDNODE_ENV: ${{ vars.KINDNODE_ENV }}
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         # cant be parallelized at the moment
         # https://github.com/electron/forge/pull/3519

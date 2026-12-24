@@ -3,7 +3,7 @@
 interface ImportMetaEnv {
   readonly VITE_APP_TITLE: string;
   readonly MP_PROJECT_ENV: string;
-  readonly NICENODE_ENV: string;
+  readonly KINDNODE_ENV: string;
   // more env variables...
 }
 

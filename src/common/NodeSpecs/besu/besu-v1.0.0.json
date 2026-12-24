@@ -136,7 +136,7 @@
         ]
       },
       "defaultValue": "Enabled",
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "documentation": "https://besu.hyperledger.org/en/stable/public-networks/reference/cli/options#rpc-http-enabled"
     },
     "engineRpc": {

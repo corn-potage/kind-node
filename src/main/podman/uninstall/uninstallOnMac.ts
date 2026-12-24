@@ -17,7 +17,7 @@ const uninstallOnMac = async (): Promise<boolean | { error: string }> => {
       `${userHome}/.local/share/containers`,
       `${userHome}/.config/containers`,
       `${userHome}/.ssh/*podman*`,
-      `${userHome}/.ssh/*nicenode*`,
+      `${userHome}/.ssh/*kindnode*`,
       '/private/etc/paths.d/podman-pkg',
       '/usr/local/podman',
       '/Library/LaunchDaemons/*podman*',

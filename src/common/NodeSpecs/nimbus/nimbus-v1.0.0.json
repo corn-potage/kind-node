@@ -114,7 +114,7 @@
           }
         ]
       },
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "defaultValue": "Enabled"
     },
     "httpPort": {

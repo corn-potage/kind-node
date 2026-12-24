@@ -41,14 +41,14 @@ beforeAll(async () => {
     return {
       app: {
         getAppPath: vi.fn(() => {
-          return '/we/out/here/nice-node';
+          return '/we/out/here/kind-node';
         }),
         getPath: vi.fn((pathName: string) => {
           return pathName;
         }),
         isPackaged: false,
         on: vi.fn(),
-        getName: () => 'NiceNode',
+        getName: () => 'KindNode',
       },
       powerMonitor: {
         isOnBatteryPower: vi.fn(),

@@ -20,7 +20,7 @@ export type FailSystemRequirementsData = {
 };
 
 /**
- *  These are the bare minimum system requirements for using NiceNode, primarily
+ *  These are the bare minimum system requirements for using KindNode, primarily
  *  running any type of container. The user may be able to navigate the app with requirements
  *  less than these.
  *  Right now it is just based on Podman requirements

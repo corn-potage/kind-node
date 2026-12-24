@@ -34,7 +34,7 @@ export const reportEvent = async (
 
 /**
  * Enable or disable remote event reporting service from in the front-end.
- * NiceNode may still log events locally for future debugging purposes.
+ * KindNode may still log events locally for future debugging purposes.
  */
 export const setRemoteEventReportingEnabled = async (isEnabled: boolean) => {
   console.log('setIsEventReportingEnabled: ', isEnabled);

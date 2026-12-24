@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "Vyhledat aktualizace...",
-  "AboutNiceNode": "O NiceNode",
-  "HideNiceNode": "Schovat NiceNode",
+  "AboutKindNode": "O KindNode",
+  "HideKindNode": "Schovat KindNode",
   "Quit": "Ukončit",
   "Edit": "Upravit",
   "Undo": "Zpět",
@@ -18,7 +18,7 @@
   "Close": "Zavřít",
   "Bring All to Front": "Přenést do popředí",
   "Help": "Nápověda",
-  "NiceNodeWebsite": "Webové stránky NiceNode",
+  "KindNodeWebsite": "Webové stránky KindNode",
   "ReportAProblem": "Nahlásit problém",
   "RemoveAllNodesAndData": "Odstranit všechny uzly a data",
   "UninstallPodman": "Odinstalovat Podman",

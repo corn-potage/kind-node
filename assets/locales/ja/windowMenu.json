@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "アップデートを確認...",
-  "AboutNiceNode": "NiceNodeについて",
-  "HideNiceNode": "NiceNodeを隠す",
+  "AboutKindNode": "KindNodeについて",
+  "HideKindNode": "KindNodeを隠す",
   "Quit": "終了",
   "Edit": "編集",
   "Undo": "元に戻す",
@@ -18,7 +18,7 @@
   "Close": "閉じる",
   "Bring All to Front": "全て前面へ",
   "Help": "ヘルプ",
-  "NiceNodeWebsite": "NiceNode ウェブサイト",
+  "KindNodeWebsite": "KindNode ウェブサイト",
   "ReportAProblem": "問題を報告",
   "RemoveAllNodesAndData": "全ノードとデータを削除",
   "UninstallPodman": "Podmanをアンインストール",

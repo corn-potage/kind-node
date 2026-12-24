@@ -5,17 +5,17 @@ Set up an Ethereum node in no-time on every modern computer without any technica
 For the latest information, visit https://nicenode.xyz
 
 [![Downloads](https://badgen.net/badge/icon/alpha?label=downloads)](https://www.nicenode.xyz/#download)
-[![Github All Releases](https://img.shields.io/github/downloads/NiceNode/nice-node/total.svg)]()
-[![gitpoap badge](https://public-api.gitpoap.io/v1/repo/NiceNode/nice-node/badge)](https://www.gitpoap.io/gh/NiceNode/nice-node)
-[![Twitter](https://img.shields.io/twitter/url/https/twitter.com/cloudposse.svg?style=social&label=NiceNode)](https://x.com/NiceNodeApp)
+[![Github All Releases](https://img.shields.io/github/downloads/corn-potage/kind-node/total.svg)]()
+[![gitpoap badge](https://public-api.gitpoap.io/v1/repo/corn-potage/kind-node/badge)](https://www.gitpoap.io/gh/corn-potage/kind-node)
+[![Twitter](https://img.shields.io/twitter/url/https/twitter.com/cloudposse.svg?style=social&label=KindNode)](https://x.com/NiceNodeApp)
 [![Discord](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/k3dpYU4Pn9)
 [![Crowdin](https://badges.crowdin.net/nicenode/localized.svg)](https://crowdin.com/project/nicenode)
 
-<img width="1164" alt="Application Window Dark" src="https://github.com/NiceNode/nice-node/assets/3721291/835ced91-3a2f-4be6-a30e-11dd025fa20e">
+<img width="1164" alt="Application Window Dark" src="https://github.com/corn-potage/kind-node/assets/3721291/835ced91-3a2f-4be6-a30e-11dd025fa20e">
 
 # Development
 
-[![Test](https://github.com/jgresham/nice-node/actions/workflows/test.yml/badge.svg)](https://github.com/jgresham/nice-node/actions/workflows/test.yml)
+[![Test](https://github.com/corn-potage/kind-node/actions/workflows/test.yml/badge.svg)](https://github.com/corn-potage/kind-node/actions/workflows/test.yml)
 
 ## Install
 
@@ -24,8 +24,8 @@ Install git, nodejs 18+, and npm.
 Clone the repo and install dependencies:
 
 ```bash
-git clone https://github.com/NiceNode/nice-node.git
-cd nice-node
+git clone https://github.com/corn-potage/kind-node.git
+cd kind-node
 npm install
 ```
 
@@ -37,7 +37,7 @@ Start the app in the `dev` environment:
 npm start
 ```
 
-A window should pop open with NiceNode and a chrome devtools inspector running.
+A window should pop open with KindNode and a chrome devtools inspector running.
 
 You may need to set environment variables locally. To do so, create a `.env` file at the top level with:
 
@@ -45,7 +45,7 @@ You may need to set environment variables locally. To do so, create a `.env` fil
 SENTRY_DSN=fake-token
 MP_PROJECT_TOKEN=fake-token
 MP_PROJECT_ENV=dev
-NICENODE_ENV=development
+KINDNODE_ENV=development
 CONTROLLER_API_URL=http://localhost:3000/api
 ```
 
@@ -101,10 +101,10 @@ npm run storybook
 ## Debugging ASAR and contents
 `npx @electron/asar extract app.asar <destfolder>` can be used to determine the contents of asar
 
-`npm run package` followed by `mkdir outAsar` and `npx @electron/asar extract ./out/NiceNode-darwin-arm64/NiceNode.app/Contents/Resources/app.asar outAsar` on macOS
+`npm run package` followed by `mkdir outAsar` and `npx @electron/asar extract ./out/KindNode-darwin-arm64/KindNode.app/Contents/Resources/app.asar outAsar` on macOS
 
 ## Debugging update server (macOS and Windows)
-`curl https://update.electronjs.org/NiceNode/nice-node/darwin-arm64/5.2.0-alpha` returns if there is an update detected by the update server. The end of the URL is <platform>-<arch>/<version>.
+`curl https://update.electronjs.org/corn-potage/kind-node/darwin-arm64/5.2.0-alpha` returns if there is an update detected by the update server. The end of the URL is <platform>-<arch>/<version>.
 
-Also, NiceNode app auto update logs are in ../NiceNode/logs/autoUpdater*.log.
+Also, KindNode app auto update logs are in ../KindNode/logs/autoUpdater*.log.
 

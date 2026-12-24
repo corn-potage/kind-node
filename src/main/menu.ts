@@ -114,10 +114,10 @@ export default class MenuBuilder {
   // ============================
   buildDarwinTemplate(): MenuItemConstructorOptions[] {
     const subMenuAbout: DarwinMenuItemConstructorOptions = {
-      label: 'NiceNode',
+      label: 'KindNode',
       submenu: [
         {
-          label: t('AboutNiceNode'),
+          label: t('AboutKindNode'),
           selector: 'orderFrontStandardAboutPanel:',
         },
         {
@@ -129,7 +129,7 @@ export default class MenuBuilder {
         },
         { type: 'separator' },
         {
-          label: t('HideNiceNode'),
+          label: t('HideKindNode'),
           accelerator: 'Command+H',
           selector: 'hide:',
         },
@@ -221,7 +221,7 @@ export default class MenuBuilder {
       label: t('Help'),
       submenu: [
         {
-          label: t('NiceNodeWebsite'),
+          label: t('KindNodeWebsite'),
           click() {
             shell.openExternal('https://nicenode.xyz');
           },
@@ -338,7 +338,7 @@ export default class MenuBuilder {
   buildDefaultTemplate() {
     const templateDefault = [
       {
-        label: 'NiceNode',
+        label: 'KindNode',
         submenu: [
           {
             label: t('CheckForUpdates'),
@@ -402,7 +402,7 @@ export default class MenuBuilder {
         label: t('Help'),
         submenu: [
           {
-            label: t('NiceNodeWebsite'),
+            label: t('KindNodeWebsite'),
             click() {
               shell.openExternal('https://nicenode.xyz');
             },

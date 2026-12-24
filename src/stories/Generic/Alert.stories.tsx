@@ -12,7 +12,7 @@ export const Primary = {
     title: 'Something happened',
     isOpen: true,
     message:
-      'You need to be aware this happened. Let NiceNode fix this automatically?',
+      'You need to be aware this happened. Let KindNode fix this automatically?',
     onClickCloseButton: () => alert('Closing does not work in Storybook'),
     onClickActionButton: () => alert('The user confirmed the alert.'),
   },

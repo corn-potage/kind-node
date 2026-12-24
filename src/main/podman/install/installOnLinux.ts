@@ -63,7 +63,7 @@ const installOnLinux = async (): Promise<any> => {
       sendMessageOnGrantPermissionToInstallPodman(false);
       return {
         error:
-          'Unable to install Podman. User denied granting NiceNode permission.',
+          'Unable to install Podman. User denied granting KindNode permission.',
       };
     }
 

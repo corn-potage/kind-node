@@ -139,7 +139,7 @@
           }
         ]
       },
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "defaultValue": "Enabled",
       "documentation": "https://docs.nethermind.io/nethermind/ethereum-client/json-rpc"
     },
@@ -288,7 +288,7 @@
       "displayName": "WebSockets JSON-RPC port",
       "cliConfigPrefix": "--JsonRpc.WebSocketsPort ",
       "defaultValue": "8546",
-      "niceNodeDefaultValue": "8546",
+      "kindNodeDefaultValue": "8546",
       "uiControl": {
         "type": "text"
       },

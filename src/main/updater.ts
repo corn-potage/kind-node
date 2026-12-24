@@ -51,13 +51,13 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
         .showMessageBox(browserWindow, {
           type: 'info',
           title: t('UpdateAvailable'),
-          message: `${t('UpdateNiceNode')} ${newVersion}.`,
+          message: `${t('UpdateKindNode')} ${newVersion}.`,
           buttons: [t('Yes'), t('No')],
         })
         .then(async (buttonIndex) => {
           if (buttonIndex.response === 0) {
             logger.info('update accepted by user. quit and install.');
-            reportEvent('UpdatedNiceNode');
+            reportEvent('UpdatedKindNode');
             // todo: tell main that full quit incoming
             setFullQuitForNextQuit(true);
             autoUpdater.quitAndInstall();
@@ -86,7 +86,7 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
         }),
       );
       // todo: send error details
-      reportEvent('ErrorUpdatingNiceNode');
+      reportEvent('ErrorUpdatingKindNode');
     }
   });
 };
@@ -97,7 +97,7 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
 //   // autoUpdater.autoInstallOnAppQuit = false;
 //   const isPreReleaseUpdatesEnabled = getSetIsPreReleaseUpdatesEnabled();
 //   logger.info(`isPreReleaseUpdatesEnabled: ${isPreReleaseUpdatesEnabled}`);
-//   // const server = 'https://github.com/NiceNode/nice-node/releases/latest'
+//   // const server = 'https://github.com/corn-potage/kind-node/releases/latest'
 //   // const url = `${server}/update/${process.platform}/${app.getVersion()}`
 //   // autoUpdater.setFeedURL({ url });
 //   // autoUpdater.allowPrerelease = isPreReleaseUpdatesEnabled;
@@ -122,7 +122,7 @@ export const setAllowPrerelease = (isAllowPrerelease: boolean) => {
 export const initialize = (mainWindow: BrowserWindow) => {
   logger.info('initialize updater');
   const host = 'https://update.electronjs.org';
-  const publicRepo = 'NiceNode/nice-node';
+  const publicRepo = 'corn-potage/kind-node';
   const currentAppVersion = app.getVersion(); // ex. 5.1.2-alpha
   const feedUrl = `${host}/${publicRepo}/${process.platform}-${process.arch}/${currentAppVersion}`;
   logger.info(`electron.autoUpdater feedUrl set to ${feedUrl}`);

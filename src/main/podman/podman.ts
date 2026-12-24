@@ -26,7 +26,7 @@ import { restartNodes } from '../nodePackageManager';
 import { isLinux } from '../platform';
 import { killChildProcess } from '../processExit';
 import { parsePodmanLogMetadata } from '../util/nodeLogUtils';
-import { getNiceNodeMachine } from './machine';
+import { getKindNodeMachine } from './machine';
 import * as metricsPolling from './metricsPolling';
 import { execPromise as podmanExecPromise } from './podman-desktop/podman-cli';
 import { getPodmanEnvWithPath } from './podman-env-path';
@@ -772,7 +772,7 @@ export const isPodmanRunning = async () => {
   }
 
   // A virtual machine or "podman machine" is required for non-linux OS's
-  const nnMachine = await getNiceNodeMachine();
+  const nnMachine = await getKindNodeMachine();
   const bIsPodmanRunning = nnMachine?.Running === true;
   // if (!bIsPodmanRunning) {
   //   logger.info(`Podman isn't running`);
@@ -786,7 +786,7 @@ export const isPodmanRunning = async () => {
  */
 export const isPodmanStarting = async () => {
   // todo: add linux support
-  const nnMachine = await getNiceNodeMachine();
+  const nnMachine = await getKindNodeMachine();
   const bIsPodmanStarting = nnMachine?.Starting === true;
   return bIsPodmanStarting;
 };

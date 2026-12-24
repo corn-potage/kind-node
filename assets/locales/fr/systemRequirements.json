@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Votre ordinateur est vérifié avec les exigences recommandées pour le noeud sélectionné.",
   "nodeRequirementsUnavailable": "Les exigences ne sont pas disponibles. Veuillez vérifier auprès du fournisseur de nœuds.",
   "nodeRequirementsLearnMore": "En savoir plus sur les exigences",
-  "ThisSystemDoesNotMeetReqs": "Ce {{systemName}} ne répond pas aux exigences du système NiceNode."
+  "ThisSystemDoesNotMeetReqs": "Ce {{systemName}} ne répond pas aux exigences du système KindNode."
 }

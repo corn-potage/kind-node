@@ -8,11 +8,11 @@ const arch = process.arch || 'x64';
 
 let appBinaryPath;
 if (process.platform === 'darwin') {
-  appBinaryPath = `./out/NiceNode-darwin-${arch}/NiceNode.app/Contents/MacOS/nice-node`;
+  appBinaryPath = `./out/KindNode-darwin-${arch}/KindNode.app/Contents/MacOS/kind-node`;
 } else if(process.platform === 'linux') {
-  appBinaryPath = `./out/NiceNode-linux-${arch}/nice-node`
+  appBinaryPath = `./out/KindNode-linux-${arch}/kind-node`
 } else {
-  appBinaryPath = path.join('out', `NiceNode-win32-${arch}`, 'nice-node.exe')
+  appBinaryPath = path.join('out', `KindNode-win32-${arch}`, 'kind-node.exe')
 }
 
 process.env.TEST = 'true';

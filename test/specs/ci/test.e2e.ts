@@ -16,7 +16,7 @@ describe('Splash screen tests', () => {
   it('application should open to splash screen with welcome message', async () => {
     const elWelcome = await $('#welcome');
     await expect(elWelcome).toBeDisplayed();
-    await expect(elWelcome).toHaveText(expect.stringContaining('NiceNode'));
+    await expect(elWelcome).toHaveText(expect.stringContaining('KindNode'));
     await browser.pause(4000);
   });
 
@@ -159,7 +159,7 @@ describe('App build property tests', () => {
       await browser.electron.execute((electron) => {
         return electron.app.getName();
       }),
-    ).toEqual('NiceNode');
+    ).toEqual('KindNode');
   });
 
   it('app version should be set and greater than 6.0.0', async () => {
@@ -175,17 +175,17 @@ describe('App build property tests', () => {
     ).toBeTruthy();
   });
 
-  it('app menu should be contain NiceNode and Help', async () => {
-    const isNiceNodeMenuItemExists = await browser.electron.execute(
+  it('app menu should be contain KindNode and Help', async () => {
+    const isKindNodeMenuItemExists = await browser.electron.execute(
       (electron) => {
         // console.log('menu', electron.app.applicationMenu)
         return electron.app.applicationMenu.items.some((item) => {
           // console.log('item', item)
-          return item.label === 'NiceNode';
+          return item.label === 'KindNode';
         });
       },
     );
-    expect(isNiceNodeMenuItemExists).toBeTruthy();
+    expect(isKindNodeMenuItemExists).toBeTruthy();
     const isHelpMenuItemExists = await browser.electron.execute((electron) => {
       // console.log('menu', electron.app.applicationMenu)
       return electron.app.applicationMenu.items.some((item) => {

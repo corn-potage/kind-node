@@ -2,7 +2,7 @@
 
 [Typescript type definitions](modules.md)
 
-All available [Node Specs on Github](https://github.com/NiceNode/nice-node/tree/main/src/common/NodeSpecs)
+All available [Node Specs on Github](https://github.com/corn-potage/kind-node/tree/main/src/common/NodeSpecs)
 
 ## Node Package Spec example
 
@@ -295,7 +295,7 @@ Ignore references to binary (not currently supported)
         ]
       },
       "defaultValue": "Disabled",
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "documentation": "https://geth.ethereum.org/docs/rpc/server"
     },
     "webSockets": {

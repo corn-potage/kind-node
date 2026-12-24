@@ -300,7 +300,7 @@ const Preferences = ({
         />
       </div>
       <div className={versionContainer}>
-        {t('YouAreRunningNiceNode')} {version} {import.meta.env.NICENODE_ENV}
+        {t('YouAreRunningKindNode')} {version} {import.meta.env.KINDNODE_ENV}
         {import.meta.env.MP_PROJECT_ENV}
       </div>
     </div>

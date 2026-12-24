@@ -22,7 +22,7 @@ export const PodmanModal = ({ modalOnClose }: Props) => {
     } catch (err) {
       console.error(err);
       throw new Error(
-        'There was an error removing the node. Try again and please report the error to the NiceNode team in Discord.',
+        'There was an error removing the node. Try again and please report the error to the KindNode team in Discord.',
       );
     }
     modalOnClose();

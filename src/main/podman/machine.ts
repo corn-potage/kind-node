@@ -2,12 +2,12 @@ import logger from '../logger';
 import { runCommand } from './podman';
 import type { MachineJSON } from './types';
 
-export const NICENODE_MACHINE_NAME = 'nicenode-machine';
+export const KINDNODE_MACHINE_NAME = 'kindnode-machine';
 
 /**
- * @returns the podman machine created by NiceNode (name NICENODE_MACHINE_NAME)
+ * @returns the podman machine created by KindNode (name KINDNODE_MACHINE_NAME)
  */
-export const getNiceNodeMachine = async (): Promise<
+export const getKindNodeMachine = async (): Promise<
   MachineJSON | undefined
 > => {
   try {
@@ -21,7 +21,7 @@ export const getNiceNodeMachine = async (): Promise<
       const machines: MachineJSON[] = JSON.parse(result);
       if (Array.isArray(machines)) {
         for (const machine of machines) {
-          if (machine && machine.Name === NICENODE_MACHINE_NAME) {
+          if (machine && machine.Name === KINDNODE_MACHINE_NAME) {
             // logger.info('Podman machine found.');
             return machine;
           }
@@ -44,13 +44,13 @@ export const getNiceNodeMachine = async (): Promise<
  */
 export const startMachineIfCreated = async (): Promise<boolean> => {
   try {
-    const nnMachine = await getNiceNodeMachine();
+    const nnMachine = await getKindNodeMachine();
     if (nnMachine) {
       if (!nnMachine.Running && !nnMachine.Starting) {
         logger.info(
           "Podman machine found, but it isn't running or starting yet. Starting...",
         );
-        await runCommand(`machine start ${NICENODE_MACHINE_NAME}`);
+        await runCommand(`machine start ${KINDNODE_MACHINE_NAME}`);
         // todoo: validate machine started properly
       } else {
         logger.info('Podman machine in state of running or starting');
@@ -69,9 +69,9 @@ export const startMachineIfCreated = async (): Promise<boolean> => {
  */
 export const stopMachineIfCreated = async (): Promise<boolean> => {
   try {
-    const nnMachine = await getNiceNodeMachine();
+    const nnMachine = await getKindNodeMachine();
     if (nnMachine) {
-      await runCommand(`machine stop ${NICENODE_MACHINE_NAME}`);
+      await runCommand(`machine stop ${KINDNODE_MACHINE_NAME}`);
       // todo: validate machine stopped properly
       // consider: removing the machine here if the machine is stuck
       return true;
@@ -86,9 +86,9 @@ export const stopMachineIfCreated = async (): Promise<boolean> => {
  *
  * @returns an error message if it fails. undefined if successful.
  */
-export const removeNiceNodeMachine = async (): Promise<string | undefined> => {
+export const removeKindNodeMachine = async (): Promise<string | undefined> => {
   // --force stops the machine and does not prompt before removing
-  const command = `machine rm --force ${NICENODE_MACHINE_NAME}`;
+  const command = `machine rm --force ${KINDNODE_MACHINE_NAME}`;
   try {
     await runCommand(command);
   } catch (err) {

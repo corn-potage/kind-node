@@ -96,7 +96,7 @@
         ]
       },
       "defaultValue": "Disabled",
-      "infoDescription": "NiceNode requires http connections",
+      "infoDescription": "KindNode requires http connections",
       "documentation": "https://geth.ethereum.org/docs/rpc/server"
     },
     "httpPort": {

@@ -27,7 +27,7 @@ const PreferencesWrapper = ({
     useState<boolean>();
   const [sIsDeveloperModeEnabled, setIsDeveloperModeEnabled] =
     useState<boolean>();
-  const [sNiceNodeVersion, setNiceNodeVersion] = useState<string>();
+  const [sKindNodeVersion, setKindNodeVersion] = useState<string>();
   const [sLanguageSetting, setLanguageSetting] = useState<string>();
   const [hasScrolled, setHasScrolled] = useState(false); // Track if the scroll has occurred
 
@@ -65,13 +65,13 @@ const PreferencesWrapper = ({
       setIsDeveloperModeEnabled(isDeveloperModeEnabled);
     };
 
-    const getNiceNodeVersion = async () => {
+    const getKindNodeVersion = async () => {
       const debugInfo = await electron.getDebugInfo();
       if (
-        debugInfo?.niceNodeVersion &&
-        typeof debugInfo.niceNodeVersion === 'string'
+        debugInfo?.kindNodeVersion &&
+        typeof debugInfo.kindNodeVersion === 'string'
       ) {
-        setNiceNodeVersion(debugInfo.niceNodeVersion);
+        setKindNodeVersion(debugInfo.kindNodeVersion);
       }
     };
 
@@ -94,7 +94,7 @@ const PreferencesWrapper = ({
       setLanguageSetting(appLanguage);
     };
     getUserSettings();
-    getNiceNodeVersion();
+    getKindNodeVersion();
     getLanguageSetting();
   }, []);
 
@@ -163,7 +163,7 @@ const PreferencesWrapper = ({
       themeSetting={sThemeSetting}
       osDarkMode={sOsIsDarkMode}
       isOpenOnStartup={sIsOpenOnStartup}
-      version={sNiceNodeVersion}
+      version={sKindNodeVersion}
       isNotificationsEnabled={sIsNotificationsEnabled}
       isEventReportingEnabled={sIsEventReportingEnabled}
       isPreReleaseUpdatesEnabled={sIsPreReleaseUpdatesEnabled}

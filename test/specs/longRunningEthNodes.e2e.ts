@@ -171,7 +171,7 @@ describe('Splash screen tests', async () => {
   it('application should open to splash screen with welcome message', async () => {
     const elWelcome = await $('#welcome');
     await expect(elWelcome).toBeDisplayed();
-    await expect(elWelcome).toHaveText(expect.stringContaining('NiceNode'));
+    await expect(elWelcome).toHaveText(expect.stringContaining('KindNode'));
   });
 
   it('clicking get started btn should take the user to add node screen', async () => {

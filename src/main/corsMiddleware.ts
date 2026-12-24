@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron';
 
-export const setCorsForNiceNode = (mainWindow: BrowserWindow) => {
+export const setCorsForKindNode = (mainWindow: BrowserWindow) => {
   // [Start] Modifies the renderer's Origin header for all outgoing web requests.
   // This is done to simplify the allowed origins set for geth
   const filter = {

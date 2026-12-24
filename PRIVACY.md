@@ -2,7 +2,7 @@
 
 Last updated: November 3, 2023
 
-Welcome to NiceNode ("us", "we", or "our"). We are committed to protecting your personal information and your right to privacy. This Privacy Notice explains how we collect, use, and share your personal information when you use our NiceNode application (the "App"), NiceNode website (the “Site”), and use our services.
+Welcome to KindNode ("us", "we", or "our"). We are committed to protecting your personal information and your right to privacy. This Privacy Notice explains how we collect, use, and share your personal information when you use our KindNode application (the "App"), KindNode website (the “Site”), and use our services.
 
 ## Information We Collect
 

@@ -3,7 +3,7 @@
 // import { WalletPrompt } from '../../Generics/redesign/WalletPrompt/WalletPrompt';
 import { useTranslation } from 'react-i18next';
 import type { MetricData } from '../../../common/node';
-import type { NiceNodeRpcTranslation } from '../../../common/rpcTranslation';
+import type { KindNodeRpcTranslation } from '../../../common/rpcTranslation';
 import { Header } from '../../Generics/redesign/Header/Header';
 import { HeaderMetrics } from '../../Generics/redesign/HeaderMetrics/HeaderMetrics';
 import { HorizontalLine } from '../../Generics/redesign/HorizontalLine/HorizontalLine';
@@ -25,7 +25,7 @@ export type SingleNodeContent = {
   version?: string;
   screenType?: string;
   nodeType?: string;
-  rpcTranslation?: NiceNodeRpcTranslation;
+  rpcTranslation?: KindNodeRpcTranslation;
   info?: string;
   network?: string;
   iconUrl?: string;

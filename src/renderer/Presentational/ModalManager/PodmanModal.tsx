@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '../../Generics/redesign/Modal/Modal.js';
 import electron from '../../electronGlobal.js';
-import { reportEvent } from '../../events/reportEvent.js';
 import PodmanWrapper from '../PodmanModal/PodmanWrapper.js';
 import { type ModalConfig, modalOnChangeConfig } from './modalUtils.js';
 

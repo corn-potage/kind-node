@@ -52,7 +52,7 @@ const Splash = ({ onClickGetStarted }: SplashProps) => {
               components={[
                 <Linking
                   key="termsLink"
-                  url="http://nicenode.xyz/terms"
+                  url="https://github.com/corn-potage/kind-node/blob/main/TERMS.md"
                   text={g('Terms')}
                   inline
                   hideIcon
@@ -61,7 +61,7 @@ const Splash = ({ onClickGetStarted }: SplashProps) => {
                 />,
                 <Linking
                   key="privacyLink"
-                  url="http://nicenode.xyz/privacy"
+                  url="https://github.com/corn-potage/kind-node/blob/main/PRIVACY.md"
                   text={g('Privacy')}
                   inline
                   hideIcon

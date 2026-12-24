@@ -1,17 +1,16 @@
+# Experimental continuation of NiceNode
+
+This is an independently maintained fork of NiceNode, exploring improvements to node reliability, accessibility, privacy and resource efficiency.
+
+Development is currently experimental and being undertaken in my spare time. There are no guarantees regarding releases, support or long-term maintenance.
+
+This project is unaffiliated with the original NiceNode organization.
+
 Run a node at home, the easy way.
 
 Set up an Ethereum node in no-time on every modern computer without any technical knowledge (coming soon).
 
-For the latest information, visit https://nicenode.xyz
-
-[![Downloads](https://badgen.net/badge/icon/alpha?label=downloads)](https://www.nicenode.xyz/#download)
-[![Github All Releases](https://img.shields.io/github/downloads/corn-potage/kind-node/total.svg)]()
-[![gitpoap badge](https://public-api.gitpoap.io/v1/repo/corn-potage/kind-node/badge)](https://www.gitpoap.io/gh/corn-potage/kind-node)
-[![Twitter](https://img.shields.io/twitter/url/https/twitter.com/cloudposse.svg?style=social&label=KindNode)](https://x.com/NiceNodeApp)
-[![Discord](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/k3dpYU4Pn9)
-[![Crowdin](https://badges.crowdin.net/nicenode/localized.svg)](https://crowdin.com/project/nicenode)
-
-<img width="1164" alt="Application Window Dark" src="https://github.com/corn-potage/kind-node/assets/3721291/835ced91-3a2f-4be6-a30e-11dd025fa20e">
+<img width="1164" alt="Application Window Dark" src="https://github.com/NiceNode/nice-node/assets/3721291/835ced91-3a2f-4be6-a30e-11dd025fa20e">
 
 # Development
 
@@ -42,14 +41,9 @@ A window should pop open with KindNode and a chrome devtools inspector running.
 You may need to set environment variables locally. To do so, create a `.env` file at the top level with:
 
 ```
-SENTRY_DSN=fake-token
-MP_PROJECT_TOKEN=fake-token
-MP_PROJECT_ENV=dev
 KINDNODE_ENV=development
 CONTROLLER_API_URL=http://localhost:3000/api
 ```
-
-`SENTRY_DSN` and `MP_PROJECT_TOKEN` should be fake unless testing. Contact Johns, [@jgresham](https://github.com/jgresham), if you want to test new error or event reporting code.
 
 ## Packaging for Production
 

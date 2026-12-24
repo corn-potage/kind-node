@@ -10,6 +10,5 @@ export default create({
   base: 'dark',
   brandTitle: 'KindNode UI Components',
   brandUrl,
-  brandImage: 'https://www.nicenode.xyz/favicon.png',
   brandTarget: '_self',
 });

@@ -1,31 +1,16 @@
 # Privacy Notice
 
-Last updated: November 3, 2023
+Last updated: December 24, 2026
 
-Welcome to KindNode ("us", "we", or "our"). We are committed to protecting your personal information and your right to privacy. This Privacy Notice explains how we collect, use, and share your personal information when you use our KindNode application (the "App"), KindNode website (the “Site”), and use our services.
+Welcome to KindNode ("us", "we", or "our"). We are committed to protecting your personal information and your right to privacy. This Privacy Notice explains what happens to your information when you use our KindNode application (the "App").
 
 ## Information We Collect
 
-We may collect the following types of information from you:
+The App does not include analytics, usage tracking or automatic crash reporting. Logs and settings are stored on your computer and are not sent to us.
 
-- Usage information (how you use our app, site, and services)
-- Device information (IP address, browser type, operating system, app crash code logs, etc.)
+The App connects to third parties to do its work, such as GitHub and update.electronjs.org for app updates, container registries for node software, a port checking service (port-checker.vercel.app), and the peer-to-peer networks of the nodes you run. Those services can see information such as your IP address, and their own privacy policies apply.
 
-## How We Use Your Information
-
-We use your information for the following purposes:
-
-- To provide and improve our services
-- To personalize your experience
-- To analyze how our app, site, and services are used
-
-## How We Share Your Information
-
-We may share your information with the following third parties:
-
-- Service providers that help us operate our app, site, and services
-- Partners and affiliates that help us provide and improve our services
-- Law enforcement and other government entities when required by law
+If you choose to report a problem on GitHub, the information you include in the issue, such as system details, is public.
 
 ## Your Rights
 
@@ -37,7 +22,7 @@ You have the following rights regarding your information:
 - The right to object to the processing of your personal information
 - The right to restrict the processing of your personal information
 - The right to data portability
-  Please email us at [support@nicenode.xyz](mailto:support@nicenode.xyz) to exercise any of these mentioned rights.
+  Please [open an issue on GitHub](https://github.com/corn-potage/kind-node/issues) to exercise any of these mentioned rights.
 
 ## Security
 
@@ -45,10 +30,10 @@ We take the security of your information seriously and implement appropriate tec
 
 ## Changes to This Privacy Notice
 
-We may update this Privacy Notice from time to time. We will notify you of any changes by posting the updated policy on our website, [https://nicenode.xyz/privacy](https://nicenode.xyz/privacy).
+We may update this Privacy Notice from time to time. We will notify you of any changes by posting the updated policy in [our GitHub repository](https://github.com/corn-potage/kind-node/blob/main/PRIVACY.md).
 
 ## Contact Us
 
-If you have any questions or concerns about this Privacy Notice or our privacy practices, please contact us at [support@nicenode.xyz](mailto:support@nicenode.xyz).
+If you have any questions or concerns about this Privacy Notice or our privacy practices, please [open an issue on GitHub](https://github.com/corn-potage/kind-node/issues).
 
-By using our app, site, and services, you agree to the terms of this Privacy Notice.
+By using the App, you agree to the terms of this Privacy Notice.

@@ -8,7 +8,6 @@ import type {
 } from '../../../main/state/nodeLibrary';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
-import { reportEvent } from '../../events/reportEvent';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodePackageId } from '../../state/node';
 import { useGetPodmanDetailsQuery } from '../../state/settingsService';
@@ -36,7 +35,6 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
   // useEffect(() => {}, []);
 
   useEffect(() => {
-    reportEvent('OpenAddNodeModal');
     const fetchNodeLibrarys = async () => {
       const nodePackageLibrary: NodePackageLibrary =
         await electron.getNodePackageLibrary();
@@ -164,14 +162,6 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
       },
     );
     console.log('nodePackage result: ', nodePackage);
-    const packageNetwork =
-      (nodePackageConfigValues?.[nodePackageSpec.specId]?.network as string) ??
-      '';
-    reportEvent('AddNodePackage', {
-      nodePackage: nodePackageSpec.specId,
-      clients: services.map((service) => service.spec.specId),
-      network: packageNetwork,
-    });
     dispatch(updateSelectedNodePackageId(nodePackage.id));
 
     electron.startNodePackage(nodePackage.id);

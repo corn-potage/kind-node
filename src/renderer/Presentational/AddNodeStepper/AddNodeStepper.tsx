@@ -10,7 +10,6 @@ import type {
 import ContentWithSideArt from '../../Generics/redesign/ContentWithSideArt/ContentWithSideArt';
 import Stepper from '../../Generics/redesign/Stepper/Stepper';
 import electron from '../../electronGlobal';
-import { reportEvent } from '../../events/reportEvent';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodePackageId } from '../../state/node';
 import AddNode, { type AddNodeValues } from '../AddNode/AddNode';
@@ -184,14 +183,6 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
       },
     );
     console.log('nodePackage result: ', nodePackage);
-    const packageNetwork =
-      (nodePackageConfigValues?.[nodePackageSpec.specId]?.network as string) ??
-      '';
-    reportEvent('AddNodePackage', {
-      nodePackage: nodePackageSpec.specId,
-      clients: services.map((service) => service.spec.specId),
-      network: packageNetwork,
-    });
     dispatch(updateSelectedNodePackageId(nodePackage.id));
 
     electron.startNodePackage(nodePackage.id);

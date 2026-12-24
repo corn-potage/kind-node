@@ -14,7 +14,6 @@ import {
 
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import { getDebugInfoString, getGithubIssueProblemURL } from './debug';
-import { reportEvent } from './events';
 import i18nMain from './i18nMain';
 import logger from './logger';
 import { getFailSystemRequirements } from './minSystemRequirement';
@@ -123,7 +122,6 @@ export default class MenuBuilder {
         {
           label: t('CheckForUpdates'),
           click() {
-            reportEvent('UserCheckForUpdateNN');
             checkForUpdates(true);
           },
         },
@@ -223,7 +221,7 @@ export default class MenuBuilder {
         {
           label: t('KindNodeWebsite'),
           click() {
-            shell.openExternal('https://nicenode.xyz');
+            shell.openExternal('https://github.com/corn-potage/kind-node');
           },
         },
         { type: 'separator' },
@@ -343,7 +341,6 @@ export default class MenuBuilder {
           {
             label: t('CheckForUpdates'),
             click() {
-              reportEvent('UserCheckForUpdateNN');
               checkForUpdates(true);
             },
           },
@@ -404,7 +401,7 @@ export default class MenuBuilder {
           {
             label: t('KindNodeWebsite'),
             click() {
-              shell.openExternal('https://nicenode.xyz');
+              shell.openExternal('https://github.com/corn-potage/kind-node');
             },
           },
           {

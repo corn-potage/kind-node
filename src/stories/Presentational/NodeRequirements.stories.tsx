@@ -10,7 +10,7 @@ export default {
 export const Primary = {
   args: {
     nodeRequirements: {
-      documentationUrl: 'https://www.nicenode.xyz/#requirements',
+      documentationUrl: 'https://github.com/corn-potage/kind-node',
       description:
         'Your system is checked with the recommended requirements for the selected clients. You are able to launch a node with lower specifications but expect some hickups now and then.',
       cpu: {

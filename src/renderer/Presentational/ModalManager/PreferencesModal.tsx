@@ -3,10 +3,6 @@ import { useTranslation } from 'react-i18next';
 import type { ThemeSetting } from '../../../main/state/settings';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
-import {
-  reportEvent,
-  setRemoteEventReportingEnabled,
-} from '../../events/reportEvent';
 import { useGetSettingsQuery } from '../../state/settingsService';
 import PreferencesWrapper from '../Preferences/PreferencesWrapper';
 import { type ModalConfig, modalOnChangeConfig } from './modalUtils';
@@ -40,7 +36,6 @@ export const PreferencesModal = ({ modalOnClose, data }: Props) => {
       theme,
       isOpenOnStartup,
       isNotificationsEnabled,
-      isEventReportingEnabled,
       isPreReleaseUpdatesEnabled,
       isDeveloperModeEnabled,
       language,
@@ -56,19 +51,10 @@ export const PreferencesModal = ({ modalOnClose, data }: Props) => {
     if (isNotificationsEnabled !== undefined) {
       await electron.getSetIsNotificationsEnabled(isNotificationsEnabled);
     }
-    if (isEventReportingEnabled !== undefined) {
-      await electron.setIsEventReportingEnabled(isEventReportingEnabled);
-      await setRemoteEventReportingEnabled(isEventReportingEnabled);
-    }
     if (isPreReleaseUpdatesEnabled !== undefined) {
       await electron.getSetIsPreReleaseUpdatesEnabled(
         isPreReleaseUpdatesEnabled,
       );
-      if (isPreReleaseUpdatesEnabled) {
-        reportEvent('EnablePreReleaseUpdates');
-      } else {
-        reportEvent('DisablePreReleaseUpdates');
-      }
     }
     if (isDeveloperModeEnabled !== undefined) {
       await electron.getSetIsDeveloperModeEnabled(isDeveloperModeEnabled);

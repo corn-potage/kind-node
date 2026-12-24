@@ -16,7 +16,6 @@ export interface ModalConfig {
   language?: string;
   isOpenOnStartup?: boolean;
   isNotificationsEnabled?: boolean;
-  isEventReportingEnabled?: boolean;
   selectedNode?: Node;
   selectedNodePackage?: NodePackage;
   isDeleteStorage?: boolean;

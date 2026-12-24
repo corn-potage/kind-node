@@ -29,7 +29,6 @@ jobs:
 
       - name: Used variables
         run: |
-          echo "MP_PROJECT_ENV variable : ${{ vars.MP_PROJECT_ENV }}"
           echo "KINDNODE_ENV variable : ${{ vars.KINDNODE_ENV }}"
 
       - name: Checkout git repo
@@ -70,10 +69,6 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_BASE64 }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD_2 }}
           # CSC_IDENTITY_AUTO_DISCOVERY: false
-          # This is used for app event tracking
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          MP_PROJECT_TOKEN: ${{ secrets.MP_PROJECT_TOKEN }}
-          MP_PROJECT_ENV: ${{ vars.MP_PROJECT_ENV }}
           KINDNODE_ENV: ${{ vars.KINDNODE_ENV }}
           # This is used for uploading release assets to github
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}

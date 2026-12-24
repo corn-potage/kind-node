@@ -24,9 +24,6 @@ jobs:
       - name: 📦 Bundle Application
         env:
           DEBUG: "*electron*"
-          SENTRY_DSN: fake-token
-          MP_PROJECT_TOKEN: fake-token
-          MP_PROJECT_ENV: dev
           KINDNODE_ENV: test
           NO_CODE_SIGNING: true
         run: |

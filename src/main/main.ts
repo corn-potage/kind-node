@@ -8,7 +8,6 @@
  */
 import path from 'node:path';
 import url from 'node:url';
-import * as Sentry from '@sentry/electron/main';
 import dotenv from 'dotenv';
 import { BrowserWindow, app, shell } from 'electron';
 
@@ -31,11 +30,6 @@ import {
 import { isLinux } from './platform';
 import * as power from './power';
 import * as processExit from './processExit';
-import {
-  APP_IS_EVENT_REPORTING_ENABLED,
-  SETTINGS_KEY,
-} from './state/settings.js';
-import store from './state/store.js';
 import * as systemInfo from './systemInfo';
 import * as tray from './tray';
 import * as updater from './updater';
@@ -59,19 +53,6 @@ if (isTest && process.env.TEST_ENV === 'wdio') {
 
 // fixPathEnvVar();
 logger.info(`KINDNODE_ENV: ${process.env.KINDNODE_ENV}`);
-logger.info(`MP_PROJECT_ENV: ${process.env.MP_PROJECT_ENV}`);
-
-const errorEventReporting = store.get(
-  `${SETTINGS_KEY}.${APP_IS_EVENT_REPORTING_ENABLED}`,
-);
-if (errorEventReporting === null || errorEventReporting) {
-  Sentry.init({
-    dsn: process.env.SENTRY_DSN,
-    maxBreadcrumbs: 50,
-    debug: process.env.NODE_ENV === 'development',
-    environment: process.env.KINDNODE_ENV || 'development',
-  });
-}
 
 let mainWindow: BrowserWindow | null = null;
 export const getMainWindow = () => mainWindow;

@@ -96,6 +96,6 @@ We may revise this Agreement at any time. Continued use of the Services means yo
 
 ## 22. Contact Us
 
-If you have any questions, please contact us at [support@nicenode.xyz](mailto:support@nicenode.xyz).
+If you have any questions, please contact us by [opening an issue on GitHub](https://github.com/corn-potage/kind-node/issues).
 
 By using the Services, you acknowledge that you have read, understood, and agree to be bound by this Agreement.

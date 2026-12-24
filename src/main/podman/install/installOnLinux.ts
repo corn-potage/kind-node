@@ -1,4 +1,3 @@
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import logger from '../../logger';
 import {
@@ -72,9 +71,6 @@ const installOnLinux = async (): Promise<any> => {
     // console.log(err);
     logger.error(err);
     logger.info('Unable to install podman.');
-    reportEvent('ErrorInstallPodman', {
-      error: err.toString(),
-    });
     return { error: `Unable to install Podman. ${err}` };
   }
 };

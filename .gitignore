@@ -40,7 +40,7 @@ src/__tests__/node/KindNode/*
 # storybook build files
 storybook-static
 
-# docs for docs.nicenode.xyz
+# generated docs
 docs
 
 

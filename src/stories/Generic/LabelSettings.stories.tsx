@@ -21,7 +21,7 @@ export const About = {
           {
             label: 'Ethereum RPC Endpoint',
             value: <Input value={'http://localhost:8545'} disabled={false} />,
-            learnMoreLink: 'https://nicenode.xyz',
+            learnMoreLink: 'https://github.com/corn-potage/kind-node',
           },
           {
             label: 'Launch on startup',
@@ -33,7 +33,7 @@ export const About = {
           {
             label: 'Language',
             value: <Select options={[{ value: 'en', label: 'English' }]} />,
-            learnMoreLink: 'https://nicenode.xyz',
+            learnMoreLink: 'https://github.com/corn-potage/kind-node',
           },
           {
             label: 'Website',

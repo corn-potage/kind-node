@@ -21,8 +21,6 @@ const PreferencesWrapper = ({
   const [sIsOpenOnStartup, setIsOpenOnStartup] = useState<boolean>();
   const [sIsNotificationsEnabled, setIsNotificationsEnabled] =
     useState<boolean>();
-  const [sIsEventReportingEnabled, setIsEventReportingEnabled] =
-    useState<boolean>();
   const [sIsPreReleaseUpdatesEnabled, setIsPreReleaseUpdatesEnabled] =
     useState<boolean>();
   const [sIsDeveloperModeEnabled, setIsDeveloperModeEnabled] =
@@ -50,8 +48,6 @@ const PreferencesWrapper = ({
       const notificationsSetting =
         userSettings.appIsNotificationsEnabled || false;
       const isOpenAtStartupSetting = userSettings.appIsOpenOnStartup || false;
-      const isEventReportingEnabled =
-        userSettings.appIsEventReportingEnabled || false;
       const isPreReleaseUpdatesEnabled =
         userSettings.appIsPreReleaseUpdatesEnabled || false;
       const isDeveloperModeEnabled =
@@ -60,7 +56,6 @@ const PreferencesWrapper = ({
       setOsIsDarkMode(osIsDarkMode);
       setIsNotificationsEnabled(notificationsSetting);
       setIsOpenOnStartup(isOpenAtStartupSetting);
-      setIsEventReportingEnabled(isEventReportingEnabled);
       setIsPreReleaseUpdatesEnabled(isPreReleaseUpdatesEnabled);
       setIsDeveloperModeEnabled(isDeveloperModeEnabled);
     };
@@ -128,12 +123,6 @@ const PreferencesWrapper = ({
         modalOnChangeConfig({
           isNotificationsEnabled,
         });
-      } else if (preference === 'isEventReportingEnabled') {
-        const isEventReportingEnabled = value as boolean;
-        setIsEventReportingEnabled(isEventReportingEnabled);
-        modalOnChangeConfig({
-          isEventReportingEnabled,
-        });
       } else if (preference === 'isPreReleaseUpdatesEnabled') {
         const isPreReleaseUpdatesEnabled = value as boolean;
         setIsPreReleaseUpdatesEnabled(isPreReleaseUpdatesEnabled);
@@ -165,7 +154,6 @@ const PreferencesWrapper = ({
       isOpenOnStartup={sIsOpenOnStartup}
       version={sKindNodeVersion}
       isNotificationsEnabled={sIsNotificationsEnabled}
-      isEventReportingEnabled={sIsEventReportingEnabled}
       isPreReleaseUpdatesEnabled={sIsPreReleaseUpdatesEnabled}
       isDeveloperModeEnabled={sIsDeveloperModeEnabled}
       language={sLanguageSetting}

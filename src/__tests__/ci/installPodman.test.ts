@@ -59,13 +59,6 @@ beforeAll(async () => {
       },
     };
   });
-  vi.mock('@sentry/electron/main', () => {
-    return {
-      init: vi.fn(() => {
-        return {};
-      }),
-    };
-  });
   vi.mock('../../main/i18nMain', () => {
     return {
       default: {

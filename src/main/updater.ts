@@ -2,7 +2,6 @@ import sleep from 'await-sleep';
 import { type BrowserWindow, app, dialog } from 'electron';
 import { autoUpdateLogger } from './logger';
 
-import { reportEvent } from './events';
 import i18nMain from './i18nMain';
 import { setFullQuitForNextQuit } from './main';
 import { autoUpdater } from './nn-auto-updater/main';
@@ -57,7 +56,6 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
         .then(async (buttonIndex) => {
           if (buttonIndex.response === 0) {
             logger.info('update accepted by user. quit and install.');
-            reportEvent('UpdatedKindNode');
             // todo: tell main that full quit incoming
             setFullQuitForNextQuit(true);
             autoUpdater.quitAndInstall();
@@ -82,11 +80,9 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
       dialog.showErrorBox(
         t('ErrorUpdating'),
         t('UnableToInstallUpdate', {
-          downloadLink: 'https://www.nicenode.xyz/#download',
+          downloadLink: 'https://github.com/corn-potage/kind-node/releases',
         }),
       );
-      // todo: send error details
-      reportEvent('ErrorUpdatingKindNode');
     }
   });
 };

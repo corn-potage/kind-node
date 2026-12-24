@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { app } from 'electron';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import { getNNDirPath } from '../../files';
 import logger from '../../logger';
@@ -75,10 +74,6 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
     console.log(err);
     logger.error(err);
     logger.info('Unable to uninstall podman.');
-    reportEvent('ErrorUninstallPodman', {
-      error: err.toString(),
-      podmanVersion: PODMAN_LATEST_VERSION,
-    });
     return { error: `Unable to uninstall podman. ${err}` };
   }
 };

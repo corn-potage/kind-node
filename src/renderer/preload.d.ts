@@ -49,7 +49,6 @@ declare module '/*.png' {
 declare global {
   interface Window {
     electron: {
-      SENTRY_DSN: string;
       ipcRenderer: {
         on(channel: string, func: (...args: any[]) => void): void;
         once(channel: string, func: (...args: any[]) => void): void;
@@ -132,13 +131,11 @@ declare global {
       getSetHasSeenSplashscreen(hasSeen?: boolean): boolean;
       getSetHasSeenAlphaModal(hasSeen?: boolean): boolean;
       getSettings(): Settings;
-      getAppClientId(): string;
       setLanguage(languageCode: string): void;
       setNativeThemeSetting(theme: ThemeSetting): void;
       setThemeSetting(theme: ThemeSetting): void;
       setIsOpenOnStartup(isOpenOnStartup: boolean): void;
       getSetIsNotificationsEnabled(isNotificationsEnabled?: boolean): void;
-      setIsEventReportingEnabled(isEventReportingEnabled: boolean): void;
       getSetIsPreReleaseUpdatesEnabled(
         isPreReleaseUpdatesEnabled?: boolean,
       ): void;

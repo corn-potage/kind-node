@@ -17,7 +17,6 @@ if (isTest && process.env.TEST_ENV === 'wdio') {
 }
 
 contextBridge.exposeInMainWorld('electron', {
-  SENTRY_DSN: process.env.SENTRY_DSN,
   ipcRenderer: {
     on(channel: string, func: (...args: any[]) => void) {
       const validChannels = CHANNELS_ARRAY;
@@ -143,7 +142,6 @@ contextBridge.exposeInMainWorld('electron', {
   getSetHasSeenAlphaModal: (hasSeen?: boolean) =>
     ipcRenderer.invoke('getSetHasSeenAlphaModal', hasSeen),
   getSettings: () => ipcRenderer.invoke('getSettings'),
-  getAppClientId: () => ipcRenderer.invoke('getAppClientId'),
   setLanguage: (languageCode: string) => {
     ipcRenderer.invoke('setLanguage', languageCode);
   },
@@ -158,9 +156,6 @@ contextBridge.exposeInMainWorld('electron', {
   },
   getSetIsNotificationsEnabled: (isNotificationsEnabled?: boolean) => {
     ipcRenderer.invoke('getSetIsNotificationsEnabled', isNotificationsEnabled);
-  },
-  setIsEventReportingEnabled: (isEventReportingEnabled: boolean) => {
-    ipcRenderer.invoke('setIsEventReportingEnabled', isEventReportingEnabled);
   },
   getSetIsPreReleaseUpdatesEnabled: (isPreReleaseUpdatesEnabled?: boolean) => {
     ipcRenderer.invoke(

@@ -26,6 +26,5 @@ export const CHANNELS = {
   openNodePackageScreen: 'openNodePackageScreen',
   theme: 'theme',
   notifications: 'notifications',
-  reportEvent: 'reportEvent',
 };
 export const CHANNELS_ARRAY = Object.keys(CHANNELS);

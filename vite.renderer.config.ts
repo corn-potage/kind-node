@@ -37,10 +37,7 @@ export default defineConfig((env) => {
     },
     clearScreen: false,
     define: {
-      'import.meta.env.MP_PROJECT_TOKEN': JSON.stringify(process.env.MP_PROJECT_TOKEN),
-      'import.meta.env.MP_PROJECT_ENV': JSON.stringify(process.env.MP_PROJECT_ENV),
       'import.meta.env.KINDNODE_ENV': JSON.stringify(process.env.KINDNODE_ENV),
-      'import.meta.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN),
     }
   } as UserConfig;
 });

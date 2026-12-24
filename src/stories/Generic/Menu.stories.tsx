@@ -1,4 +1,4 @@
-import type { Meta, StoryFn } from '@storybook/react';
+import type { Meta, StoryFn } from '@storybook/react-vite';
 import { HorizontalLine } from '../../renderer/Generics/redesign/HorizontalLine/HorizontalLine';
 import { Menu } from '../../renderer/Generics/redesign/Menu/Menu';
 import { MenuItem } from '../../renderer/Generics/redesign/MenuItem/MenuItem';

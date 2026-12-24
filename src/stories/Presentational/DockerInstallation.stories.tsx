@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import PodmanInstallation from '../../renderer/Presentational/PodmanInstallation/PodmanInstallation';
 

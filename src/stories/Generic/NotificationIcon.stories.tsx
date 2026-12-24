@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import { NotificationIcon } from '../../renderer/Generics/redesign/NotificationIcon/NotificationIcon';
 

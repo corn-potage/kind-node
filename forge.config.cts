@@ -1,6 +1,3 @@
-// Node 22.18+ strips the types from this file before ts-node compiles it, which
-// makes ts-node report false type errors and fail to load the config.
-// @ts-nocheck
 import type { ForgeConfig, ForgePackagerOptions } from '@electron-forge/shared-types';
 // import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -114,6 +111,8 @@ const config: ForgeConfig = {
   ],
   plugins: [
     new VitePlugin({
+      // restart the app when main process code changes during `npm start`
+      hotRestart: true,
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
       // If you are familiar with Vite configuration, it will look really familiar.
       build: [
@@ -121,10 +120,12 @@ const config: ForgeConfig = {
           // `entry` is just an alias for `build.lib.entry` in the corresponding file of `config`.
           entry: 'src/main/main.ts',
           config: 'vite.main.config.ts',
+          target: 'main',
         },
         {
           entry: 'src/main/preload.ts',
           config: 'vite.preload.config.ts',
+          target: 'preload',
         },
       ],
       renderer: [
@@ -145,7 +146,8 @@ const config: ForgeConfig = {
       [FuseV1Options.RunAsNode]: false,
       [FuseV1Options.EnableCookieEncryption]: true,
       [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
-      [FuseV1Options.EnableNodeCliInspectArguments]: false,
+      // the e2e tests drive the main process through the inspector. keep off for releases
+      [FuseV1Options.EnableNodeCliInspectArguments]: process.env.E2E_BUILD === 'true',
       [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
       [FuseV1Options.OnlyLoadAppFromAsar]: true,
     }),

@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import InternalLink from '../../renderer/Generics/redesign/Link/InternalLink';
 

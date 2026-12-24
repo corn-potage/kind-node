@@ -123,8 +123,6 @@
   "ExpectHiccups": "Erwarten Sie Störungen",
   "WorkInProgress": "Diese Version ist noch in Arbeit und einige Funktionen funktionieren möglicherweise nicht wie beabsichtigt. Bitte lassen Sie uns wissen, wenn Sie auf Probleme stoßen.",
   "JoinDiscord": "Treten Sie uns auf Discord bei",
-  "ErrorReportingOn": "Fehlerberichterstattung eingeschaltet",
-  "ReportingErrors": "Die Berichterstattung über Fehler ist wichtig, um die Leistung von KindNode zu verbessern und die Kompatibilität mit verschiedenen Systemen zu gewährleisten. Die gesammelten Daten sind anonym, enthalten jedoch grundlegende Systeminformationen und aufgetretene Fehler. Dies ist eine Alpha-spezifische Maßnahme und wird in einer öffentlichen Version standardmäßig deaktiviert sein.",
   "ResetNodeSettingsModal": "Einstellungen des Knotens zurücksetzen",
   "ResetNodeSettingsQuestion": "Sind Sie sicher, dass Sie alle Knoteneinstellungen auf die Standardeinstellungen zurücksetzen möchten?",
   "Appearance": "Erscheinungsbild",

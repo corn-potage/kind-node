@@ -18,7 +18,7 @@ Set up an Ethereum node in no-time on every modern computer without any technica
 
 ## Install
 
-Install git, nodejs 18+, and npm.
+Install git, nodejs 24 (22.23.4 or newer also works), and npm.
 
 Clone the repo and install dependencies:
 
@@ -79,7 +79,7 @@ For e2e tests, we use webdriver and an electron plugin to automate testing.
 To run them locally, package the source first (and after making any changes to anything other than `tests`), then run the e2e tests with `wdio`
 
 ```bash
-npm run make <your os and arch>
+E2E_BUILD=true npm run make <your os and arch>
 npm run wdio
 ```
 

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import RedesignContainer from '../src/renderer/Generics/redesign/RedesignContainer';
-import type { Preview } from '@storybook/react';
+import type { Preview } from '@storybook/react-vite';
 
 export const parameters = {
   // actions: { argTypesRegex: '^on[A-Z].*' },

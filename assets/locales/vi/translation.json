@@ -123,8 +123,6 @@
   "ExpectHiccups": "Hãy kỳ vọng có sự cố",
   "WorkInProgress": "Phiên bản này vẫn đang được phát triển, và một số tính năng có thể không hoạt động như mong đợi. Hãy cho chúng tôi biết về bất kỳ vấn đề nào bạn gặp phải.",
   "JoinDiscord": "Tham gia cùng chúng tôi trên Discord",
-  "ErrorReportingOn": "Báo cáo lỗi đã được bật",
-  "ReportingErrors": "Việc báo cáo lỗi là quan trọng để cải thiện hiệu suất và tính tương thích của KindNode với các hệ thống khác nhau. Dữ liệu thu thập là ẩn danh nhưng bao gồm thông tin hệ thống cơ bản và các lỗi gặp phải. Đây là biện pháp cụ thể cho phiên bản alpha và sẽ là tùy chọn thoát mặc định trong phiên bản phát hành công khai.",
   "ResetNodeSettingsModal": "Đặt lại cài đặt node",
   "ResetNodeSettingsQuestion": "Bạn có chắc chắn muốn đặt lại tất cả cài đặt node về mặc định không?",
   "Appearance": "Giao diện",

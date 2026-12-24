@@ -1,4 +1,4 @@
-import type { Meta, StoryFn } from '@storybook/react';
+import type { Meta, StoryFn } from '@storybook/react-vite';
 import FolderInput from '../../renderer/Generics/redesign/Input/FolderInput';
 
 import Input from '../../renderer/Generics/redesign/Input/Input';

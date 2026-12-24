@@ -1,4 +1,4 @@
-/// <reference types="wdio-electron-service" />
+/// <reference types="@wdio/electron-service" />
 import type { Options } from '@wdio/types';
 import path from 'node:path';
 import process from 'node:process';

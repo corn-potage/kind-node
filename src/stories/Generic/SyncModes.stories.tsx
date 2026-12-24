@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import SyncModes from '../../renderer/Generics/redesign/SyncModes/SyncModes';
 

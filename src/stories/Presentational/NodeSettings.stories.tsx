@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 import type { ConfigValuesMap } from '../../common/nodeConfig';
 
 import NodeSettings from '../../renderer/Presentational/NodeSettings/NodeSettings';

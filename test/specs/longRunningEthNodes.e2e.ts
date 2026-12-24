@@ -1,7 +1,6 @@
 import os from 'node:os';
 /* global $ */
-import { expect } from '@wdio/globals';
-import { browser } from 'wdio-electron-service';
+import { browser, expect } from '@wdio/globals';
 // import { removeAllNodePackages } from '../../src/main/nodePackageManager.js';
 import { afterAll } from 'vitest';
 

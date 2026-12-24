@@ -1,7 +1,6 @@
 import os from 'node:os';
 /* global $ */
-import { expect } from '@wdio/globals';
-import { browser } from 'wdio-electron-service';
+import { browser, expect } from '@wdio/globals';
 import { execSync } from 'node:child_process';
 
 // mock('../src/main/execHelper.js', () => {

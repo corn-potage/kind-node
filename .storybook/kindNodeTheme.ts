@@ -1,5 +1,4 @@
-import { create } from '@storybook/theming/create';
-import { processes } from 'systeminformation';
+import { create } from 'storybook/theming/create';
 
 let brandUrl = 'https://nndesign.netlify.app/'
 if(process.env.NODE_ENV === 'development') {

@@ -40,10 +40,6 @@ if (process.env.NODE_ENV === 'development') {
 
 // todo: when moving from require to imports
 const isTest = process.env.TEST === 'true';
-if (isTest && process.env.TEST_ENV === 'wdio') {
-  logger.info('env.TEST=true... calling import(wdio-electron-service/main)');
-  import('wdio-electron-service/main');
-}
 
 // todo: Turned off when switching to ESM modules. Do we need this?
 // https://www.electronforge.io/config/makers/squirrel.windows#handling-startup-events
@@ -74,14 +70,14 @@ const isDevelopment =
 export const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 console.log('electron.app.getAppPath(): ', app.getAppPath());
-const preloadPath = path.resolve(app.getAppPath(), '.vite/build/preload.js');
+const preloadPath = path.resolve(app.getAppPath(), '.vite/build/preload.cjs');
 console.log('preloadPath:', preloadPath);
 
 // __dirname = package.json dir or app.asar in build. works in dev and built app.
 // electron.app.getAppPath() = ../../__dirname (I think .vite/build/__dirname)
 // const RESOURCES_PATH = app.isPackaged
 //   ? path.join(__dirname)
-//   : path.join(__dirname, '..', '..', 'assets'); // starting point: .vite/build/main.js
+//   : path.join(__dirname, '..', '..', 'assets'); // starting point: .vite/build/main.cjs
 const RESOURCES_PATH = __dirname;
 
 const getAssetPath = (...paths: string[]): string => {
@@ -105,7 +101,7 @@ export const createWindow = async () => {
     });
   }
 
-  const preloadPath = path.join(__dirname, 'preload.js');
+  const preloadPath = path.join(__dirname, 'preload.cjs');
   console.log('preloadPath: ', preloadPath);
   const browserWindowOptions: Electron.BrowserWindowConstructorOptions = {
     titleBarOverlay: true,

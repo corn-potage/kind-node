@@ -123,8 +123,6 @@
   "ExpectHiccups": "Attendez-vous à des hics",
   "WorkInProgress": "Cette version est encore en cours de développement et certaines fonctionnalités peuvent ne pas fonctionner comme prévu. Merci de nous faire part de tout problème que vous pourriez rencontrer.",
   "JoinDiscord": "Rejoignez-nous sur Discord",
-  "ErrorReportingOn": "Rapport d'erreur activé",
-  "ReportingErrors": "Signaler des erreurs est essentiel pour améliorer les performances et la compatibilité de KindNode avec différents systèmes. Les données collectées sont anonymes mais incluent des informations de base sur le système et les erreurs rencontrées. Il s'agit d'une mesure spécifique à l'alpha et sera désactivée par défaut dans une version publique.",
   "ResetNodeSettingsModal": "Réinitialiser les paramètres du nœud",
   "ResetNodeSettingsQuestion": "Êtes-vous sûr de vouloir réinitialiser tous les paramètres du nœud aux valeurs par défaut ?",
   "Appearance": "Apparence",

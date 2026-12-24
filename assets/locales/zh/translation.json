@@ -123,8 +123,6 @@
   "ExpectHiccups": "预期会有小问题",
   "WorkInProgress": "这个版本仍然在进行中，某些功能可能不会按预期工作。如果您遇到任何问题，请告诉我们。",
   "JoinDiscord": "加入我们的 Discord",
-  "ErrorReportingOn": "已开启错误报告",
-  "ReportingErrors": "报告错误对于改善 KindNode 的性能和与不同系统的兼容性至关重要。收集的数据是匿名的，但包括基本的系统信息和遇到的错误。这是 alpha 特定的措施，在公开发布时将默认为 opt-out。",
   "ResetNodeSettingsModal": "重置节点设置",
   "ResetNodeSettingsQuestion": "您确定要将所有节点设置重置为默认值吗？",
   "Appearance": "外观",

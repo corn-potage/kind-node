@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import Input from '../../renderer/Generics/redesign/Input/Input';
 import LabelSettings from '../../renderer/Generics/redesign/LabelSetting/LabelSettings';

@@ -10,12 +10,6 @@ import { CHANNELS_ARRAY } from './messenger';
 import type { AddNodePackageNodeService } from './nodePackageManager';
 import type { ThemeSetting } from './state/settings';
 
-const isTest = process.env.TEST === 'true';
-if (isTest && process.env.TEST_ENV === 'wdio') {
-  console.log('env.TEST=true... requiring wdio-electron-service/main');
-  import('wdio-electron-service/preload');
-}
-
 contextBridge.exposeInMainWorld('electron', {
   ipcRenderer: {
     on(channel: string, func: (...args: any[]) => void) {

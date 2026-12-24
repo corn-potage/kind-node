@@ -1,3 +1,6 @@
+// Node 22.18+ strips the types from this file before ts-node compiles it, which
+// makes ts-node report false type errors and fail to load the config.
+// @ts-nocheck
 import type { ForgeConfig, ForgePackagerOptions } from '@electron-forge/shared-types';
 // import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';

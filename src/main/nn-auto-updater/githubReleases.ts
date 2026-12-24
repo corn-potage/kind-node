@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { rm, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { app } from 'electron';
+import semver from 'semver';
 import { downloadFile } from '../downloadFile';
 import { getNNDirPath } from '../files';
 import logger from '../logger';
@@ -15,113 +18,113 @@ import type { AppUpdaterEvents } from './main';
 const repo = 'corn-potage/kind-node';
 
 let latestDownloadFilePath = '';
-export const getLatestVersion = async () => {
+
+type GithubAsset = { name: string; size: number; browser_download_url: string };
+type GithubRelease = {
+  tag_name: string;
+  body: string;
+  published_at: string;
+  assets: GithubAsset[];
+};
+
+/** @returns the latest full release, or null if there are none. Pre-releases are not included. */
+const getLatestRelease = async (): Promise<GithubRelease | null> => {
   const res = await fetch(
     `https://api.github.com/repos/${repo}/releases/latest`,
   );
-  const data = await res.json();
-  // remove prefix 'v' from tag_name
-  return data.tag_name.replace(/^v/, '');
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`Unable to get the latest release: HTTP ${res.status}`);
+  }
+  return res.json();
+};
+
+// deb and rpm packages use different names for the same architecture
+const packageArchs: Record<string, string[]> = {
+  x64: ['amd64', 'x86_64'],
+  arm64: ['arm64', 'aarch64'],
+};
+
+const findAsset = (assets: GithubAsset[], packageType: PackageType) => {
+  const archs = packageArchs[process.arch] ?? [];
+  return assets.find(({ name }) =>
+    archs.some((arch) => name.endsWith(`${arch}.${packageType}`)),
+  );
+};
+
+// downloadFile reuses a file that exists, so remove one left by an interrupted download
+const removePartialDownload = async (asset: GithubAsset) => {
+  const filePath = path.join(getNNDirPath(), asset.name);
+  const fileStats = await stat(filePath).catch((): null => null);
+  if (fileStats && fileStats.size !== asset.size) {
+    logger.info(`Removing incomplete download: ${filePath}`);
+    await rm(filePath);
+  }
 };
 
 let localPackageType: PackageType | null = null;
 let localPackageManager: PackageManager | null = null;
 
-export const checkForUpdates = async (emit: (e: any, args?: any) => void) => {
-  // if latest version is greater than current version
-  // download
-  emit('checking-for-update');
-  const currentVersion = app.getVersion();
-  logger.info(`currentVersion: ${currentVersion}`);
-  const latestVersion = await getLatestVersion();
-  logger.info(`latestVersion: ${latestVersion}`);
+export const checkForUpdates = async (
+  emit: (event: keyof AppUpdaterEvents, ...args: any[]) => void,
+) => {
+  try {
+    const currentVersion = app.getVersion();
+    logger.info(`currentVersion: ${currentVersion}`);
+    const release = await getLatestRelease();
+    if (release === null) {
+      logger.info('No github releases found');
+      emit('update-not-available');
+      return;
+    }
+    // remove prefix 'v' from tag_name
+    const latestVersion = release.tag_name.replace(/^v/, '');
+    logger.info(`latestVersion: ${latestVersion}`);
 
-  // if no github releases, return error
-  if (latestVersion === undefined) {
-    emit('error', new Error('No github releases found'));
-    return;
-  }
-  // if versions equal, return no update
-  if (currentVersion === latestVersion) {
-    emit('update-not-available');
-    return;
-  }
-  if (currentVersion < latestVersion) {
+    if (!semver.gt(latestVersion, currentVersion)) {
+      emit('update-not-available');
+      return;
+    }
     emit('update-available');
-    // download
-    const res = await fetch(
-      `https://api.github.com/repos/${repo}/releases/latest`,
-    );
-    const data = await res.json();
 
     if (localPackageType === null) {
       localPackageType = await findPackageType();
       if (localPackageType === null) {
-        emit(
-          'error',
-          new Error(
-            'Local supported package type not found. Only deb and rpm currently supported.',
-          ),
+        throw new Error(
+          'Local supported package type not found. Only deb and rpm currently supported.',
         );
-        return;
       }
     }
     logger.info(`Looking for release package type : ${localPackageType}`);
 
-    // loop over data.assets, check asset.name and parse out the ones we want to show in the UI.
-    // get asset.browser_download_url
-    let downloadUrl = '';
-    let fileName = '';
-    const arch = process.arch === 'x64' ? 'amd64' : 'arm64';
-    const releaseNotes = data.body;
-    const releaseDate = data.published_at;
-    for (const val of data.assets) {
-      if (val.name.endsWith(`${arch}.${localPackageType}`)) {
-        downloadUrl = val.browser_download_url;
-        logger.info(`val.url: ${val.url}`);
-        fileName = val.name;
-        logger.info(`val.name: ${val.name}`);
-        break;
-      }
+    const asset = findAsset(release.assets, localPackageType);
+    if (!asset) {
+      throw new Error('No github release found matching this architecture');
     }
+    logger.info(`Found release package: ${asset.name}`);
 
-    if (!downloadUrl || !fileName) {
-      emit(
-        'error',
-        new Error('No github release found matching this architecture'),
-      );
-      return;
-    }
-
-    latestDownloadFilePath = await downloadFile(downloadUrl, getNNDirPath());
-    //latestDownloadFilePath = path.join(latestDownloadFilePath, fileName);
+    await removePartialDownload(asset);
+    latestDownloadFilePath = await downloadFile(
+      asset.browser_download_url,
+      getNNDirPath(),
+    );
     logger.info(`latestDownloadFilePath: ${latestDownloadFilePath}`);
-    emit('update-downloaded', [
+    // same arguments as Electron's native autoUpdater event
+    emit(
+      'update-downloaded',
       {},
-      releaseNotes,
-      fileName,
-      releaseDate,
-      downloadUrl,
-    ]);
-    // install downloaded and quit
-    // {
-    //   url: 'https://api.github.com/repos/corn-potage/kind-node/releases/assets/162903620',
-    //   id: 162903620,
-    //   node_id: 'RA_kwDOLvIOVs4JtbZE',
-    //   name: 'KindNode-linux-arm64-5.4.1-alpha.zip',
-    //   label: '',
-    //   uploader: [Object],
-    //   content_type: 'application/zip',
-    //   state: 'uploaded',
-    //   size: 136035837,
-    //   download_count: 0,
-    //   created_at: '2024-04-18T17:12:26Z',
-    //   updated_at: '2024-04-18T17:12:29Z',
-    //   browser_download_url: 'https://github.com/corn-potage/kind-node/releases/download/v5.4.1-alpha/KindNode-linux-arm64-5.4.1-alpha.zip'
-    // },
-    return;
+      release.body,
+      latestVersion,
+      new Date(release.published_at),
+      asset.browser_download_url,
+    );
+  } catch (err) {
+    emit('error', err);
   }
 };
+
 const wrapSudo = () => {
   const installComment = `"${app.name} would like to update"`;
   const sudo = spawnSyncLog(

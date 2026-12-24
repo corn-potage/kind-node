@@ -16,7 +16,7 @@ Keep one and say why in a sentence.
 - Medium: user-visible behaviour, navigation, IPC contracts or dependency updates.
 - High: persistence, schema or migrations, recovery, encryption or keys, security
   policy, or what is sent to an AI provider; anything that could lose, corrupt or
-  expose practice data.
+  expose node data.
 -->
 
 **Low / Medium / High** —

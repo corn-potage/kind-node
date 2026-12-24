@@ -18,7 +18,9 @@ Set up an Ethereum node in no-time on every modern computer without any technica
 
 ## Install
 
-Install git, nodejs 24 (22.23.4 or newer also works), and npm.
+Install git and nodejs 24 (22.23.4 or newer also works). npm comes with nodejs, and must be version 11 or newer.
+
+If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repo folder to get the right version.
 
 Clone the repo and install dependencies:
 

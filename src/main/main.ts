@@ -93,12 +93,17 @@ export const createWindow = async () => {
   //   name = windowName;
   // }
   if (isDevelopment) {
-    // https://github.com/MarshallOfSound/electron-devtools-installer/issues/238
-    await installExtension(REACT_DEVELOPER_TOOLS, {
-      loadExtensionOptions: {
-        allowFileAccess: true,
-      },
-    });
+    // Optional tool. The window should still open if it can't be downloaded.
+    try {
+      // https://github.com/MarshallOfSound/electron-devtools-installer/issues/238
+      await installExtension(REACT_DEVELOPER_TOOLS, {
+        loadExtensionOptions: {
+          allowFileAccess: true,
+        },
+      });
+    } catch (err) {
+      logger.warn(`React Developer Tools not installed: ${err}`);
+    }
   }
 
   const preloadPath = path.join(__dirname, 'preload.cjs');

@@ -2,6 +2,7 @@ import os from 'node:os';
 /* global $ */
 import { browser, expect } from '@wdio/globals';
 import { execSync } from 'node:child_process';
+import packageJson from '../../../package.json' with { type: 'json' };
 
 // mock('../src/main/execHelper.js', () => {
 //   return {
@@ -161,17 +162,12 @@ describe('App build property tests', () => {
     ).toEqual('KindNode');
   });
 
-  it('app version should be set and greater than 6.0.0', async () => {
+  it('app version should match package.json', async () => {
     expect(
       await browser.electron.execute((electron) => {
         return electron.app.getVersion();
       }),
-    ).toBeDefined();
-    expect(
-      (await browser.electron.execute((electron) => {
-        return electron.app.getVersion();
-      })) > '6.0.0',
-    ).toBeTruthy();
+    ).toEqual(packageJson.version);
   });
 
   it('app menu should be contain KindNode and Help', async () => {

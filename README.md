@@ -98,7 +98,7 @@ npm run storybook
 `npm run package` followed by `mkdir outAsar` and `npx @electron/asar extract ./out/KindNode-darwin-arm64/KindNode.app/Contents/Resources/app.asar outAsar` on macOS
 
 ## Debugging update server (macOS and Windows)
-`curl https://update.electronjs.org/corn-potage/kind-node/darwin-arm64/5.2.0-alpha` returns if there is an update detected by the update server. The end of the URL is <platform>-<arch>/<version>.
+`curl https://update.electronjs.org/corn-potage/kind-node/darwin-arm64/0.7.0` returns if there is an update detected by the update server. The end of the URL is <platform>-<arch>/<version>.
 
 Also, KindNode app auto update logs are in ../KindNode/logs/autoUpdater*.log.
 

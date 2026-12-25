@@ -92,6 +92,7 @@ vi.mock('../../main/podman/podman', () => ({
   getContainerDetails: vi.fn(),
   prepareContainerRuntime: vi.fn(),
   startMonitoring: vi.fn(),
+  removePrivateNetwork: vi.fn(async () => {}),
 }));
 vi.mock('../../main/podman/removal', () => ({
   assertPodmanStorageUnused: vi.fn(),

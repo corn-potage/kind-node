@@ -9,7 +9,11 @@ import { NodeStatus, getContainerName, getImageTag } from '../../common/node';
 import type { DockerExecution as PodmanExecution } from '../../common/nodeSpec';
 import logger from '../logger';
 import { assignPortsToNode } from '../ports';
-import { updateNode as storeUpdateNode } from '../state/nodes';
+import { getNodePackageByServiceNodeId } from '../state/nodePackages';
+import {
+  getNode as getStoredNode,
+  updateNode as storeUpdateNode,
+} from '../state/nodes';
 
 import {
   assertContainerReference,
@@ -35,6 +39,14 @@ import {
   getManagedStorageUserNamespace,
 } from './managedStorageUserNamespace';
 import * as metricsPolling from './metricsPolling';
+import {
+  LOCAL_BIND_ADDRESS,
+  type PrivateNetwork,
+  applyPrivateNetworkConfig,
+  getNetworkArgs,
+  getPrivateNetworkForNode,
+  getPrivateNetworkName,
+} from './networkPolicy';
 import {
   getPodmanCli,
   execPromise as podmanExecPromise,
@@ -426,9 +438,15 @@ export const removePodmanNode = async (node: Node) => {
   return isRemoved;
 };
 
+/**
+ * Port publishing follows the network policy in ./networkPolicy: peer ports
+ * on all interfaces, application ports on 127.0.0.1, and no Engine API port
+ * when the clients share a private network.
+ */
 const createPodmanPortArgs = (
   configTranslation: ConfigTranslationMap,
-  configValuesMap?: ConfigValuesMap,
+  configValuesMap: ConfigValuesMap | undefined,
+  options: { publishEnginePort: boolean },
 ): string[] => {
   const {
     p2pPorts,
@@ -453,9 +471,17 @@ const createPodmanPortArgs = (
     gRpcPort: configGRpcPort,
   } = configValuesMap || {};
   const result: string[] = [];
-  const publish = (value: unknown, protocol?: 'tcp' | 'udp') => {
+  const publish = (
+    value: unknown,
+    protocol?: 'tcp' | 'udp',
+    exposure: 'public' | 'local' = 'public',
+  ) => {
     const port = assertPort(value);
-    result.push('-p', `${port}:${port}${protocol ? `/${protocol}` : ''}`);
+    const hostAddress = exposure === 'local' ? `${LOCAL_BIND_ADDRESS}:` : '';
+    result.push(
+      '-p',
+      `${hostAddress}${port}:${port}${protocol ? `/${protocol}` : ''}`,
+    );
   };
 
   // Handle p2p ports
@@ -475,15 +501,17 @@ const createPodmanPortArgs = (
 
   // Handle http port
   const restPortValue = configHttpPort || httpPort?.defaultValue;
-  if (restPortValue) publish(restPortValue);
+  if (restPortValue) publish(restPortValue, undefined, 'local');
 
   // Handle ws port if it exists
   const wsPortValue = configWsPort || webSocketsPort?.defaultValue;
-  if (wsPortValue) publish(wsPortValue);
+  if (wsPortValue) publish(wsPortValue, undefined, 'local');
 
   // Handle engine port if it exists
   const enginePortValue = configEnginePort || enginePort?.defaultValue;
-  if (enginePortValue) publish(enginePortValue);
+  if (enginePortValue && options.publishEnginePort) {
+    publish(enginePortValue, undefined, 'local');
+  }
 
   // Handle quic port if it exists (only lighthouse)
   const quicPortUdpValue = configQuicPortUdp || quicPortUdp?.defaultValue;
@@ -513,7 +541,10 @@ const expandSpecUserIds = (input: string | undefined) => {
 };
 
 /** Ports, extra podman flags and volume mounts shared by run and init. */
-const createContainerInputArgs = (node: Node): string[] => {
+const createContainerInputArgs = (
+  node: Node,
+  network: PrivateNetwork | undefined,
+): string[] => {
   const { specId, execution, configTranslation } = node.spec;
   const { input } = execution as PodmanExecution;
   if (!input?.docker) return [];
@@ -521,7 +552,9 @@ const createContainerInputArgs = (node: Node): string[] => {
   const args: string[] = [];
   if (configTranslation) {
     args.push(
-      ...createPodmanPortArgs(configTranslation, node.config.configValuesMap),
+      ...createPodmanPortArgs(configTranslation, node.config.configValuesMap, {
+        publishEnginePort: !network,
+      }),
     );
   }
   args.push(...splitTrustedArgs(expandSpecUserIds(input.docker.raw)));
@@ -555,10 +588,22 @@ const getImageNameWithTag = (node: Node) => {
   return imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
 };
 
+/** The private network the node joins, from its package (if any). */
+export const getNodePrivateNetwork = (node: Node) =>
+  getPrivateNetworkForNode(
+    node,
+    getNodePackageByServiceNodeId(node.id),
+    getStoredNode,
+  );
+
 /** Arguments after `podman` that start the node's long-running container. */
-export const createRunArgs = (node: Node): string[] => {
+export const createRunArgs = (
+  node: Node,
+  network: PrivateNetwork | undefined = getNodePrivateNetwork(node),
+): string[] => {
   const { input } = node.spec.execution as PodmanExecution;
-  const containerInputArgs = createContainerInputArgs(node);
+  const containerInputArgs = createContainerInputArgs(node, network);
+  const configValuesMap = applyPrivateNetworkConfig(node, network);
 
   // Exclude keys with initCommandConfig=true
   let initCommandConfigKeys: string[] = [];
@@ -581,29 +626,26 @@ export const createRunArgs = (node: Node): string[] => {
     'envInput',
     ...initCommandConfigKeys,
   ];
-  if (
-    node.config.configValuesMap.chainId &&
-    node.spec.configTranslation?.chainId
-  ) {
+  if (configValuesMap.chainId && node.spec.configTranslation?.chainId) {
     excludeConfigKeys.push('network');
   }
 
   const nodeArgs = [
     ...splitTrustedArgs(input?.docker?.forcedRawNodeInput),
     ...buildCliArgs({
-      configValuesMap: node.config.configValuesMap,
+      configValuesMap,
       configTranslationMap: node.spec.configTranslation,
       excludeConfigKeys,
     }),
   ];
   const envArgs = [
     ...buildCliArgs({
-      configValuesMap: node.config.configValuesMap,
+      configValuesMap,
       configTranslationMap: node.spec.configTranslation,
       excludeConfigKeys,
       isBuildingEnvInput: true,
     }),
-    ...buildEnvArgs(node.config.configValuesMap.envInput),
+    ...buildEnvArgs(configValuesMap.envInput),
   ];
 
   // -q quiets podman logs (pulling new image logs) so we can parse the containerId
@@ -614,6 +656,7 @@ export const createRunArgs = (node: Node): string[] => {
     ...envArgs,
     '--name',
     getContainerName(node),
+    ...getNetworkArgs(network),
     ...containerInputArgs,
     getImageNameWithTag(node),
     ...nodeArgs,
@@ -623,7 +666,10 @@ export const createRunArgs = (node: Node): string[] => {
 /** Arguments after `podman` for the spec's one-time init container. */
 export const createInitArgs = (node: Node): string[] => {
   const { input } = node.spec.execution as PodmanExecution;
-  const containerInputArgs = createContainerInputArgs(node);
+  const containerInputArgs = createContainerInputArgs(
+    node,
+    getNodePrivateNetwork(node),
+  );
 
   // Exclude keys without initCommandConfig=true
   let nonInitCommandConfigKeys: string[] = [];
@@ -723,6 +769,46 @@ const runOneTimeSetup = (node: Node): Node => {
 };
 
 /**
+ * Creates the package's private network if it doesn't exist yet. Labelled
+ * so it can be told apart from networks the user created.
+ */
+export const ensurePrivateNetwork = async (network: PrivateNetwork) => {
+  try {
+    await runCommand(['network', 'exists', network.name]);
+    return;
+  } catch {
+    // `network exists` exits 1 when there is no such network
+  }
+  try {
+    await runCommand([
+      'network',
+      'create',
+      '--label',
+      `io.kindnode.package=${network.packageId}`,
+      network.name,
+    ]);
+  } catch (err) {
+    // Another start may have created it in the meantime.
+    try {
+      await runCommand(['network', 'exists', network.name]);
+    } catch {
+      throw err;
+    }
+  }
+};
+
+/** Removes a package's private network; ignores one that is already gone. */
+export const removePrivateNetwork = async (packageId: string) => {
+  const name = getPrivateNetworkName(packageId);
+  try {
+    await runCommand(['network', 'exists', name]);
+  } catch {
+    return;
+  }
+  await runCommand(['network', 'rm', name]);
+};
+
+/**
  * Sets the node.status to updating if there is a new container
  * @param node
  * @returns the processIds to run the node (ex. containerId)
@@ -760,7 +846,9 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
 
   const updatedNode = runOneTimeSetup(await runInitCommandStage(node));
 
-  const runData = await runCommand(createRunArgs(updatedNode));
+  const network = getNodePrivateNetwork(updatedNode);
+  if (network) await ensurePrivateNetwork(network);
+  const runData = await runCommand(createRunArgs(updatedNode, network));
   // todoo: get containerId by container name?
   const containerId = runData;
   return [containerId];

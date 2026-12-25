@@ -38,6 +38,7 @@ import {
   deriveNodePackageStatus,
   getServiceStatuses,
 } from './nodePackageStatus';
+import { removePrivateNetwork } from './podman/podman';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
@@ -409,6 +410,11 @@ export const removeNodePackage = async (
       for (const node of serviceNodes) {
         if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
       }
+      // The clients' private network is no longer needed. Leaving it
+      // behind is harmless, so a failure here doesn't stop the removal.
+      await removePrivateNetwork(nodeId).catch((error) =>
+        logger.error('Unable to remove the node package network', error),
+      );
       return nodePackageStore.removeNodePackage(nodeId);
     },
   );

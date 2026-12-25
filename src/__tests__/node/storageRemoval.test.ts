@@ -50,7 +50,10 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
-vi.mock('../../main/podman/podman', () => ({ startPodmanNode: vi.fn() }));
+vi.mock('../../main/podman/podman', () => ({
+  startPodmanNode: vi.fn(),
+  removePrivateNetwork: vi.fn(async () => {}),
+}));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
 vi.mock('../../main/state/notifications', () => ({}));

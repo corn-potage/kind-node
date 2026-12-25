@@ -48,7 +48,11 @@ vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
 }));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackageByServiceNodeId: vi.fn(),
+}));
 vi.mock('../../main/state/nodes', () => ({
+  getNode: vi.fn(),
   updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
 }));
 

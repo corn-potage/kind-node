@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { NodeId } from '../common/node';
+import type { NodeId, RemovalOptions } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
@@ -37,8 +37,6 @@ contextBridge.exposeInMainWorld('electron', {
   getDebugInfo: () => ipcRenderer.invoke('getDebugInfo'),
   getStoreValue: (key: string) => ipcRenderer.invoke('getStoreValue', key),
 
-  setStoreValue: (key: string, value: any) =>
-    ipcRenderer.invoke('setStoreValue', key, value),
   getGethLogs: () => ipcRenderer.invoke('getGethLogs'),
   getGethErrorLogs: () => ipcRenderer.invoke('getGethErrorLogs'),
   getMainProcessUsage: () => ipcRenderer.invoke('getMainProcessUsage'),
@@ -68,7 +66,7 @@ contextBridge.exposeInMainWorld('electron', {
   },
   updateNodePackage: (nodeId: NodeId, propertiesToUpdate: any) =>
     ipcRenderer.invoke('updateNodePackage', nodeId, propertiesToUpdate),
-  removeNodePackage: (nodeId: NodeId, options: { isDeleteStorage: boolean }) =>
+  removeNodePackage: (nodeId: NodeId, options: RemovalOptions) =>
     ipcRenderer.invoke('removeNodePackage', nodeId, options),
   addNodePackage: async (
     nodeSpec: NodePackageSpecification,
@@ -82,7 +80,7 @@ contextBridge.exposeInMainWorld('electron', {
   updateNode: (nodeId: NodeId, propertiesToUpdate: any) =>
     ipcRenderer.invoke('updateNode', nodeId, propertiesToUpdate),
 
-  removeNode: (nodeId: NodeId, options: { isDeleteStorage: boolean }) =>
+  removeNode: (nodeId: NodeId, options: RemovalOptions) =>
     ipcRenderer.invoke('removeNode', nodeId, options),
   startNode: (nodeId: NodeId) => {
     ipcRenderer.invoke('startNode', nodeId);
@@ -93,14 +91,8 @@ contextBridge.exposeInMainWorld('electron', {
   stopNode: (nodeId: NodeId) => {
     ipcRenderer.invoke('stopNode', nodeId);
   },
-  updateNodeDataDir: (node: Node, newDataDir: string) =>
-    ipcRenderer.invoke('updateNodeDataDir', node, newDataDir),
-  openDialogForNodeDataDir: (nodeId: NodeId) =>
-    ipcRenderer.invoke('openDialogForNodeDataDir', nodeId),
   openDialogForStorageLocation: () =>
     ipcRenderer.invoke('openDialogForStorageLocation'),
-  deleteNodeStorage: (nodeId: NodeId) =>
-    ipcRenderer.invoke('deleteNodeStorage', nodeId),
   resetNodeConfig: (nodeId: NodeId) =>
     ipcRenderer.invoke('resetNodeConfig', nodeId),
   sendNodeLogs: (nodeId: NodeId) => {

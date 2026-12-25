@@ -55,6 +55,11 @@ export type NodeRuntime = {
   build?: string;
   // execPath?: string;
   dataDir: string;
+  storageOwnership?: {
+    parentPath: string;
+    parentInode: string;
+    directoryInode: string;
+  };
   processIds?: string[];
   initialized?: boolean;
   usage: {
@@ -151,13 +156,14 @@ export const isBinaryNode = (node: Node) => {
   return node.spec.execution.executionTypes[0] === 'binary';
 };
 export const createNode = (input: {
+  id?: NodeId;
   spec: NodeSpecification;
   runtime: NodeRuntime;
   initialConfigFromUser?: ConfigValuesMap;
 }): Node => {
   let initialConfigValues: ConfigValuesMap = {};
   if (input.spec.execution?.input?.defaultConfig) {
-    initialConfigValues = input.spec.execution?.input?.defaultConfig;
+    initialConfigValues = { ...input.spec.execution.input.defaultConfig };
   }
 
   // initial config from user overrides default config
@@ -170,12 +176,12 @@ export const createNode = (input: {
 
   // The data directory is default set to the KindNode nodes directory
   //  Config in the node spec can override this.
-  if (!initialConfigValues.dataDir) {
+  if (input.runtime.storageOwnership || !initialConfigValues.dataDir) {
     initialConfigValues.dataDir = input.runtime.dataDir;
   }
 
   const node: Node = {
-    id: uuidv4(),
+    id: input.id ?? uuidv4(),
     spec: input.spec,
     config: { configValuesMap: initialConfigValues },
     runtime: input.runtime,
@@ -185,13 +191,14 @@ export const createNode = (input: {
   return node;
 };
 export const createNodePackage = (input: {
+  id?: NodeId;
   spec: NodePackageSpecification;
   runtime: NodeRuntime;
   initialConfigFromUser?: ConfigValuesMap;
 }): NodePackage => {
   let initialConfigValues: ConfigValuesMap = {};
   if (input.spec.execution?.input?.defaultConfig) {
-    initialConfigValues = input.spec.execution?.input?.defaultConfig;
+    initialConfigValues = { ...input.spec.execution.input.defaultConfig };
   }
 
   // initial config from user overrides default config
@@ -204,13 +211,13 @@ export const createNodePackage = (input: {
 
   // The data directory is default set to the KindNode nodes directory
   //  Config in the node spec can override this.
-  if (!initialConfigValues.dataDir) {
+  if (input.runtime.storageOwnership || !initialConfigValues.dataDir) {
     initialConfigValues.dataDir = input.runtime.dataDir;
   }
 
   const nodePackage: NodePackage = {
     nodes: [],
-    id: uuidv4(),
+    id: input.id ?? uuidv4(),
     spec: input.spec,
     services: [],
     config: { configValuesMap: initialConfigValues },
@@ -226,14 +233,14 @@ export const createNodePackage = (input: {
  * while still being human-readable.
  * Returns just the specId for backwards compatibility.
  * @param node
- * @returns "node.spec.specId-node.createdTimestampMs"
+ * @returns the spec ID with the node ID for managed storage, or the legacy name
  */
 export const getContainerName = (node: Node): string => {
   const specId = node.spec.specId;
-  const conatinerName = node.createdTimestampMs
+  if (node.runtime.storageOwnership) return `${specId}-${node.id}`;
+  return node.createdTimestampMs
     ? `${specId}-${node.createdTimestampMs}`
     : specId;
-  return conatinerName;
 };
 
 /**
@@ -272,3 +279,8 @@ export const getImageTag = (node: Node): string => {
 };
 
 export default Node;
+
+/** Renderer confirmation must accompany every request to delete storage. */
+export type RemovalOptions =
+  | { isDeleteStorage: false }
+  | { isDeleteStorage: true; expectedStoragePaths: string[] };

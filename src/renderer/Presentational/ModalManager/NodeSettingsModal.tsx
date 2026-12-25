@@ -17,16 +17,13 @@ export const NodeSettingsModal = ({ modalOnClose }: Props) => {
   const buttonSaveLabel = t('SaveChanges');
 
   const modalOnSaveConfig = async (updatedConfig: ModalConfig | undefined) => {
-    const { settingsConfig, selectedNode, newDataDir } =
+    const { settingsConfig, selectedNode } =
       updatedConfig || (modalConfig as ModalConfig);
 
     if (settingsConfig && selectedNode) {
       await electron.updateNode(selectedNode.id, {
         config: settingsConfig,
       });
-    }
-    if (newDataDir && selectedNode) {
-      await electron.updateNodeDataDir(selectedNode, newDataDir);
     }
   };
 

@@ -78,16 +78,11 @@ Early findings that shape this milestone:
 - **Layer 2 nodes:** hidden for now. The bundled specs (Base, Optimism,
   Arbitrum, Starknet via Pathfinder and others) stay in the repo but don't
   appear in the app.
+- **Non-Ethereum apps:** hidden for now. Farcaster, Home Assistant and
+  Minecraft specs stay in the repo but don't appear in the app.
 - **Price:** v1 is free. No paid features for now.
 
 ## Open questions
-
-### Non-Ethereum services — Open
-
-The bundled specs also include services that aren't Ethereum nodes (Farcaster
-Hubble, Home Assistant, Minecraft).
-
-Suggestion: hide them along with Layer 2 nodes, so v1 is only about Ethereum.
 
 ### Which backend runs the clients? — Open
 

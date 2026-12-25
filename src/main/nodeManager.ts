@@ -30,6 +30,7 @@ import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
+import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import {
   createRunCommand,
   sendLogsToUI as dockerSendLogsToUI,
@@ -163,6 +164,9 @@ export const startNode = async (nodeId: NodeId) => {
   } catch (error) {
     notifyOperationFailed('start', nodeStore.getNode(nodeId)?.spec.displayName);
     throw error;
+  } finally {
+    // Starting one client of a package can change the package's status.
+    refreshNodePackageStatusForService(nodeId);
   }
 };
 
@@ -226,6 +230,8 @@ export const stopNode = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
   } catch (error) {
     notifyOperationFailed('stop', nodeStore.getNode(nodeId)?.spec.displayName);
     throw error;
+  } finally {
+    refreshNodePackageStatusForService(nodeId);
   }
 };
 

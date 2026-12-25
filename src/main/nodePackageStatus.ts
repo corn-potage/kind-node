@@ -69,6 +69,9 @@ export const refreshNodePackageStatusForService = (serviceNodeId: NodeId) => {
       `Node package ${nodePackage.id} status ${nodePackage.status} -> ${status} from its services`,
     );
     nodePackage.status = status;
+    if (status === NodeStatus.running || status === NodeStatus.stopped) {
+      nodePackage.lastError = undefined;
+    }
     nodePackageStore.updateNodePackage(nodePackage);
   } catch (error) {
     logger.error(error);

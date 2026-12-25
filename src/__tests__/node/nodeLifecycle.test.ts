@@ -364,6 +364,21 @@ describe('starting a node package', () => {
   });
 });
 
+test('starting a failed client on its own updates its package', async () => {
+  createPackage();
+  vi.mocked(startPodmanNode).mockImplementation(async (node) => {
+    if (node.id === 'lighthouse') throw new Error('bad flag');
+    return [`${node.id}-container`];
+  });
+  await expect(startNodePackage('ethereum')).rejects.toThrow();
+  vi.mocked(startPodmanNode).mockResolvedValue(['lighthouse-container']);
+  await startNode('lighthouse');
+  expect(packages.get('ethereum')).toMatchObject({
+    status: NodeStatus.running,
+    lastError: undefined,
+  });
+});
+
 describe('stopping a node package', () => {
   test('records a failed service and keeps stopping the others', async () => {
     createPackage(NodeStatus.running);

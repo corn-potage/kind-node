@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isNodePackageHiddenFromAddNode } from '../../../common/hiddenNodes';
 import type { NodePackageLibrary } from '../../../main/state/nodeLibrary.js';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
 import SelectCard from '../../Generics/redesign/SelectCard/SelectCard';
@@ -140,6 +141,7 @@ const AddNode = ({
           Object.keys(nodePackageLibrary).map((nodePackageId) => {
             const nodeOption = nodePackageLibrary[nodePackageId];
             if (
+              isNodePackageHiddenFromAddNode(nodeOption) ||
               nodeOption?.category.includes('utility') ||
               nodeOption?.category.includes('gaming')
             ) {

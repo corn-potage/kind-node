@@ -492,13 +492,3 @@ export const restartNodePackagesNotStoppedByUser = async () => {
   );
   logRejected('restartNodePackagesNotStoppedByUser', results);
 };
-
-/**
- * Restarts all of the nodes that were running prior to the previous
- * shutdown (ie. nodes.stoppedBy !== 'user') or app close.
- * Does not restart nodes that are already running.
- */
-export const restartNodes = () => {
-  restartNodePackagesNotStoppedByUser();
-  // Todo: Create notification if a node restart fails
-};

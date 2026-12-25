@@ -75,7 +75,11 @@ export type NodeRuntime = {
     directoryInode: string;
   };
   processIds?: string[];
+  /** All one-time setup has completed. */
   initialized?: boolean;
+  /** One-time setup stages, each recorded only after it succeeds. */
+  initCommandCompleted?: boolean;
+  portsAssigned?: boolean;
   usage: {
     diskGBs: MetricData[] | [];
     memoryBytes: MetricData[] | [];

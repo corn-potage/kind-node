@@ -28,7 +28,6 @@ import {
 } from './files';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
-import { initialize as initNodeLibrary } from './nodeLibraryManager';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
 import {
@@ -36,7 +35,6 @@ import {
   sendLogsToUI as dockerSendLogsToUI,
   stopSendingLogsToUI as dockerStopSendingLogsToUI,
   getContainerDetails,
-  initialize as initDocker,
   onExit as onExitDocker,
   startPodmanNode,
   stopPodmanNode,
@@ -525,68 +523,59 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   return true;
 };
 
-/**
- * Called on app launch.
- * Check's node processes and updates internal KindNode records.
- */
-export const initialize = async () => {
-  initDocker();
-  initNodeLibrary();
-  const nodeLibrary = getNodeLibrary();
+const TRANSITIONAL_STATUSES = new Set<NodeStatus>([
+  NodeStatus.starting,
+  NodeStatus.stopping,
+  NodeStatus.updating,
+  NodeStatus.removing,
+]);
 
-  // get all nodes
-  const nodes = nodeStore.getNodes();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    if (isDockerNode(node) && !isNodeOperationPending(node.id)) {
-      const dockerNode = node;
-      if (Array.isArray(dockerNode?.runtime?.processIds)) {
-        try {
-          const containerDetails = await getContainerDetails(
-            dockerNode.runtime.processIds,
-          );
-          if (!nodeStore.getNode(node.id) || isNodeOperationPending(node.id))
-            continue;
-          // console.log(
-          //   'NodeManager.initialize containerDetails: ',
-          //   containerDetails,
-          // );
-          // {..."State": {
-          //     "Status": "exited",
-          //     "Running": false,
-          //     "Paused": false,
-          //     "Restarting": false,
-          //     "OOMKilled": false,
-          //     "Dead": false,
-          //     "Pid": 0,
-          //     "ExitCode": 0,
-          //     "Error": "",
-          //     "StartedAt": "2022-05-03T00:03:29.261322736Z",
-          //     "FinishedAt": "2022-05-03T00:04:03.188681812Z"
-          // },
-          if (containerDetails?.State?.Running) {
-            node.status = NodeStatus.running;
-            // console.log('checkNode: running', node);
-          } else {
-            node.status = NodeStatus.stopped;
-            // console.log('checkNode: stoppeds', node);
-          }
-          compareSpecsAndUpdate(
-            node,
-            nodeLibrary[node.spec.specId].configTranslation,
-          );
-          nodeStore.updateNode(node);
-        } catch (err) {
-          if (!nodeStore.getNode(node.id) || isNodeOperationPending(node.id))
-            continue;
-          // Podman is likely stopped
-          // console.error(`Podman found no container for nodeId ${node.id}`);
-          node.status = NodeStatus.stopped;
-          nodeStore.updateNode(node);
-        }
-      } else {
-        throw new Error(`No containerIds found for nodeId ${node.id}`);
-      }
+const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
+  const containerIds = node.runtime?.processIds?.filter(Boolean) ?? [];
+  let status = node.status;
+  if (containerIds.length === 0) {
+    // No container yet: an interrupted first start or a node never started.
+    if (TRANSITIONAL_STATUSES.has(status) || status === NodeStatus.running) {
+      status = NodeStatus.stopped;
+    }
+  } else if (!isRuntimeReady) {
+    // Podman isn't available, so the container state can't be known.
+    if (status !== NodeStatus.stopped) status = NodeStatus.unknown;
+  } else {
+    try {
+      const details = await getContainerDetails(containerIds);
+      status = details?.State?.Running
+        ? NodeStatus.running
+        : NodeStatus.stopped;
+    } catch (err) {
+      // Podman is running, so the container no longer exists.
+      logger.info(`No container found for node ${node.id}. ${err}`);
+      status = NodeStatus.stopped;
+    }
+  }
+
+  const current = nodeStore.getNode(node.id);
+  if (!current || isNodeOperationPending(node.id)) return;
+  current.status = status;
+  const libraryTranslation =
+    getNodeLibrary()?.[current.spec.specId]?.configTranslation;
+  compareSpecsAndUpdate(current, libraryTranslation);
+  nodeStore.updateNode(current);
+};
+
+/**
+ * Updates each node's status from its container. A node that can't be
+ * inspected doesn't stop the others from being reconciled.
+ */
+export const reconcileNodes = async (isRuntimeReady: boolean) => {
+  for (const node of nodeStore.getNodes()) {
+    if (!node || !isDockerNode(node) || isNodeOperationPending(node.id)) {
+      continue;
+    }
+    try {
+      await reconcileNode(node, isRuntimeReady);
+    } catch (err) {
+      logger.error(`Unable to reconcile node ${node.id}`, err);
     }
   }
 };

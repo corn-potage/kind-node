@@ -74,7 +74,9 @@ const updateAllNodeMetrics = async () => {
             node.runtime.usage.cpuPercent = [];
             node.runtime.usage.diskGBs = [];
           }
-          nodeStore.updateNode(node);
+          // Only write usage: the rest of this copy may be stale after the
+          // awaits above, and must not undo a start or stop.
+          nodeStore.updateNodeUsage(node.id, node.runtime.usage);
         } catch (err) {
           logger.error('Error setting metrics for a node...');
           logger.error(err);

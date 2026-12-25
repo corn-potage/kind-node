@@ -20,7 +20,6 @@ import {
 import { buildEnvInput } from '../../common/nodeConfig.js';
 import { onContainerEvent } from '../containerEvents';
 import { CHANNELS, send } from '../messenger.js';
-import { restartNodes } from '../nodePackageManager';
 import { isLinux } from '../platform';
 import { killChildProcess } from '../processExit';
 import { parsePodmanLogMetadata } from '../util/nodeLogUtils';
@@ -311,22 +310,28 @@ export const sendLogsToUI = (node: Node) => {
   });
 };
 
-export const initialize = async () => {
-  logger.info('podman.initialize() called');
+/**
+ * Starts Podman (and its VM on macOS and Windows) if it is installed.
+ * Resolves true once containers can be inspected and started.
+ */
+export const prepareContainerRuntime = async (): Promise<boolean> => {
+  logger.info('podman.prepareContainerRuntime() called');
   try {
-    // podman = new Podman(options);
-    await onStartUp(); // Ensures Podman is running if installed
-    // Todo: Only call this if Podman is Installed AND call this after Podman is installed
-    watchPodmanEvents();
-    metricsPolling.initialize();
-    // todo: update podman node usages
-    // runCommand('-v');
-    restartNodes();
+    await onStartUp();
+    return await isPodmanRunning();
   } catch (err) {
-    console.error(err);
-    // podman not installed?
-    logger.info('Unable to initialize Podman. Podman may not be installed.');
+    logger.error(err);
+    logger.info('Unable to start Podman. Podman may not be installed.');
+    return false;
   }
+};
+
+/** Watches container events and polls container metrics. */
+export const startMonitoring = (isRuntimeReady: boolean) => {
+  if (isRuntimeReady) {
+    watchPodmanEvents().catch((err) => logger.error(err));
+  }
+  metricsPolling.initialize();
 };
 
 export const stopPodmanNode = async (node: Node) => {
@@ -671,6 +676,62 @@ export const createInitCommand = (node: Node): string => {
 };
 
 /**
+ * Runs the spec's one-time init command if it hasn't completed yet. The stage
+ * is only recorded after the command succeeds, so a failed or interrupted
+ * initialization runs again on the next start instead of being skipped.
+ */
+const runInitCommandStage = async (node: Node): Promise<Node> => {
+  const { input } = node.spec.execution as PodmanExecution;
+  if (
+    !input?.docker?.initNodeCommand ||
+    node.runtime?.initialized === true ||
+    node.runtime?.initCommandCompleted === true
+  ) {
+    return node;
+  }
+  try {
+    const initData = await runCommand(createInitCommand(node));
+    logger.info(`Init node command results: ${initData}`);
+  } catch (err) {
+    logger.error(`Error: Init node command error: ${err}`);
+    throw new Error(
+      `Initialization failed and will be retried on the next start. ${err instanceof Error ? err.message : err}`,
+      { cause: err },
+    );
+  } finally {
+    logger.info('Removing container used for init node command');
+    try {
+      await removePodmanNode(node);
+    } catch (err) {
+      logger.info('Continuing start node.');
+    }
+  }
+  const initializedNode = {
+    ...node,
+    runtime: { ...node.runtime, initCommandCompleted: true },
+  };
+  storeUpdateNode(initializedNode);
+  return initializedNode;
+};
+
+/** Assigns ports once, then marks one-time setup as complete. */
+const runOneTimeSetup = (node: Node): Node => {
+  if (node.runtime?.initialized === true) return node;
+  let updatedNode = node;
+  if (updatedNode.runtime.portsAssigned !== true) {
+    updatedNode = assignPortsToNode({
+      ...updatedNode,
+      runtime: { ...updatedNode.runtime },
+    });
+    updatedNode.runtime.portsAssigned = true;
+    storeUpdateNode(updatedNode);
+  }
+  updatedNode.runtime.initialized = true;
+  storeUpdateNode(updatedNode);
+  return updatedNode;
+};
+
+/**
  * Sets the node.status to updating if there is a new container
  * @param node
  * @returns the processIds to run the node (ex. containerId)
@@ -678,7 +739,7 @@ export const createInitCommand = (node: Node): string => {
 export const startPodmanNode = async (node: Node): Promise<string[]> => {
   // pull image
   const { execution } = node.spec;
-  const { imageName, input } = execution as PodmanExecution;
+  const { imageName } = execution as PodmanExecution;
 
   // Ensure a podman machine is running (Mac and Win)
   await startPodman();
@@ -713,37 +774,9 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
     logger.info('Continuing start node.');
   }
 
-  // Run a one time initialization command
-  if (input?.docker?.initNodeCommand && node.runtime?.initialized !== true) {
-    // The node has been created, but not run at all
-    try {
-      const podmanCommand = createInitCommand(node);
-      // todo: test if input is empty string
-      const initData = await runCommand(podmanCommand);
-      logger.info(`Init node command results: ${initData}`);
-      node.runtime.initialized = true;
-      storeUpdateNode(node);
-    } catch (err) {
-      logger.error(`Error: Init node command error: ${err}`);
-    }
-    logger.info('Removing container used for init node command');
-    // (stop &) remove possible previous podman container for this node
-    try {
-      await removePodmanNode(node);
-    } catch (err) {
-      logger.info('Continuing start node.');
-    }
-  }
-
-  let updatedNode = { ...node };
-  if (node.runtime?.initialized !== true) {
-    updatedNode = assignPortsToNode(updatedNode);
-    updatedNode.runtime.initialized = true;
-    storeUpdateNode(updatedNode);
-  }
+  const updatedNode = runOneTimeSetup(await runInitCommandStage(node));
 
   const podmanCommand = createRunCommand(updatedNode);
-  // todo: test if input is empty string
   const runData = await runCommand(podmanCommand);
   // todoo: get containerId by container name?
   const containerId = runData;

@@ -1,8 +1,20 @@
-import { type NodeId, type NodePackage, NodeStatus } from '../common/node';
+import {
+  type NodeId,
+  type NodePackage,
+  NodeStatus,
+  NodeStoppedBy,
+} from '../common/node';
 import logger from './logger';
 import { isNodeOperationPending } from './nodeOperations';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
+
+const TRANSITIONAL = new Set<NodeStatus>([
+  NodeStatus.starting,
+  NodeStatus.stopping,
+  NodeStatus.updating,
+  NodeStatus.removing,
+]);
 
 const ERROR_PRIORITY = [
   NodeStatus.errorStarting,
@@ -29,6 +41,7 @@ export const deriveNodePackageStatus = (
   );
   if (error) return error;
   if (serviceStatuses.includes(undefined)) return NodeStatus.error;
+  if (serviceStatuses.includes(NodeStatus.unknown)) return NodeStatus.unknown;
   if (serviceStatuses.every((status) => status === NodeStatus.running)) {
     return NodeStatus.running;
   }
@@ -59,5 +72,34 @@ export const refreshNodePackageStatusForService = (serviceNodeId: NodeId) => {
     nodePackageStore.updateNodePackage(nodePackage);
   } catch (error) {
     logger.error(error);
+  }
+};
+
+/**
+ * Sets each package's status from its reconciled services on launch. A
+ * package with some clients running and others stopped has a failed client.
+ */
+export const reconcileNodePackages = () => {
+  for (const nodePackage of nodePackageStore.getNodePackages()) {
+    if (!nodePackage || isNodeOperationPending(nodePackage.id)) continue;
+    try {
+      const statuses = getServiceStatuses(nodePackage);
+      let status = deriveNodePackageStatus(statuses);
+      if (status === undefined && statuses.includes(NodeStatus.running)) {
+        status =
+          nodePackage.stoppedBy === NodeStoppedBy.user
+            ? NodeStatus.errorStopping
+            : NodeStatus.errorRunning;
+      }
+      if (status === undefined && TRANSITIONAL.has(nodePackage.status)) {
+        // An operation was interrupted when the app last closed.
+        status = NodeStatus.stopped;
+      }
+      if (status === undefined || status === nodePackage.status) continue;
+      nodePackage.status = status;
+      nodePackageStore.updateNodePackage(nodePackage);
+    } catch (error) {
+      logger.error(error);
+    }
   }
 };

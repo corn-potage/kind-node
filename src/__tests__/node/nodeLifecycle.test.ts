@@ -6,6 +6,7 @@ import type {
   NodeSpecification,
 } from '../../common/nodeSpec';
 import { onContainerEvent } from '../../main/containerEvents';
+import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import { startNode, stopNode } from '../../main/nodeManager';
 import { withNodeOperations } from '../../main/nodeOperations';
 import {
@@ -15,7 +16,13 @@ import {
   stopNodePackage,
 } from '../../main/nodePackageManager';
 import { deriveNodePackageStatus } from '../../main/nodePackageStatus';
-import { startPodmanNode, stopPodmanNode } from '../../main/podman/podman';
+import {
+  getContainerDetails,
+  prepareContainerRuntime,
+  startMonitoring,
+  startPodmanNode,
+  stopPodmanNode,
+} from '../../main/podman/podman';
 import { removePodmanNodeForStorage } from '../../main/podman/removal';
 import { addNotification } from '../../main/state/notifications';
 
@@ -67,17 +74,22 @@ vi.mock('../../main/logger', () => ({
 vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
-vi.mock('../../main/nodeLibraryManager', () => ({}));
+vi.mock('../../main/nodeLibraryManager', () => ({ initialize: vi.fn() }));
 vi.mock('../../main/podman/podman', () => ({
   startPodmanNode: vi.fn(),
   stopPodmanNode: vi.fn(),
+  getContainerDetails: vi.fn(),
+  prepareContainerRuntime: vi.fn(),
+  startMonitoring: vi.fn(),
 }));
 vi.mock('../../main/podman/removal', () => ({
   assertPodmanStorageUnused: vi.fn(),
   removePodmanNodeForStorage: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
-vi.mock('../../main/state/nodeLibrary', () => ({}));
+vi.mock('../../main/state/nodeLibrary', () => ({
+  getNodeLibrary: () => ({}),
+}));
 vi.mock('../../main/state/notifications', () => ({
   addNotification: vi.fn(),
 }));
@@ -418,5 +430,68 @@ describe('deriveNodePackageStatus', () => {
     [[], undefined],
   ])('%j -> %s', (statuses, expected) => {
     expect(deriveNodePackageStatus(statuses)).toBe(expected);
+  });
+});
+
+describe('launch', () => {
+  const runningContainers = (ids: string[]) =>
+    vi.mocked(getContainerDetails).mockImplementation(async ([id]) => {
+      if (id === 'missing-container') throw new Error('no such container');
+      return { State: { Running: ids.includes(id) } };
+    });
+
+  test('restarts a package after reconciling, only starting stopped clients', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    runningContainers(['geth-container']);
+    await reconcileAndRestartNodes();
+    expect(vi.mocked(startPodmanNode).mock.calls.map(([n]) => n.id)).toEqual([
+      'lighthouse',
+    ]);
+    expect(startMonitoring).toHaveBeenCalledWith(true);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+
+  test('keeps a package the user stopped stopped', async () => {
+    const nodePackage = createPackage(NodeStatus.stopped);
+    nodePackage.stoppedBy = NodeStoppedBy.user;
+    packages.set(nodePackage.id, nodePackage);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    runningContainers([]);
+    await reconcileAndRestartNodes();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.stopped);
+  });
+
+  test('marks state unknown and restarts nothing when Podman is not ready', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(false);
+    await reconcileAndRestartNodes();
+    expect(getContainerDetails).not.toHaveBeenCalled();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.unknown);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.unknown);
+  });
+
+  test('handles missing containers and container IDs per node', async () => {
+    createPackage(NodeStatus.running);
+    const geth = nodes.get('geth') as Node;
+    geth.runtime.processIds = ['missing-container'];
+    nodes.set('geth', geth);
+    const lighthouse = nodes.get('lighthouse') as Node;
+    lighthouse.runtime.processIds = undefined;
+    lighthouse.status = NodeStatus.starting;
+    nodes.set('lighthouse', lighthouse);
+    createNode('reth', NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    runningContainers(['reth-container']);
+    vi.mocked(startPodmanNode).mockRejectedValue(new Error('offline'));
+
+    await reconcileAndRestartNodes();
+    expect(nodes.get('reth')?.status).toBe(NodeStatus.running);
+    // The restart attempt failed, and that is recorded rather than thrown.
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.stopped);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
   });
 });

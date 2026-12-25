@@ -19,7 +19,6 @@
   "src/main/docker/installOnWindows.ts(92,16): error TS18004: No value exists in scope for the shorthand property 'stderr'. Either declare one or provide an initializer.",
   "src/main/docker/installOnWindows.ts(96,50): error TS2304: Cannot find name 'stdout'.",
   "src/main/docker/installOnWindows.ts(96,58): error TS2304: Cannot find name 'stderr'.",
-  "src/main/nn-auto-updater/githubReleases.ts(5,20): error TS7016: Could not find a declaration file for module 'semver'. '<root>/node_modules/semver/index.js' implicitly has an 'any' type.\n  Try `npm i --save-dev @types/semver` if it exists or add a new declaration (.d.ts) file containing `declare module 'semver';`",
   "src/main/nodePackageManager.ts(173,7): error TS2367: This comparison appears to be unintentional because the types 'NodeStatus.starting' and 'NodeStatus.errorStarting' have no overlap.",
   "src/main/nodePackageManager.ts(206,7): error TS2367: This comparison appears to be unintentional because the types 'NodeStatus.stopping' and 'NodeStatus.errorStopping' have no overlap.",
   "src/main/ports.ts(290,11): error TS7011: Function expression, which lacks return-type annotation, implicitly has an 'any' return type.",

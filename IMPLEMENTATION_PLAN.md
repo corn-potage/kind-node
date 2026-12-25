@@ -73,8 +73,10 @@ place. CI reports regressions without concealing existing errors.
 - Reproduced on `86b9898a12b21cc2f3ced182a11fe7f7808df3ce` with macOS
   27.3 arm64, Node 24.24.0, npm 11.21.3 and TypeScript 5.9.3. The original
   36 tests passed. Biome flagged an unused suppression at
-  `ClientCard.tsx:224`. The full `tsc --noEmit` check exited 2 with the
-  124 errors recorded in `scripts/typescript-baseline.json`.
+  `ClientCard.tsx:224`. The full `tsc --noEmit` check exited 2 with 124 errors.
+  The initial local install lacked `@types/semver`. Ubuntu CI installed the
+  locked dependencies and reported 123 errors, all recorded in
+  `scripts/typescript-baseline.json`.
 - Reviewed the Ethereum-first product guidance and Storybook PR #6. Both
   were integrated in the PR base at `a0056c0`, eight commits after the
   initial review. The updated source files produced the same diagnostics.
@@ -82,9 +84,8 @@ place. CI reports regressions without concealing existing errors.
   Keep it separate until resource ownership is verified. No benchmark,
   Storybook browser run or mainnet sync was performed.
 - In a temporary copy, replacing an existing error with a new one kept the
-  count at 124 and correctly failed the CI check. The unit tests use mocked
-  container and network responses and temporary on-disk state. Ubuntu CI
-  remains to be verified on a pull request.
+  count at 124 and correctly failed the original baseline check. The unit
+  tests use mocked container and network responses and temporary on-disk state.
 
 ## Phase 1 — Storage safety
 
@@ -308,4 +309,4 @@ real hardware qualification in progress notes.
 | Reviewed change or milestone | Verification | Remaining work |
 | --- | --- | --- |
 | Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |
-| Phase 0 development baseline | 39 unit tests passed, one existing lint warning, 124 matching TypeScript diagnostics | Verify Ubuntu CI and begin Phase 1 directory safety |
+| Phase 0 development baseline | 39 unit tests passed, one existing lint warning, 123 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |

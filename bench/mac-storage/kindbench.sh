@@ -492,7 +492,7 @@ preflight() {   # phase
   [ -f "$DISK_CSV" ] || echo "time,setup,engine,storage,io,run,randread4k_iops,fsync_write4k_iops,fsync_p99_ms,mixed16k_iops,seqwrite_mbps" > "$DISK_CSV"
   [ -f "$SYNC_CSV" ] || echo "time,setup,engine,storage,chain,syncmode,minutes,final_block,blocks_after_10min,geth_data_mb" > "$SYNC_CSV"
   local free; free="$(free_gb "$KB_HOME")"
-  if [ "$1" = disk ] && [ "$free" -lt 30 ]; then die "need ~30 GB free at $KB_HOME, have ${free} GB"; fi
+  if [ "$1" = disk ] && [ "$free" -lt 15 ]; then die "need ~15 GB free at $KB_HOME, have ${free} GB"; fi
   if [ "$1" = sync ] && [ "$free" -lt 150 ]; then warn "only ${free} GB free at $KB_HOME; a long or mainnet sync can need more"; fi
   if have podman && podman machine list --format '{{.Name}} {{.Running}}' 2>/dev/null | grep true >/dev/null; then
     warn "one of your own Podman machines is running. It is left alone, but stop it for fair numbers: podman machine stop"

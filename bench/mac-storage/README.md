@@ -29,7 +29,7 @@ of the VM. If `docker-vm` lands close to `native`, Eth Docker looks good on Mac.
 - `brew install jq fio` (fio is only needed for the `native` disk test).
 - Docker Desktop, if you want the Docker setups. Set its CPUs and memory
   (Settings > Resources) to match the Podman VMs: 4 CPUs and 8 GB by default.
-- About 30 GB free for the disk test, 150 GB or more for the sync test.
+- About 15 GB free for the disk test (each Podman VM takes a few GB, plus a 4 GB test file), 150 GB or more for the sync test.
 - Optional for the native sync test: `brew install ethereum` and a Lighthouse
   binary from Lighthouse's GitHub releases on your `PATH`.
 

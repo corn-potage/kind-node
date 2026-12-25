@@ -27,7 +27,9 @@ interface ThemeContextType {
   themeSetting: ThemeSetting;
 }
 
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+export const ThemeContext = createContext<ThemeContextType | undefined>(
+  undefined,
+);
 
 const ThemeManager = ({ children }: Props) => {
   const qSettings = useGetSettingsQuery();

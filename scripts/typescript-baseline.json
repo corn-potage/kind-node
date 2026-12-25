@@ -100,7 +100,7 @@
   "src/renderer/Presentational/NodeScreen/NodeScreen.tsx(291,19): error TS2339: Property 'initialSyncFinished' does not exist on type 'Node'.",
   "src/renderer/Presentational/PodmanModal/PodmanWrapper.tsx(3,32): error TS5097: An import path can only end with a '.tsx' extension when 'allowImportingTsExtensions' is enabled.",
   "src/renderer/Presentational/SidebarNodeItemWrapper/SidebarNodeItemWrapper.tsx(229,7): error TS2322: Type '{ key: string; iconId: string; title: string; iconUrl: string; info: string; status: SidebarNodeStatus; selected: boolean; onClick: () => void; }' is not assignable to type 'IntrinsicAttributes & SidebarNodeItemProps'.\n  Property 'iconUrl' does not exist on type 'IntrinsicAttributes & SidebarNodeItemProps'.",
-  "src/renderer/__mocks__/custom-preload-mock.ts(48,25): error TS7011: Function expression, which lacks return-type annotation, implicitly has an 'any[]' return type.",
+  "src/renderer/__mocks__/custom-preload-mock.ts(44,25): error TS7011: Function expression, which lacks return-type annotation, implicitly has an 'any[]' return type.",
   "src/stories/Presentational/NodeRequirements.stories.tsx(38,7): error TS7018: Object literal's property 'blockDevices' implicitly has an 'any[]' type.",
   "src/stories/Presentational/NodeRequirements.stories.tsx(39,7): error TS7018: Object literal's property 'fsSize' implicitly has an 'any[]' type.",
   "src/stories/Presentational/NodeRequirements.stories.tsx(163,13): error TS7018: Object literal's property 'vram' implicitly has an 'any' type.",

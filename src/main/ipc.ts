@@ -1,22 +1,26 @@
-import { app, ipcMain } from 'electron';
-import { type NodeId, type NodePackage, NodeStoppedBy } from '../common/node';
-import type { ConfigValuesMap } from '../common/nodeConfig';
-import type {
-  NodePackageSpecification,
-  NodeSpecification,
-} from '../common/nodeSpec';
+import { type IpcMainInvokeEvent, app, ipcMain } from 'electron';
+import { type NodePackage, NodeStoppedBy } from '../common/node';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
 import { openDialogForStorageLocation } from './dialog';
 import {
-  getGethErrorLogs,
-  getGethLogs,
   getNodesDirPathDetails,
   getSystemDiskSize,
   getSystemFreeDiskSpace,
 } from './files';
 import { onUserChangedLanguage } from './i18nMain';
-import logger from './logger';
+import {
+  asBoolean,
+  asConfigValues,
+  asId,
+  asNonNegativeInteger,
+  asOneOf,
+  asOptionalBoolean,
+  asOptionalString,
+  asString,
+  assertTrustedSender,
+  getField,
+} from './ipcValidation';
 import { getFailSystemRequirements } from './minSystemRequirement';
 import {
   checkSystemHardware,
@@ -37,7 +41,6 @@ import {
 } from './nodeManager';
 import { applyNodeUpdate } from './nodeManager.js';
 import {
-  type AddNodePackageNodeService,
   addNodePackage,
   removeNodePackage,
   startNodePackage,
@@ -48,7 +51,6 @@ import installPodman from './podman/install/install';
 import { isPodmanInstalled, isPodmanRunning } from './podman/podman';
 import startPodman from './podman/start';
 import { updatePodman } from './podman/update';
-import { checkPorts } from './ports';
 import { getBenchmarks } from './state/benchmark';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
 import {
@@ -57,7 +59,6 @@ import {
 } from './state/nodePackages';
 import { getNodes, getUserNodes } from './state/nodes';
 import {
-  addNotification,
   getNotifications,
   markAllAsRead,
   removeNotifications,
@@ -74,8 +75,31 @@ import {
   setThemeSetting,
 } from './state/settings';
 import { getSetIsDeveloperModeEnabled } from './state/settings.js';
-import store from './state/store';
 import { getSystemInfo } from './systemInfo';
+import { resolveAddNodePackageRequest, resolveNodeSpec } from './trustedSpecs';
+
+const THEME_SETTINGS: readonly ThemeSetting[] = ['light', 'dark', 'auto'];
+
+const asLanguageCode = (value: unknown) => {
+  const code = asString(value, 'language', 35);
+  if (!/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$/u.test(code)) {
+    throw new Error('Invalid language.');
+  }
+  return code;
+};
+
+type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+
+/**
+ * Registers an IPC handler that only answers the app's own page. Arguments
+ * are untyped (unknown) so each handler has to validate them.
+ */
+const handle = (channel: string, listener: Handler) => {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(event);
+    return listener(event, ...args);
+  });
+};
 
 const getRemovalOptions = (options: unknown) => {
   if (
@@ -103,199 +127,191 @@ const getRemovalOptions = (options: unknown) => {
 };
 
 export const initialize = () => {
-  ipcMain.handle(
-    'updateNodeLastSyncedBlock',
-    (_event, nodeId: NodeId, block: number) => {
-      return updateNodeLastSyncedBlock(nodeId, block);
-    },
-  );
-  ipcMain.handle('getSystemFreeDiskSpace', () => {
+  handle('updateNodeLastSyncedBlock', (_event, nodeId, block) => {
+    return updateNodeLastSyncedBlock(
+      asId(nodeId, 'node ID'),
+      asNonNegativeInteger(block, 'block'),
+    );
+  });
+  handle('getSystemFreeDiskSpace', () => {
     return getSystemFreeDiskSpace();
   });
-  ipcMain.handle('getSystemDiskSize', () => {
+  handle('getSystemDiskSize', () => {
     return getSystemDiskSize();
   });
-  ipcMain.handle('getDebugInfo', getDebugInfo);
-  ipcMain.handle('getStoreValue', (_event, key: string) => {
-    const value = store.get(key);
-    logger.info(`store.get(key, value): ${key},${value}`);
-    return value;
-  });
+  handle('getDebugInfo', getDebugInfo);
+  handle('getMainProcessUsage', getMainProcessUsage);
+  handle('checkSystemHardware', checkSystemHardware);
+  handle('getSystemInfo', getSystemInfo);
+  handle('getBenchmarks', getBenchmarks);
+  handle('runBenchmark', runBenchmark);
 
-  ipcMain.handle('getGethLogs', getGethLogs);
-  ipcMain.handle('getGethErrorLogs', getGethErrorLogs);
-  ipcMain.handle('getMainProcessUsage', getMainProcessUsage);
-  ipcMain.handle('checkSystemHardware', checkSystemHardware);
-  ipcMain.handle('getSystemInfo', getSystemInfo);
-  ipcMain.handle('getBenchmarks', getBenchmarks);
-  ipcMain.handle('runBenchmark', runBenchmark);
-
-  ipcMain.handle('getFailSystemRequirements', getFailSystemRequirements);
-  ipcMain.handle('closeApp', () => app.quit());
+  handle('getFailSystemRequirements', getFailSystemRequirements);
+  handle('closeApp', () => app.quit());
 
   // Multi-nodegetUserNodes
-  ipcMain.handle('getNodes', getNodes);
-  ipcMain.handle('getUserNodes', getUserNodes);
-  ipcMain.handle('getUserNodePackages', getUserNodePackages);
+  handle('getNodes', getNodes);
+  handle('getUserNodes', getUserNodes);
+  handle('getUserNodePackages', getUserNodePackages);
 
-  ipcMain.handle(
+  handle(
     'addNodePackage',
     async (
       _event,
-      nodeSpec: NodePackageSpecification,
-      services: AddNodePackageNodeService[],
-      settings: { storageLocation?: string; configValues?: ConfigValuesMap },
+      nodeSpec,
+      services,
+      settings,
     ): Promise<{ node: NodePackage }> => {
-      const node = await addNodePackage(nodeSpec, services, settings);
+      // Specs are looked up in the bundled library by ID, not taken from
+      // the request.
+      const request = resolveAddNodePackageRequest(
+        nodeSpec,
+        services,
+        settings,
+      );
+      const node = await addNodePackage(
+        request.packageSpec,
+        request.services,
+        request.settings,
+      );
       return { node };
     },
   );
-  ipcMain.handle(
-    'removeNodePackage',
-    (_event, nodeId: NodeId, options: unknown) => {
-      return removeNodePackage(nodeId, getRemovalOptions(options));
-    },
-  );
-  ipcMain.handle('startNodePackage', (_event, nodeId: NodeId) => {
-    return startNodePackage(nodeId);
+  handle('removeNodePackage', (_event, nodeId, options) => {
+    return removeNodePackage(asId(nodeId), getRemovalOptions(options));
   });
-  ipcMain.handle('stopNodePackage', (_event, nodeId: NodeId) => {
-    return stopNodePackage(nodeId, NodeStoppedBy.user);
+  handle('startNodePackage', (_event, nodeId) => {
+    return startNodePackage(asId(nodeId));
   });
-  ipcMain.handle(
-    'updateNodePackage',
-    (_event, nodeId: NodeId, propertiesToUpdate: any) => {
-      // Storage ownership and runtime paths are managed by the main process.
-      if (
-        !propertiesToUpdate ||
-        Object.keys(propertiesToUpdate).length !== 1 ||
-        !Object.hasOwn(propertiesToUpdate, 'initialSyncFinished')
-      ) {
-        throw new Error('Unsupported node update.');
-      }
-      return updateNodePackageProperties(nodeId, {
-        initialSyncFinished: propertiesToUpdate.initialSyncFinished,
-      });
-    },
-  );
-  ipcMain.handle(
-    'addNode',
-    (_event, nodeSpec: NodeSpecification, storageLocation?: string) => {
-      return addNode(nodeSpec, storageLocation);
-    },
-  );
-  ipcMain.handle(
-    'updateNode',
-    (_event, nodeId: NodeId, propertiesToUpdate: any) => {
-      // Storage ownership and runtime paths are managed by the main process.
-      if (
-        !propertiesToUpdate ||
-        Object.keys(propertiesToUpdate).length !== 1 ||
-        !Object.hasOwn(propertiesToUpdate, 'config')
-      ) {
-        throw new Error('Unsupported node update.');
-      }
-      return updateNodeSettings(
-        nodeId,
-        propertiesToUpdate.config?.configValuesMap,
-      );
-    },
-  );
-  ipcMain.handle('removeNode', (_event, nodeId: NodeId, options: unknown) => {
-    return removeNode(nodeId, getRemovalOptions(options));
+  handle('stopNodePackage', (_event, nodeId) => {
+    return stopNodePackage(asId(nodeId), NodeStoppedBy.user);
   });
-  ipcMain.handle('startNode', (_event, nodeId: NodeId) => {
-    return startNode(nodeId);
+  handle('updateNodePackage', (_event, nodeId, propertiesToUpdate) => {
+    // Storage ownership and runtime paths are managed by the main process.
+    if (
+      !propertiesToUpdate ||
+      typeof propertiesToUpdate !== 'object' ||
+      Object.keys(propertiesToUpdate).length !== 1 ||
+      !Object.hasOwn(propertiesToUpdate, 'initialSyncFinished')
+    ) {
+      throw new Error('Unsupported node update.');
+    }
+    return updateNodePackageProperties(asId(nodeId), {
+      initialSyncFinished: asBoolean(
+        getField(propertiesToUpdate, 'initialSyncFinished'),
+        'initialSyncFinished',
+      ),
+    });
   });
-  ipcMain.handle('getNodeStartCommand', (_event, nodeId: NodeId) => {
-    return getNodeStartCommand(nodeId);
+  handle('addNode', (_event, nodeSpec, storageLocation) => {
+    return addNode(
+      resolveNodeSpec(nodeSpec),
+      asOptionalString(storageLocation, 'storage location'),
+    );
   });
-  ipcMain.handle('stopNode', (_event, nodeId: NodeId) => {
-    return stopNode(nodeId, NodeStoppedBy.user);
+  handle('updateNode', (_event, nodeId, propertiesToUpdate) => {
+    // Storage ownership and runtime paths are managed by the main process.
+    if (
+      !propertiesToUpdate ||
+      typeof propertiesToUpdate !== 'object' ||
+      Object.keys(propertiesToUpdate).length !== 1 ||
+      !Object.hasOwn(propertiesToUpdate, 'config')
+    ) {
+      throw new Error('Unsupported node update.');
+    }
+    const configValues = asConfigValues(
+      getField(getField(propertiesToUpdate, 'config'), 'configValuesMap'),
+    );
+    if (!configValues) throw new Error('Unsupported node update.');
+    return updateNodeSettings(asId(nodeId), configValues);
   });
-  ipcMain.handle('openDialogForStorageLocation', () => {
+  handle('removeNode', (_event, nodeId, options) => {
+    return removeNode(asId(nodeId), getRemovalOptions(options));
+  });
+  handle('startNode', (_event, nodeId) => {
+    return startNode(asId(nodeId));
+  });
+  handle('getNodeStartCommand', (_event, nodeId) => {
+    return getNodeStartCommand(asId(nodeId));
+  });
+  handle('stopNode', (_event, nodeId) => {
+    return stopNode(asId(nodeId), NodeStoppedBy.user);
+  });
+  handle('openDialogForStorageLocation', () => {
     return openDialogForStorageLocation();
   });
-  ipcMain.handle('resetNodeConfig', (_event, nodeId: NodeId) => {
-    return resetNodeConfig(nodeId);
+  handle('resetNodeConfig', (_event, nodeId) => {
+    return resetNodeConfig(asId(nodeId));
   });
-  ipcMain.handle('sendNodeLogs', (_event, nodeId: NodeId) => {
-    return sendNodeLogs(nodeId);
+  handle('sendNodeLogs', (_event, nodeId) => {
+    return sendNodeLogs(asId(nodeId));
   });
-  ipcMain.handle('stopSendingNodeLogs', (_event, nodeId?: NodeId) => {
-    return stopSendingNodeLogs(nodeId);
+  handle('stopSendingNodeLogs', (_event, nodeId) => {
+    return stopSendingNodeLogs(nodeId === undefined ? undefined : asId(nodeId));
   });
 
   // Default Node storage location
-  ipcMain.handle('getNodesDefaultStorageLocation', getNodesDirPathDetails);
+  handle('getNodesDefaultStorageLocation', getNodesDirPathDetails);
 
   // Node library
-  ipcMain.handle('getNodeLibrary', getNodeLibrary);
-  ipcMain.handle('getNodePackageLibrary', getNodePackageLibrary);
-  ipcMain.handle('getCheckForControllerUpdate', (_event, nodeId: NodeId) => {
-    return getCheckForControllerUpdate(nodeId);
+  handle('getNodeLibrary', getNodeLibrary);
+  handle('getNodePackageLibrary', getNodePackageLibrary);
+  handle('getCheckForControllerUpdate', (_event, nodeId) => {
+    return getCheckForControllerUpdate(asId(nodeId));
   });
-  ipcMain.handle('applyNodeUpdate', (_event, nodeId: NodeId) => {
-    return applyNodeUpdate(nodeId);
+  handle('applyNodeUpdate', (_event, nodeId) => {
+    return applyNodeUpdate(asId(nodeId));
   });
 
   // Podman
-  ipcMain.handle('getIsPodmanInstalled', isPodmanInstalled);
-  ipcMain.handle('installPodman', installPodman);
-  ipcMain.handle('getIsPodmanRunning', isPodmanRunning);
-  ipcMain.handle('getPodmanDetails', getPodmanDetails);
-  ipcMain.handle('startPodman', startPodman);
-  ipcMain.handle('updatePodman', updatePodman);
+  handle('getIsPodmanInstalled', isPodmanInstalled);
+  handle('installPodman', installPodman);
+  handle('getIsPodmanRunning', isPodmanRunning);
+  handle('getPodmanDetails', getPodmanDetails);
+  handle('startPodman', startPodman);
+  handle('updatePodman', updatePodman);
 
   // Settings
-  ipcMain.handle('getSetHasSeenSplashscreen', (_event, hasSeen?: boolean) => {
-    return getSetHasSeenSplashscreen(hasSeen);
+  handle('getSetHasSeenSplashscreen', (_event, hasSeen) => {
+    return getSetHasSeenSplashscreen(asOptionalBoolean(hasSeen, 'value'));
   });
-  ipcMain.handle('getSetHasSeenAlphaModal', (_event, hasSeen?: boolean) => {
-    return getSetHasSeenAlphaModal(hasSeen);
+  handle('getSetHasSeenAlphaModal', (_event, hasSeen) => {
+    return getSetHasSeenAlphaModal(asOptionalBoolean(hasSeen, 'value'));
   });
-  ipcMain.handle('getSettings', getSettings);
-  ipcMain.handle('setLanguage', (_event, languageCode: string) => {
-    return onUserChangedLanguage(languageCode);
+  handle('getSettings', getSettings);
+  handle('setLanguage', (_event, languageCode) => {
+    return onUserChangedLanguage(asLanguageCode(languageCode));
   });
-  ipcMain.handle('setNativeThemeSetting', (_event, theme: ThemeSetting) => {
-    return setNativeThemeSetting(theme);
+  handle('setNativeThemeSetting', (_event, theme) => {
+    return setNativeThemeSetting(asOneOf(theme, THEME_SETTINGS, 'theme'));
   });
-  ipcMain.handle('setThemeSetting', (_event, theme: ThemeSetting) => {
-    return setThemeSetting(theme);
+  handle('setThemeSetting', (_event, theme) => {
+    return setThemeSetting(asOneOf(theme, THEME_SETTINGS, 'theme'));
   });
-  ipcMain.handle('setIsOpenOnStartup', (_event, isOpenOnStartup: boolean) => {
-    return setIsOpenOnStartup(isOpenOnStartup);
+  handle('setIsOpenOnStartup', (_event, isOpenOnStartup) => {
+    return setIsOpenOnStartup(asBoolean(isOpenOnStartup, 'value'));
   });
-  ipcMain.handle(
-    'getSetIsNotificationsEnabled',
-    (_event, isNotificationsEnabled?: boolean) => {
-      return getSetIsNotificationsEnabled(isNotificationsEnabled);
-    },
-  );
-  ipcMain.handle(
+  handle('getSetIsNotificationsEnabled', (_event, isNotificationsEnabled) => {
+    return getSetIsNotificationsEnabled(
+      asOptionalBoolean(isNotificationsEnabled, 'value'),
+    );
+  });
+  handle(
     'getSetIsPreReleaseUpdatesEnabled',
-    (_event, isPreReleaseUpdatesEnabled?: boolean) => {
-      return getSetIsPreReleaseUpdatesEnabled(isPreReleaseUpdatesEnabled);
+    (_event, isPreReleaseUpdatesEnabled) => {
+      return getSetIsPreReleaseUpdatesEnabled(
+        asOptionalBoolean(isPreReleaseUpdatesEnabled, 'value'),
+      );
     },
   );
-  ipcMain.handle(
-    'getSetIsDeveloperModeEnabled',
-    (_event, isDeveloperModeEnabled?: boolean) => {
-      return getSetIsDeveloperModeEnabled(isDeveloperModeEnabled);
-    },
-  );
+  handle('getSetIsDeveloperModeEnabled', (_event, isDeveloperModeEnabled) => {
+    return getSetIsDeveloperModeEnabled(
+      asOptionalBoolean(isDeveloperModeEnabled, 'value'),
+    );
+  });
 
   // Notifications
-  ipcMain.handle('getNotifications', getNotifications);
-  ipcMain.handle('addNotification', async (_event, notification) => {
-    return addNotification(notification);
-  });
-  ipcMain.handle('removeNotifications', removeNotifications);
-  ipcMain.handle('markAllAsRead', markAllAsRead);
-
-  // Ports
-  ipcMain.handle('checkPorts', (_event, ports: number[]) => {
-    return checkPorts(ports);
-  });
+  handle('getNotifications', getNotifications);
+  handle('removeNotifications', removeNotifications);
+  handle('markAllAsRead', markAllAsRead);
 };

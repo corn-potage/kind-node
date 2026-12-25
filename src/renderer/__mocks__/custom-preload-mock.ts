@@ -24,10 +24,6 @@ export const getSystemDiskSize = (): number => {
   return 3000;
 };
 
-export const getStoreValue = (): any => {
-  return true;
-};
-
 export const getRendererProcessUsage = (): any => {
   return { cpu: 200000, memory: 'high' };
 };

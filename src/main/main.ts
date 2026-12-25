@@ -19,6 +19,7 @@ import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
+import { setTrustedRenderer } from './ipcValidation';
 import { initialize as initNodeLifecycle } from './lifecycleStartup';
 import logger from './logger';
 import MenuBuilder from './menu';
@@ -138,12 +139,19 @@ export const createWindow = async () => {
     'MAIN_WINDOW_VITE_DEV_SERVER_URL: ',
     MAIN_WINDOW_VITE_DEV_SERVER_URL,
   );
+  const indexHtmlPath = path.join(
+    __dirname,
+    `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`,
+  );
+  // Only this page may call the main process over IPC.
+  setTrustedRenderer({
+    devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL || undefined,
+    indexHtmlPath,
+  });
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
   } else {
-    mainWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-    );
+    mainWindow.loadFile(indexHtmlPath);
   }
 
   // mainWindow.loadURL(resolveHtmlPath('index.html'));

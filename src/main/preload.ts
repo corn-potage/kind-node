@@ -69,10 +69,6 @@ contextBridge.exposeInMainWorld('electron', {
   getSystemFreeDiskSpace: () => ipcRenderer.invoke('getSystemFreeDiskSpace'),
   getSystemDiskSize: () => ipcRenderer.invoke('getSystemDiskSize'),
   getDebugInfo: () => ipcRenderer.invoke('getDebugInfo'),
-  getStoreValue: (key: string) => ipcRenderer.invoke('getStoreValue', key),
-
-  getGethLogs: () => ipcRenderer.invoke('getGethLogs'),
-  getGethErrorLogs: () => ipcRenderer.invoke('getGethErrorLogs'),
   getMainProcessUsage: () => ipcRenderer.invoke('getMainProcessUsage'),
   getRendererProcessUsage: async () => {
     const memory = await process.getProcessMemoryInfo();
@@ -183,14 +179,6 @@ contextBridge.exposeInMainWorld('electron', {
 
   // Notifications
   getNotifications: () => ipcRenderer.invoke('getNotifications'),
-  addNotification: (notification: Notification) => {
-    ipcRenderer.invoke('addNotification', notification);
-  },
   removeNotifications: () => ipcRenderer.invoke('removeNotifications'),
   markAllAsRead: () => ipcRenderer.invoke('markAllAsRead'),
-
-  // Ports
-  checkPorts: (ports: number[]) => {
-    ipcRenderer.invoke('checkPorts', ports);
-  },
 });

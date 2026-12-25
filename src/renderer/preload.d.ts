@@ -63,10 +63,6 @@ declare global {
       getSystemFreeDiskSpace(): number;
       getSystemDiskSize(): number;
       getDebugInfo(): any;
-      getStoreValue(key: string): any;
-
-      getGethLogs(): any;
-      getGethErrorLogs(): any;
       getRendererProcessUsage(): any;
       getMainProcessUsage(): any;
       checkSystemHardware(): string[];
@@ -142,12 +138,8 @@ declare global {
 
       // Notifications
       getNotifications(): any;
-      addNotification(notification: any): void;
       removeNotifications(): void;
       markAllAsRead(): void;
-
-      // Ports
-      checkPorts(ports: number[]): void;
     };
 
     performance: Performance;

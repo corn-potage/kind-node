@@ -417,9 +417,12 @@ sync_one() {
   timeline="$RESULTS/sync-$setup-timeline.csv"; raw="$RESULTS/sync-$setup-raw.jsonl"
   : > "$raw"; echo "elapsed_s,block" > "$timeline"
 
+  engine_up "$setup"
+  # Leftovers from an interrupted run would hold the RPC port.
+  [ "$kind" = native ] || sync_cleanup_ctr "$setup"
+  if docker_ok 2>/dev/null; then docker rm -f kb-geth kb-lh >/dev/null 2>&1 || true; fi
   if curl -s -m 2 http://127.0.0.1:18545 >/dev/null 2>&1; then die "something already listens on 127.0.0.1:18545"; fi
 
-  engine_up "$setup"
   label="$(engine_label "$setup")"
   gethsrc="$(data_mount "$setup" geth)"; lhsrc="$(data_mount "$setup" lighthouse)"
 

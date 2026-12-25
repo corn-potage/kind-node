@@ -79,8 +79,8 @@ declare global {
       getNodes(): Node[];
       getUserNodes(): UserNodes;
       getUserNodePackages(): UserNodePackages;
-      startNodePackage(nodeId: NodeId): void;
-      stopNodePackage(nodeId: NodeId): void;
+      startNodePackage(nodeId: NodeId): Promise<NodePackage>;
+      stopNodePackage(nodeId: NodeId): Promise<NodePackage>;
       updateNodePackage(nodeId: NodeId, propertiesToUpdate: any): Node;
       removeNodePackage(
         nodeId: NodeId,
@@ -97,9 +97,9 @@ declare global {
       addNode(nodeSpec: NodeSpecification, storageLocation?: string): Node;
       updateNode(nodeId: NodeId, propertiesToUpdate: any): Node;
       removeNode(nodeId: NodeId, options: RemovalOptions): Promise<Node>;
-      startNode(nodeId: NodeId): void;
+      startNode(nodeId: NodeId): Promise<Node>;
       getNodeStartCommand(nodeId: NodeId): string;
-      stopNode(nodeId: NodeId): void;
+      stopNode(nodeId: NodeId): Promise<Node>;
       openDialogForStorageLocation(): CheckStorageDetails;
       updateNodeLastSyncedBlock(nodeId: NodeId, block: number): void;
       resetNodeConfig(nodeId: NodeId): boolean;

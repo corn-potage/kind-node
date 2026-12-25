@@ -4,6 +4,7 @@ import path from 'node:path';
 import type Node from '../common/node';
 import {
   type NodeId,
+  type NodeOperationError,
   type NodePackage,
   type NodeRuntime,
   type NodeService,
@@ -24,12 +25,19 @@ import {
   addNode,
   assertExpectedStoragePaths,
   assertOwnedStorageCanBeDeleted,
+  createOperationError,
   deleteOwnedStorage,
+  getErrorMessage,
+  notifyOperationFailed,
   prepareNodeForRemoval,
-  startNode,
-  stopNode,
-  withNodeOperations,
+  startNodeUnlocked,
+  stopNodeUnlocked,
 } from './nodeManager';
+import { withNodeOperations } from './nodeOperations';
+import {
+  deriveNodePackageStatus,
+  getServiceStatuses,
+} from './nodePackageStatus';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
@@ -149,88 +157,169 @@ const createNodePackageWithStorage = async (
   return nodePackage;
 };
 
-export const startNodePackage = (nodeId: NodeId) =>
-  withNodeOperations([nodeId], () => startNodePackageUnlocked(nodeId));
+const SERVICE_START_ORDER = ['executionClient', 'consensusClient'];
 
-const startNodePackageUnlocked = async (nodeId: NodeId) => {
-  const node = nodePackageStore.getNodePackage(nodeId);
-  if (!node)
-    throw new Error(`Unable to start node package ${nodeId}. Not found.`);
+/** Execution client first, then consensus client, then other services. */
+const getServicesInStartOrder = (nodePackage: NodePackage) =>
+  [...nodePackage.services].sort((a, b) => {
+    const rank = (service: NodeService) => {
+      const index = SERVICE_START_ORDER.indexOf(service.serviceId);
+      return index === -1 ? SERVICE_START_ORDER.length : index;
+    };
+    return rank(a) - rank(b);
+  });
 
-  logger.info(`Starting node package ${JSON.stringify(node)}`);
-  node.status = NodeStatus.starting;
-  node.lastStartedTimestampMs = Date.now();
-  node.stoppedBy = undefined;
-  nodePackageStore.updateNodePackage(node);
+/** A package operation also holds each of its services. */
+const getPackageOperationIds = (packageId: NodeId) => [
+  packageId,
+  ...(nodePackageStore
+    .getNodePackage(packageId)
+    ?.services.map(({ node }) => node.id) ?? []),
+];
 
-  const startService = async (service: any) => {
-    try {
-      await startNode(service.node.id);
-    } catch (e) {
-      logger.error(`Unable to start node service: ${JSON.stringify(service)}`);
-      node.status = NodeStatus.errorStarting;
-      nodePackageStore.updateNodePackage(node);
-      return Promise.reject(e);
-    }
-  };
-
-  if (node.services.length === 2) {
-    //TODO: support clients that don't have the following serviceIds
-    const executionClient = node.services.find(
-      (s) => s.serviceId === 'executionClient',
-    );
-    const consensusClient = node.services.find(
-      (s) => s.serviceId === 'consensusClient',
-    );
-
-    if (executionClient) await startService(executionClient);
-    if (consensusClient) await startService(consensusClient);
-  } else {
-    await Promise.all(node.services.map(startService));
-  }
-
-  if (node.status !== NodeStatus.errorStarting) {
-    node.status = NodeStatus.running;
-    setLastRunningTime(nodeId, 'node');
-  }
-  nodePackageStore.updateNodePackage(node);
+const recordPackageFailure = (
+  nodePackage: NodePackage,
+  status: NodeStatus,
+  error: NodeOperationError,
+) => {
+  const current = nodePackageStore.getNodePackage(nodePackage.id);
+  if (!current) return;
+  current.status = status;
+  current.lastError = error;
+  nodePackageStore.updateNodePackage(current);
 };
 
-export const stopNodePackage = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
-  withNodeOperations([nodeId], () =>
-    stopNodePackageUnlocked(nodeId, stoppedBy),
-  );
+/**
+ * Starts every service of a node package, waiting for earlier operations on
+ * the package or its services. The package only reports running when all of
+ * its services run; otherwise the failure is recorded and the promise rejects.
+ */
+export const startNodePackage = async (packageId: NodeId) => {
+  try {
+    return await withNodeOperations(getPackageOperationIds(packageId), () =>
+      startNodePackageUnlocked(packageId),
+    );
+  } catch (error) {
+    notifyOperationFailed(
+      'start',
+      nodePackageStore.getNodePackage(packageId)?.spec.displayName,
+    );
+    throw error;
+  }
+};
 
-const stopNodePackageUnlocked = async (
-  nodeId: NodeId,
+const startNodePackageUnlocked = async (packageId: NodeId) => {
+  const nodePackage = nodePackageStore.getNodePackage(packageId);
+  if (!nodePackage)
+    throw new Error(`Unable to start node package ${packageId}. Not found.`);
+
+  logger.info(`Starting node package ${JSON.stringify(nodePackage)}`);
+  nodePackage.status = NodeStatus.starting;
+  nodePackage.lastStartedTimestampMs = Date.now();
+  nodePackage.stoppedBy = undefined;
+  nodePackageStore.updateNodePackage(nodePackage);
+
+  for (const service of getServicesInStartOrder(nodePackage)) {
+    try {
+      await startNodeUnlocked(service.node.id);
+    } catch (error) {
+      logger.error(`Unable to start node service: ${service.serviceId}`);
+      recordPackageFailure(
+        nodePackage,
+        NodeStatus.errorStarting,
+        createOperationError('start', error, service.serviceId),
+      );
+      throw error;
+    }
+  }
+
+  const statuses = getServiceStatuses(nodePackage);
+  if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {
+    const notRunning = nodePackage.services.find(
+      (_service, index) => statuses[index] !== NodeStatus.running,
+    );
+    const error = new Error(
+      `${notRunning?.serviceName ?? 'A service'} stopped while the node was starting.`,
+    );
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStarting,
+      createOperationError('start', error, notRunning?.serviceId),
+    );
+    throw error;
+  }
+
+  const startedPackage =
+    nodePackageStore.getNodePackage(packageId) ?? nodePackage;
+  startedPackage.status = NodeStatus.running;
+  startedPackage.lastError = undefined;
+  nodePackageStore.updateNodePackage(startedPackage);
+  setLastRunningTime(packageId, 'node');
+  return nodePackageStore.getNodePackage(packageId);
+};
+
+/**
+ * Stops every service of a node package, waiting for earlier operations on
+ * the package or its services. If any service fails to stop, the package
+ * records the failure and the promise rejects.
+ */
+export const stopNodePackage = async (
+  packageId: NodeId,
   stoppedBy: NodeStoppedBy,
 ) => {
-  const node = nodePackageStore.getNodePackage(nodeId);
-  if (!node)
-    throw new Error(`Unable to stop node package ${nodeId}. Not found.`);
-
-  logger.info(`Stopping node package ${JSON.stringify(node)}`);
-  node.status = NodeStatus.stopping;
-  node.lastStoppedTimestampMs = Date.now();
-  node.stoppedBy = stoppedBy;
-  nodePackageStore.updateNodePackage(node);
-
-  await Promise.all(
-    node.services.map(async (service) => {
-      try {
-        await stopNode(service.node.id, stoppedBy);
-      } catch (e) {
-        logger.error(`Unable to stop node service: ${JSON.stringify(service)}`);
-        node.status = NodeStatus.errorStopping;
-        nodePackageStore.updateNodePackage(node);
-      }
-    }),
-  );
-
-  if (node.status !== NodeStatus.errorStopping) {
-    node.status = NodeStatus.stopped;
+  try {
+    return await withNodeOperations(getPackageOperationIds(packageId), () =>
+      stopNodePackageUnlocked(packageId, stoppedBy),
+    );
+  } catch (error) {
+    notifyOperationFailed(
+      'stop',
+      nodePackageStore.getNodePackage(packageId)?.spec.displayName,
+    );
+    throw error;
   }
-  nodePackageStore.updateNodePackage(node);
+};
+
+const stopNodePackageUnlocked = async (
+  packageId: NodeId,
+  stoppedBy: NodeStoppedBy,
+) => {
+  const nodePackage = nodePackageStore.getNodePackage(packageId);
+  if (!nodePackage)
+    throw new Error(`Unable to stop node package ${packageId}. Not found.`);
+
+  logger.info(`Stopping node package ${JSON.stringify(nodePackage)}`);
+  nodePackage.status = NodeStatus.stopping;
+  nodePackage.lastStoppedTimestampMs = Date.now();
+  nodePackage.stoppedBy = stoppedBy;
+  nodePackageStore.updateNodePackage(nodePackage);
+
+  const results = await Promise.allSettled(
+    nodePackage.services.map((service) =>
+      stopNodeUnlocked(service.node.id, stoppedBy),
+    ),
+  );
+  const failedIndex = results.findIndex(
+    (result) => result.status === 'rejected',
+  );
+  if (failedIndex !== -1) {
+    const failure = results[failedIndex] as PromiseRejectedResult;
+    const service = nodePackage.services[failedIndex];
+    logger.error(`Unable to stop node service: ${service.serviceId}`);
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStopping,
+      createOperationError('stop', failure.reason, service.serviceId),
+    );
+    throw failure.reason;
+  }
+
+  const stoppedPackage =
+    nodePackageStore.getNodePackage(packageId) ?? nodePackage;
+  stoppedPackage.status = NodeStatus.stopped;
+  stoppedPackage.lastError = undefined;
+  nodePackageStore.updateNodePackage(stoppedPackage);
+  return nodePackageStore.getNodePackage(packageId);
 };
 
 export const removeNodePackage = async (
@@ -351,15 +440,29 @@ export const removeAllNodePackages = async (plan: BulkRemovalPlan) => {
   }
 };
 
-export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
-  const nodes = nodePackageStore.getNodePackages();
-  const stopPromises: Promise<any>[] = [];
-  nodes.forEach((node) => {
-    if (node.status === NodeStatus.running) {
-      stopPromises.push(stopNodePackage(node.id, stoppedBy));
+const logRejected = (
+  action: string,
+  results: PromiseSettledResult<unknown>[],
+) => {
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      logger.error(`${action}: ${getErrorMessage(result.reason)}`);
     }
-  });
-  await Promise.all(stopPromises);
+  }
+};
+
+/** Stops running packages, continuing past packages that fail to stop. */
+export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
+  const nodePackages = nodePackageStore
+    .getNodePackages()
+    .filter(
+      ({ status }) =>
+        status === NodeStatus.running || status === NodeStatus.errorRunning,
+    );
+  const results = await Promise.allSettled(
+    nodePackages.map(({ id }) => stopNodePackage(id, stoppedBy)),
+  );
+  logRejected('stopAllNodePackages', results);
 };
 
 // Stop all running nodes to prevent unclean shutdowns
@@ -384,11 +487,10 @@ export const restartNodePackagesNotStoppedByUser = async () => {
         .join(', ')}`,
     );
   }
-  const startPromises: Promise<any>[] = [];
-  nodesToRestart.forEach((node) => {
-    startPromises.push(startNodePackage(node.id));
-  });
-  await Promise.all(startPromises);
+  const results = await Promise.allSettled(
+    nodesToRestart.map(({ id }) => startNodePackage(id)),
+  );
+  logRejected('restartNodePackagesNotStoppedByUser', results);
 };
 
 /**

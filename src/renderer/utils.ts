@@ -141,3 +141,11 @@ export const getSyncData = (
     initialSyncFinished: initialSyncFinished || false,
   };
 };
+
+/**
+ * Start and stop failures are recorded on the node and shown as a
+ * notification by the main process, so the UI only needs to log them.
+ */
+export const logNodeActionError = (error: unknown) => {
+  console.error('Node action failed:', error);
+};

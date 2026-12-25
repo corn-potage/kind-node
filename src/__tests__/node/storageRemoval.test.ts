@@ -311,7 +311,7 @@ test('retains the record when storage changes during shutdown', async ({
   ).toBe('geth');
 });
 
-test('cannot delete a node while its start operation is pending', async ({
+test('waits for a pending start before removing a node and its data', async ({
   storage,
 }) => {
   vi.mocked(app.getPath).mockReturnValue(storage.userData);
@@ -320,7 +320,8 @@ test('cannot delete a node while its start operation is pending', async ({
     'geth',
     'a'.repeat(64),
   );
-  let finishStart: (containerIds: string[]) => void;
+  node.status = NodeStatus.stopped;
+  let finishStart: (containerIds: string[]) => void = () => {};
   vi.mocked(startPodmanNode).mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -328,19 +329,23 @@ test('cannot delete a node while its start operation is pending', async ({
       }),
   );
   const start = startNode(node.id);
-  try {
-    await expect(
-      removeNode(node.id, {
-        isDeleteStorage: true,
-        expectedStoragePaths: [node.runtime.dataDir],
-      }),
-    ).rejects.toThrow('operation is in progress');
-    expect(runPodman).not.toHaveBeenCalled();
-    expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
-  } finally {
-    finishStart(node.runtime.processIds);
-    await start;
-  }
+  seedPodman([node]);
+  const removal = removeNode(node.id, {
+    isDeleteStorage: true,
+    expectedStoragePaths: [node.runtime.dataDir],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(runPodman).not.toHaveBeenCalled();
+  expect(nodes.get(node.id)?.status).toBe(NodeStatus.starting);
+  expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+
+  finishStart(node.runtime.processIds);
+  await start;
+  await removal;
+  expect(nodes.has(node.id)).toBe(false);
+  await expect(stat(node.runtime.dataDir)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
 });
 
 test('never stops a renamed container and a different container using its old name', async ({

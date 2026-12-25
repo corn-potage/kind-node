@@ -28,6 +28,7 @@ import onboarding2Dm from '../../assets/images/artwork/onboarding-02-Dm.png';
 import onboarding2Lm from '../../assets/images/artwork/onboarding-02-Lm.png';
 import onboarding3Dm from '../../assets/images/artwork/onboarding-03-Dm.png';
 import onboarding3Lm from '../../assets/images/artwork/onboarding-03-Lm.png';
+import { logNodeActionError } from '../../utils';
 import AddNodeConfiguration, {
   type AddNodeConfigurationValues,
 } from '../AddNodeConfiguration/AddNodeConfiguration';
@@ -185,7 +186,7 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
     console.log('nodePackage result: ', nodePackage);
     dispatch(updateSelectedNodePackageId(nodePackage.id));
 
-    electron.startNodePackage(nodePackage.id);
+    electron.startNodePackage(nodePackage.id).catch(logNodeActionError);
 
     // close stepper
     onChange('done');

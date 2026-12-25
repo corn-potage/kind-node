@@ -3,6 +3,7 @@ import path from 'node:path';
 import type Node from '../common/node';
 import {
   type NodeId,
+  type NodeOperationError,
   type NodeRuntime,
   NodeStatus,
   NodeStoppedBy,
@@ -29,6 +30,7 @@ import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { initialize as initNodeLibrary } from './nodeLibraryManager';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
+import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
 import {
   createRunCommand,
   sendLogsToUI as dockerSendLogsToUI,
@@ -121,30 +123,47 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
   return '';
 };
 
-const activeNodeOperations = new Set<NodeId>();
+export { withNodeOperations } from './nodeOperations';
 
-/** Start, stop and data removal cannot overlap for the same node. */
-export const withNodeOperations = async <T>(
-  nodeIds: NodeId[],
-  operation: () => Promise<T>,
-): Promise<T> => {
-  if (nodeIds.some((id) => activeNodeOperations.has(id))) {
-    throw new Error('A node operation is in progress. Wait and try again.');
-  }
-  for (const id of nodeIds) activeNodeOperations.add(id);
+export const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+export const createOperationError = (
+  operation: NodeOperationError['operation'],
+  error: unknown,
+  serviceId?: string,
+): NodeOperationError => ({
+  operation,
+  message: getErrorMessage(error),
+  timestampMs: Date.now(),
+  ...(serviceId ? { serviceId } : {}),
+});
+
+/**
+ * Starts a node, waiting for any earlier operation on it to finish first.
+ * Rejects with the failure after recording it on the node.
+ */
+export const startNode = async (nodeId: NodeId) => {
   try {
-    return await operation();
-  } finally {
-    for (const id of nodeIds) activeNodeOperations.delete(id);
+    return await withNodeOperations([nodeId], () => startNodeUnlocked(nodeId));
+  } catch (error) {
+    notifyOperationFailed('start', nodeStore.getNode(nodeId)?.spec.displayName);
+    throw error;
   }
 };
 
-export const startNode = (nodeId: NodeId) =>
-  withNodeOperations([nodeId], () => startNodeUnlocked(nodeId));
-
-const startNodeUnlocked = async (nodeId: NodeId) => {
+/** Caller must hold this node's operation lock. */
+export const startNodeUnlocked = async (nodeId: NodeId): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
+  if (node.status === NodeStatus.running) {
+    // A queued start that a previous start already satisfied.
+    if (node.stoppedBy !== undefined) {
+      node.stoppedBy = undefined;
+      nodeStore.updateNode(node);
+    }
+    return node;
+  }
 
   logger.info(`Starting node ${JSON.stringify(node)}`);
   node.status = NodeStatus.starting;
@@ -153,27 +172,62 @@ const startNodeUnlocked = async (nodeId: NodeId) => {
   nodeStore.updateNode(node);
 
   try {
-    if (isDockerNode(node)) {
-      const containerIds = await startPodmanNode(node);
-      node.runtime.processIds = containerIds;
-      node.status = NodeStatus.running;
-      setLastRunningTime(nodeId, 'nodeService');
-      if (getSetPortHasChanged(node)) checkNodePortsAndNotify(node);
+    if (!isDockerNode(node)) {
+      throw new Error('KindNode can only start nodes that run in Podman.');
     }
+    const containerIds = await startPodmanNode(node);
+    // startPodmanNode persists initialization progress, so continue from the
+    // stored record rather than the copy read before starting.
+    const startedNode = nodeStore.getNode(nodeId) ?? node;
+    startedNode.runtime.processIds = containerIds;
+    startedNode.status = NodeStatus.running;
+    startedNode.stoppedBy = undefined;
+    startedNode.lastError = undefined;
+    nodeStore.updateNode(startedNode);
+    setLastRunningTime(nodeId, 'nodeService');
+    if (getSetPortHasChanged(startedNode)) checkNodePortsAndNotify(startedNode);
+    return nodeStore.getNode(nodeId) ?? startedNode;
   } catch (err) {
     logger.error(err);
-    node.status = NodeStatus.errorStarting;
-  } finally {
-    nodeStore.updateNode(node);
+    const failedNode = nodeStore.getNode(nodeId) ?? node;
+    failedNode.status = NodeStatus.errorStarting;
+    failedNode.lastError = createOperationError('start', err);
+    nodeStore.updateNode(failedNode);
+    throw new Error(
+      `${node.spec.displayName} could not start. ${getErrorMessage(err)}`,
+      { cause: err },
+    );
   }
 };
 
-export const stopNode = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
-  withNodeOperations([nodeId], () => stopNodeUnlocked(nodeId, stoppedBy));
+/**
+ * Stops a node, waiting for any earlier operation on it to finish first.
+ * Rejects with the failure after recording it on the node.
+ */
+export const stopNode = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
+  try {
+    return await withNodeOperations([nodeId], () =>
+      stopNodeUnlocked(nodeId, stoppedBy),
+    );
+  } catch (error) {
+    notifyOperationFailed('stop', nodeStore.getNode(nodeId)?.spec.displayName);
+    throw error;
+  }
+};
 
-const stopNodeUnlocked = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
+/** Caller must hold this node's operation lock. */
+export const stopNodeUnlocked = async (
+  nodeId: NodeId,
+  stoppedBy: NodeStoppedBy,
+): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to stop node ${nodeId}. Node not found.`);
+  if (node.status === NodeStatus.stopped) {
+    // Already stopped: only record who wants it to stay stopped.
+    node.stoppedBy = stoppedBy;
+    nodeStore.updateNode(node);
+    return node;
+  }
 
   logger.info(`Stopping node ${JSON.stringify(node)}`);
   node.status = NodeStatus.stopping;
@@ -182,15 +236,39 @@ const stopNodeUnlocked = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
   nodeStore.updateNode(node);
 
   try {
-    if (isDockerNode(node)) {
-      await stopPodmanNode(node);
-      node.status = NodeStatus.stopped;
+    if (!isDockerNode(node)) {
+      throw new Error('KindNode can only stop nodes that run in Podman.');
     }
+    await stopPodmanNode(node);
+    node.status = NodeStatus.stopped;
+    node.lastError = undefined;
+    nodeStore.updateNode(node);
+    return node;
   } catch (err) {
     logger.error(err);
-  } finally {
-    node.status = NodeStatus.stopped;
+    node.status = NodeStatus.errorStopping;
+    node.lastError = createOperationError('stop', err);
     nodeStore.updateNode(node);
+    throw new Error(
+      `${node.spec.displayName} could not be stopped. ${getErrorMessage(err)}`,
+      { cause: err },
+    );
+  }
+};
+
+export const notifyOperationFailed = (
+  operation: 'start' | 'stop',
+  displayName = 'Node',
+) => {
+  try {
+    addNotification(
+      operation === 'start'
+        ? NOTIFICATIONS.WARNING.NODE_START_ERROR
+        : NOTIFICATIONS.WARNING.NODE_STOP_ERROR,
+      displayName,
+    );
+  } catch (error) {
+    logger.error(error);
   }
 };
 
@@ -400,20 +478,18 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   }
   const isRunningBeforeUpdate = node.status === NodeStatus.running;
   if (node.status !== NodeStatus.stopped) {
-    await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
-    node = getNode(nodeId);
-  }
-  if (
-    node.status !== NodeStatus.stopped &&
-    node.status !== NodeStatus.errorStopping
-  ) {
-    addNotification(
-      NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
-      node.spec.displayName,
-    );
-    throw new Error(
-      'Unable to stop node before updating. Node is not stopped or is not error stopping.',
-    );
+    try {
+      await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
+    } catch (error) {
+      addNotification(
+        NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
+        node.spec.displayName,
+      );
+      throw new Error(
+        `Unable to stop ${node.spec.displayName} before updating. ${getErrorMessage(error)}`,
+        { cause: error },
+      );
+    }
   }
 
   node = getNode(nodeId);
@@ -462,14 +538,14 @@ export const initialize = async () => {
   const nodes = nodeStore.getNodes();
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    if (isDockerNode(node) && !activeNodeOperations.has(node.id)) {
+    if (isDockerNode(node) && !isNodeOperationPending(node.id)) {
       const dockerNode = node;
       if (Array.isArray(dockerNode?.runtime?.processIds)) {
         try {
           const containerDetails = await getContainerDetails(
             dockerNode.runtime.processIds,
           );
-          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
+          if (!nodeStore.getNode(node.id) || isNodeOperationPending(node.id))
             continue;
           // console.log(
           //   'NodeManager.initialize containerDetails: ',
@@ -501,7 +577,7 @@ export const initialize = async () => {
           );
           nodeStore.updateNode(node);
         } catch (err) {
-          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
+          if (!nodeStore.getNode(node.id) || isNodeOperationPending(node.id))
             continue;
           // Podman is likely stopped
           // console.error(`Podman found no container for nodeId ${node.id}`);

@@ -58,12 +58,10 @@ contextBridge.exposeInMainWorld('electron', {
   getNodes: () => ipcRenderer.invoke('getNodes'),
   getUserNodes: () => ipcRenderer.invoke('getUserNodes'),
   getUserNodePackages: () => ipcRenderer.invoke('getUserNodePackages'),
-  startNodePackage: (nodeId: NodeId) => {
-    ipcRenderer.invoke('startNodePackage', nodeId);
-  },
-  stopNodePackage: (nodeId: NodeId) => {
-    ipcRenderer.invoke('stopNodePackage', nodeId);
-  },
+  startNodePackage: (nodeId: NodeId) =>
+    ipcRenderer.invoke('startNodePackage', nodeId),
+  stopNodePackage: (nodeId: NodeId) =>
+    ipcRenderer.invoke('stopNodePackage', nodeId),
   updateNodePackage: (nodeId: NodeId, propertiesToUpdate: any) =>
     ipcRenderer.invoke('updateNodePackage', nodeId, propertiesToUpdate),
   removeNodePackage: (nodeId: NodeId, options: RemovalOptions) =>
@@ -82,15 +80,11 @@ contextBridge.exposeInMainWorld('electron', {
 
   removeNode: (nodeId: NodeId, options: RemovalOptions) =>
     ipcRenderer.invoke('removeNode', nodeId, options),
-  startNode: (nodeId: NodeId) => {
-    ipcRenderer.invoke('startNode', nodeId);
-  },
+  startNode: (nodeId: NodeId) => ipcRenderer.invoke('startNode', nodeId),
   getNodeStartCommand: (nodeId: NodeId) => {
     return ipcRenderer.invoke('getNodeStartCommand', nodeId);
   },
-  stopNode: (nodeId: NodeId) => {
-    ipcRenderer.invoke('stopNode', nodeId);
-  },
+  stopNode: (nodeId: NodeId) => ipcRenderer.invoke('stopNode', nodeId),
   openDialogForStorageLocation: () =>
     ipcRenderer.invoke('openDialogForStorageLocation'),
   resetNodeConfig: (nodeId: NodeId) =>

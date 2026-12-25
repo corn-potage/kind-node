@@ -9,10 +9,7 @@ import { NodeStatus, getContainerName, getImageTag } from '../../common/node';
 import type { DockerExecution as PodmanExecution } from '../../common/nodeSpec';
 import logger from '../logger';
 import { assignPortsToNode } from '../ports';
-import {
-  setDockerNodeStatus as setPodmanNodeStatus,
-  updateNode as storeUpdateNode,
-} from '../state/nodes';
+import { updateNode as storeUpdateNode } from '../state/nodes';
 import { config } from './../../../wdio.conf';
 
 import {
@@ -21,6 +18,7 @@ import {
   buildCliConfig,
 } from '../../common/nodeConfig';
 import { buildEnvInput } from '../../common/nodeConfig.js';
+import { onContainerEvent } from '../containerEvents';
 import { CHANNELS, send } from '../messenger.js';
 import { restartNodes } from '../nodePackageManager';
 import { isLinux } from '../platform';
@@ -123,16 +121,14 @@ const watchPodmanEvents = async () => {
     try {
       const podmanEvent = JSON.parse(log);
       if (podmanEvent.Status === 'died' && podmanEvent.Type === 'container') {
-        // mark node as stopped
         logger.info('Podman container die event');
-        setPodmanNodeStatus(podmanEvent.ID, NodeStatus.stopped);
+        onContainerEvent(podmanEvent.ID, 'died');
       } else if (
         podmanEvent.Status === 'start' &&
         podmanEvent.Type === 'container'
       ) {
         logger.info('Podman container start event');
-        // mark node as started
-        setPodmanNodeStatus(podmanEvent.ID, NodeStatus.running);
+        onContainerEvent(podmanEvent.ID, 'start');
       }
     } catch (err) {
       logger.error(`Error parsing podman event log ${log}`, err);

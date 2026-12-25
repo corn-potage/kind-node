@@ -1,0 +1,422 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type Node from '../../common/node';
+import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
+import type {
+  NodePackageSpecification,
+  NodeSpecification,
+} from '../../common/nodeSpec';
+import { onContainerEvent } from '../../main/containerEvents';
+import { startNode, stopNode } from '../../main/nodeManager';
+import { withNodeOperations } from '../../main/nodeOperations';
+import {
+  removeNodePackage,
+  startNodePackage,
+  stopAllNodePackages,
+  stopNodePackage,
+} from '../../main/nodePackageManager';
+import { deriveNodePackageStatus } from '../../main/nodePackageStatus';
+import { startPodmanNode, stopPodmanNode } from '../../main/podman/podman';
+import { removePodmanNodeForStorage } from '../../main/podman/removal';
+import { addNotification } from '../../main/state/notifications';
+
+const { nodes, packages } = vi.hoisted(() => ({
+  nodes: new Map<string, Node>(),
+  packages: new Map<string, NodePackage>(),
+}));
+
+// electron-store hands out copies, so the mocks do too.
+vi.mock('../../main/state/nodes', () => ({
+  getNode: (id: string) => {
+    const node = nodes.get(id);
+    return node && structuredClone(node);
+  },
+  getNodes: () => [...nodes.values()].map((node) => structuredClone(node)),
+  updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
+  removeNode: (id: string) => {
+    const node = nodes.get(id);
+    nodes.delete(id);
+    return node;
+  },
+  getSetPortHasChanged: () => false,
+}));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackage: (id: string) => {
+    const nodePackage = packages.get(id);
+    return nodePackage && structuredClone(nodePackage);
+  },
+  getNodePackages: () =>
+    [...packages.values()].map((nodePackage) => structuredClone(nodePackage)),
+  getNodePackageByServiceNodeId: (nodeId: string) => {
+    const nodePackage = [...packages.values()].find(({ services }) =>
+      services.some(({ node }) => node.id === nodeId),
+    );
+    return nodePackage && structuredClone(nodePackage);
+  },
+  updateNodePackage: (nodePackage: NodePackage) =>
+    packages.set(nodePackage.id, structuredClone(nodePackage)),
+  removeNodePackage: (id: string) => {
+    const nodePackage = packages.get(id);
+    packages.delete(id);
+    return nodePackage;
+  },
+}));
+vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/logger', () => ({
+  default: { info: vi.fn(), error: vi.fn() },
+}));
+vi.mock('../../main/node/setLastRunningTime', () => ({
+  setLastRunningTime: vi.fn(),
+}));
+vi.mock('../../main/nodeLibraryManager', () => ({}));
+vi.mock('../../main/podman/podman', () => ({
+  startPodmanNode: vi.fn(),
+  stopPodmanNode: vi.fn(),
+}));
+vi.mock('../../main/podman/removal', () => ({
+  assertPodmanStorageUnused: vi.fn(),
+  removePodmanNodeForStorage: vi.fn(),
+}));
+vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
+vi.mock('../../main/state/nodeLibrary', () => ({}));
+vi.mock('../../main/state/notifications', () => ({
+  addNotification: vi.fn(),
+}));
+
+const createNode = (id: string, status = NodeStatus.stopped): Node => {
+  const node: Node = {
+    id,
+    spec: {
+      specId: id,
+      displayName: id,
+      execution: { defaultExecutionType: 'docker' },
+    } as NodeSpecification,
+    status,
+    config: { configValuesMap: {} },
+    runtime: {
+      dataDir: `/data/${id}`,
+      usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+      processIds: [`${id}-container`],
+    },
+    createdTimestampMs: 1,
+  };
+  nodes.set(id, node);
+  return node;
+};
+
+const createPackage = (status = NodeStatus.stopped) => {
+  const execution = createNode('geth', status);
+  const consensus = createNode('lighthouse', status);
+  const nodePackage = {
+    id: 'ethereum',
+    nodes: [],
+    spec: {
+      specId: 'ethereum',
+      displayName: 'Ethereum',
+    } as NodePackageSpecification,
+    // Stored out of start order on purpose.
+    services: [
+      {
+        serviceId: 'consensusClient',
+        serviceName: 'Consensus Client',
+        node: consensus,
+      },
+      {
+        serviceId: 'executionClient',
+        serviceName: 'Execution Client',
+        node: execution,
+      },
+    ],
+    config: { configValuesMap: {} },
+    runtime: {
+      dataDir: '/data/ethereum',
+      usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+    },
+    status,
+    createdTimestampMs: 1,
+  } as NodePackage;
+  packages.set(nodePackage.id, nodePackage);
+  return nodePackage;
+};
+
+const deferred = <T = void>() => {
+  let resolve: (value: T) => void = () => {};
+  let reject: (error: unknown) => void = () => {};
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+beforeEach(() => {
+  nodes.clear();
+  packages.clear();
+  vi.resetAllMocks();
+  vi.mocked(startPodmanNode).mockImplementation(async (node) => [
+    `${node.id}-container`,
+  ]);
+  vi.mocked(stopPodmanNode).mockResolvedValue(true);
+});
+
+describe('operations on the same node', () => {
+  test('wait their turn in the order they were requested', async () => {
+    createNode('geth');
+    const firstStart = deferred<string[]>();
+    vi.mocked(startPodmanNode).mockReturnValueOnce(firstStart.promise);
+
+    const start = startNode('geth');
+    const stop = stopNode('geth', NodeStoppedBy.user);
+    const secondStart = startNode('geth');
+    await tick();
+    expect(stopPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.starting);
+
+    firstStart.resolve(['geth-container']);
+    await Promise.all([start, stop, secondStart]);
+    const [firstStartCall, secondStartCall] =
+      vi.mocked(startPodmanNode).mock.invocationCallOrder;
+    const [stopCall] = vi.mocked(stopPodmanNode).mock.invocationCallOrder;
+    expect(firstStartCall).toBeLessThan(stopCall);
+    expect(stopCall).toBeLessThan(secondStartCall);
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+  });
+
+  test('skip a start that an earlier start already satisfied', async () => {
+    createNode('geth');
+    await Promise.all([startNode('geth'), startNode('geth')]);
+    expect(startPodmanNode).toHaveBeenCalledTimes(1);
+  });
+
+  test('continue after an earlier operation fails', async () => {
+    createNode('geth');
+    vi.mocked(startPodmanNode).mockRejectedValueOnce(new Error('pull failed'));
+    const failed = startNode('geth');
+    const retry = startNode('geth');
+    await expect(failed).rejects.toThrow('pull failed');
+    await expect(retry).resolves.toMatchObject({ status: NodeStatus.running });
+  });
+
+  test('do not deadlock when a package removal queues behind a package start', async () => {
+    createPackage();
+    const executionStart = deferred<string[]>();
+    vi.mocked(startPodmanNode).mockReturnValueOnce(executionStart.promise);
+
+    const start = startNodePackage('ethereum');
+    await tick();
+    const removal = removeNodePackage('ethereum', { isDeleteStorage: false });
+    await tick();
+    expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+
+    executionStart.resolve(['geth-container']);
+    await start;
+    await removal;
+    expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
+    expect(packages.has('ethereum')).toBe(false);
+    expect(nodes.size).toBe(0);
+  });
+
+  test('hold the package and its services together', async () => {
+    createPackage();
+    const held = deferred();
+    const holder = withNodeOperations(['geth'], () => held.promise);
+    const start = startNodePackage('ethereum');
+    await tick();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    held.resolve();
+    await holder;
+    await start;
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+});
+
+describe('starting a node', () => {
+  test('records and reports a failure', async () => {
+    createNode('geth');
+    vi.mocked(startPodmanNode).mockRejectedValue(new Error('image not found'));
+    await expect(startNode('geth')).rejects.toThrow(
+      'geth could not start. image not found',
+    );
+    expect(nodes.get('geth')).toMatchObject({
+      status: NodeStatus.errorStarting,
+      lastError: { operation: 'start', message: 'image not found' },
+    });
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'NodeStartErrorTitle' }),
+      'geth',
+    );
+  });
+
+  test('clears the previous failure after a successful start', async () => {
+    createNode('geth');
+    vi.mocked(startPodmanNode).mockRejectedValueOnce(new Error('offline'));
+    await expect(startNode('geth')).rejects.toThrow();
+    await startNode('geth');
+    expect(nodes.get('geth')?.lastError).toBeUndefined();
+    expect(nodes.get('geth')?.runtime.processIds).toEqual(['geth-container']);
+  });
+});
+
+describe('stopping a node', () => {
+  test('reports a failure instead of claiming the node stopped', async () => {
+    createNode('geth', NodeStatus.running);
+    vi.mocked(stopPodmanNode).mockRejectedValue(new Error('VM not running'));
+    await expect(stopNode('geth', NodeStoppedBy.user)).rejects.toThrow(
+      'VM not running',
+    );
+    expect(nodes.get('geth')).toMatchObject({
+      status: NodeStatus.errorStopping,
+      stoppedBy: NodeStoppedBy.user,
+      lastError: { operation: 'stop', message: 'VM not running' },
+    });
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'NodeStopErrorTitle' }),
+      'geth',
+    );
+  });
+});
+
+describe('starting a node package', () => {
+  test('starts the execution client before the consensus client', async () => {
+    createPackage();
+    await startNodePackage('ethereum');
+    expect(vi.mocked(startPodmanNode).mock.calls.map(([n]) => n.id)).toEqual([
+      'geth',
+      'lighthouse',
+    ]);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.running,
+      lastError: undefined,
+    });
+  });
+
+  test('does not report running when the consensus client fails', async () => {
+    createPackage();
+    vi.mocked(startPodmanNode).mockImplementation(async (node) => {
+      if (node.id === 'lighthouse') throw new Error('bad flag');
+      return [`${node.id}-container`];
+    });
+    await expect(startNodePackage('ethereum')).rejects.toThrow('bad flag');
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.errorStarting);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.errorStarting,
+      lastError: {
+        operation: 'start',
+        serviceId: 'consensusClient',
+        message: 'lighthouse could not start. bad flag',
+      },
+    });
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'NodeStartErrorTitle' }),
+      'Ethereum',
+    );
+  });
+
+  test('does not start the consensus client when the execution client fails', async () => {
+    createPackage();
+    vi.mocked(startPodmanNode).mockRejectedValue(new Error('no disk'));
+    await expect(startNodePackage('ethereum')).rejects.toThrow('no disk');
+    expect(startPodmanNode).toHaveBeenCalledTimes(1);
+    expect(packages.get('ethereum')?.lastError?.serviceId).toBe(
+      'executionClient',
+    );
+  });
+
+  test('only restarts the failed service on retry', async () => {
+    createPackage();
+    vi.mocked(startPodmanNode).mockImplementationOnce(async () => [
+      'geth-container',
+    ]);
+    vi.mocked(startPodmanNode).mockRejectedValueOnce(new Error('bad flag'));
+    await expect(startNodePackage('ethereum')).rejects.toThrow();
+    await startNodePackage('ethereum');
+    expect(vi.mocked(startPodmanNode).mock.calls.map(([n]) => n.id)).toEqual([
+      'geth',
+      'lighthouse',
+      'lighthouse',
+    ]);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+});
+
+describe('stopping a node package', () => {
+  test('records a failed service and keeps stopping the others', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(stopPodmanNode).mockImplementation(async (node) => {
+      if (node.id === 'geth') throw new Error('timeout');
+      return true;
+    });
+    await expect(
+      stopNodePackage('ethereum', NodeStoppedBy.user),
+    ).rejects.toThrow('timeout');
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.stopped);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.errorStopping,
+      stoppedBy: NodeStoppedBy.user,
+      lastError: { operation: 'stop', serviceId: 'executionClient' },
+    });
+  });
+
+  test('stopping all packages continues past a failure', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(stopPodmanNode).mockRejectedValue(new Error('timeout'));
+    await expect(
+      stopAllNodePackages(NodeStoppedBy.shutdown),
+    ).resolves.toBeUndefined();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStopping);
+  });
+});
+
+describe('container events', () => {
+  test('mark the package failed when a running client exits unexpectedly', () => {
+    createPackage(NodeStatus.running);
+    onContainerEvent('lighthouse-container', 'died');
+    expect(nodes.get('lighthouse')).toMatchObject({
+      status: NodeStatus.errorRunning,
+      lastError: { operation: 'run' },
+    });
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+
+    onContainerEvent('lighthouse-container', 'start');
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.running);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+
+  test('are ignored while an operation on the node is pending', async () => {
+    createPackage(NodeStatus.running);
+    const stop = deferred<boolean>();
+    vi.mocked(stopPodmanNode).mockReturnValueOnce(stop.promise);
+    const stopping = stopNode('geth', NodeStoppedBy.user);
+    await tick();
+    onContainerEvent('geth-container', 'died');
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.stopping);
+    stop.resolve(true);
+    await stopping;
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.stopped);
+  });
+
+  test('ignore containers KindNode does not manage', () => {
+    createPackage(NodeStatus.running);
+    expect(() => onContainerEvent('init-container', 'died')).not.toThrow();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+});
+
+describe('deriveNodePackageStatus', () => {
+  test.each([
+    [[NodeStatus.running, NodeStatus.running], NodeStatus.running],
+    [[NodeStatus.stopped, NodeStatus.stopped], NodeStatus.stopped],
+    [[NodeStatus.running, NodeStatus.errorRunning], NodeStatus.errorRunning],
+    [
+      [NodeStatus.errorStopping, NodeStatus.errorStarting],
+      NodeStatus.errorStarting,
+    ],
+    [[NodeStatus.running, undefined], NodeStatus.error],
+    [[NodeStatus.running, NodeStatus.starting], undefined],
+    [[], undefined],
+  ])('%j -> %s', (statuses, expected) => {
+    expect(deriveNodePackageStatus(statuses)).toBe(expected);
+  });
+});

@@ -464,7 +464,12 @@ sync_one() {
       echo >&2
       warn "[$setup] Lighthouse stopped, so geth can't sync. Last lines of its log:"
       if [ "$kind" = native ]; then tail -5 "$RESULTS/sync-$setup-lighthouse.log" >&2
-      else ctr "$setup" logs --tail 5 kb-lh >&2 2>&1 || true; fi
+      else
+        ctr "$setup" logs --tail 5 kb-lh >&2 2>&1 || true
+        if [ "$(ctr "$setup" inspect --format '{{.State.OOMKilled}}' kb-lh 2>/dev/null)" = true ]; then
+          warn "[$setup] Lighthouse was killed for running out of memory; give the VM more memory or lower KB_GETH_CACHE"
+        fi
+      fi
       cl_dead=1; break
     fi
     cur="$(rpc_sync_status "$setup" "$raw")"
@@ -487,7 +492,7 @@ sync_one() {
   fi
   # Blocks after minute 10 leave out the network-bound header download at the start.
   if [ -n "$cl_dead" ]; then
-    echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$((t / 60)),lighthouse-failed,0,${size:-0}" >> "$SYNC_CSV"
+    echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$((t / 60)),${cur:-0} (lighthouse died),0,${size:-0}" >> "$SYNC_CSV"
   else
     echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$KB_SYNC_MINUTES,$cur,$((cur - ${first10:-0})),${size:-0}" >> "$SYNC_CSV"
   fi

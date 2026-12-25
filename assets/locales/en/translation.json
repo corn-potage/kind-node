@@ -165,6 +165,7 @@
   "UnverifiedNodeStorageWillBeKept": "KindNode will keep the data because it cannot verify ownership of every storage folder.",
   "NodeStoragePathsToDelete": "The following folders and all their contents will be deleted.",
   "RemoveNodeFailed": "Could not remove the node. Review the error and try again.",
+  "SaveNodeSettingsFailed": "Your settings weren't saved. Review the error and try again.",
   "OptionallyKeepData": "Optionally you can choose to keep the current chain data to shorten future sync times for KindNode or alternative uses.",
   "CalculatingDataSize": "(calculating data size...)",
   "KeepNodeData": "Keep node related chain data {{data}}",

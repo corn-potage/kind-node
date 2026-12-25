@@ -25,3 +25,9 @@ export const emptyContainer = style({
   minHeight: 1000,
   minWidth: 624,
 });
+
+export const settingsError = style({
+  lineHeight: '18px',
+  overflowWrap: 'anywhere',
+  marginBottom: 16,
+});

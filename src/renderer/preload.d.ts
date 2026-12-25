@@ -95,7 +95,7 @@ declare global {
         },
       ): { node: NodePackage };
       addNode(nodeSpec: NodeSpecification, storageLocation?: string): Node;
-      updateNode(nodeId: NodeId, propertiesToUpdate: any): Node;
+      updateNode(nodeId: NodeId, propertiesToUpdate: any): Promise<Node>;
       removeNode(nodeId: NodeId, options: RemovalOptions): Promise<Node>;
       startNode(nodeId: NodeId): Promise<Node>;
       getNodeStartCommand(nodeId: NodeId): string;

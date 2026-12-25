@@ -286,6 +286,76 @@ export const notifyOperationFailed = (
   }
 };
 
+const SETTINGS_LOCKED_STATUSES = new Set<NodeStatus>([
+  NodeStatus.starting,
+  NodeStatus.running,
+  NodeStatus.stopping,
+  NodeStatus.updating,
+  NodeStatus.removing,
+]);
+
+/**
+ * Validates new config values for a node against its current spec and
+ * config. Keys the current spec doesn't define are rejected, so values
+ * from a settings dialog opened before a client update can't be saved.
+ * The storage location can't be changed here.
+ */
+export const validateNodeSettings = (
+  node: Node,
+  configValuesMap: unknown,
+): ConfigValuesMap => {
+  if (
+    !configValuesMap ||
+    typeof configValuesMap !== 'object' ||
+    Array.isArray(configValuesMap)
+  ) {
+    throw new Error('The settings are not valid.');
+  }
+  const translation = node.spec.configTranslation ?? {};
+  const current = node.config.configValuesMap ?? {};
+  const validated: ConfigValuesMap = {};
+  for (const [key, value] of Object.entries(configValuesMap)) {
+    if (key === 'dataDir') continue;
+    if (!Object.hasOwn(translation, key) && !Object.hasOwn(current, key)) {
+      throw new Error(
+        `The setting ${key} is not available for ${node.spec.displayName}. Close the settings and open them again.`,
+      );
+    }
+    const isStringList =
+      Array.isArray(value) && value.every((item) => typeof item === 'string');
+    if (typeof value !== 'string' && !isStringList && value !== undefined) {
+      throw new Error(`The value for ${key} is not valid.`);
+    }
+    validated[key] = value as ConfigValuesMap[string];
+  }
+  return validated;
+};
+
+/**
+ * Saves a node's settings by ID as one update merged onto the stored config.
+ * Waits for other operations on the node and refuses while it is running,
+ * since settings only apply when the node starts.
+ */
+export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
+  withNodeOperations([nodeId], async () => {
+    const node = nodeStore.getNode(nodeId);
+    if (!node) throw new Error('The node no longer exists.');
+    if (SETTINGS_LOCKED_STATUSES.has(node.status)) {
+      throw new Error('Stop the node before changing its settings.');
+    }
+    const changes = validateNodeSettings(node, configValuesMap);
+    return nodeStore.updateNodeProperties(nodeId, {
+      config: {
+        ...node.config,
+        configValuesMap: {
+          ...node.config.configValuesMap,
+          ...changes,
+          dataDir: node.config.configValuesMap?.dataDir,
+        },
+      },
+    });
+  });
+
 export const resetNodeConfig = (nodeId: NodeId) => {
   const existingNode = nodeStore.getNode(nodeId);
 

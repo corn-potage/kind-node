@@ -33,6 +33,7 @@ import {
   startNode,
   stopNode,
   stopSendingNodeLogs,
+  updateNodeSettings,
 } from './nodeManager';
 import { applyNodeUpdate } from './nodeManager.js';
 import {
@@ -54,7 +55,7 @@ import {
   getUserNodePackages,
   updateNodePackageProperties,
 } from './state/nodePackages';
-import { getNodes, getUserNodes, updateNodeProperties } from './state/nodes';
+import { getNodes, getUserNodes } from './state/nodes';
 import {
   addNotification,
   getNotifications,
@@ -194,9 +195,10 @@ export const initialize = () => {
       ) {
         throw new Error('Unsupported node update.');
       }
-      return updateNodeProperties(nodeId, {
-        config: propertiesToUpdate.config,
-      });
+      return updateNodeSettings(
+        nodeId,
+        propertiesToUpdate.config?.configValuesMap,
+      );
     },
   );
   ipcMain.handle('removeNode', (_event, nodeId: NodeId, options: unknown) => {

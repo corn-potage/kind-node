@@ -7,7 +7,11 @@ import type {
 } from '../../common/nodeSpec';
 import { onContainerEvent } from '../../main/containerEvents';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
-import { startNode, stopNode } from '../../main/nodeManager';
+import {
+  startNode,
+  stopNode,
+  updateNodeSettings,
+} from '../../main/nodeManager';
 import { withNodeOperations } from '../../main/nodeOperations';
 import {
   removeNodePackage,
@@ -45,6 +49,13 @@ vi.mock('../../main/state/nodes', () => ({
     return node;
   },
   getSetPortHasChanged: () => false,
+  updateNodeProperties: (id: string, properties: Partial<Node>) => {
+    nodes.set(
+      id,
+      structuredClone({ ...(nodes.get(id) as Node), ...properties }),
+    );
+    return structuredClone(nodes.get(id));
+  },
 }));
 vi.mock('../../main/state/nodePackages', () => ({
   getNodePackage: (id: string) => {
@@ -493,5 +504,70 @@ describe('launch', () => {
     expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
     expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.stopped);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+  });
+});
+
+describe('saving settings', () => {
+  const withSettings = (status = NodeStatus.stopped) => {
+    const node = createNode('geth', status);
+    node.spec.displayName = 'Geth';
+    node.spec.configTranslation = {
+      httpPort: { displayName: 'HTTP port' },
+      syncMode: { displayName: 'Sync mode' },
+    } as unknown as Node['spec']['configTranslation'];
+    node.config.configValuesMap = {
+      dataDir: '/data/geth',
+      httpPort: '8545',
+      syncMode: 'snap',
+    };
+    node.config.executionType = 'docker';
+    nodes.set(node.id, node);
+  };
+
+  test('merge validated values onto the stored config by ID', async () => {
+    withSettings();
+    await updateNodeSettings('geth', {
+      httpPort: '8546',
+      dataDir: '/elsewhere',
+    });
+    expect(nodes.get('geth')?.config).toEqual({
+      executionType: 'docker',
+      configValuesMap: {
+        dataDir: '/data/geth',
+        httpPort: '8546',
+        syncMode: 'snap',
+      },
+    });
+  });
+
+  test('reject keys the current spec does not have', async () => {
+    withSettings();
+    await expect(
+      updateNodeSettings('geth', { httpPort: '1', removedFlag: 'x' }),
+    ).rejects.toThrow('The setting removedFlag is not available for Geth');
+    expect(nodes.get('geth')?.config.configValuesMap.httpPort).toBe('8545');
+  });
+
+  test('reject invalid values and running nodes', async () => {
+    withSettings();
+    await expect(
+      updateNodeSettings('geth', { httpPort: 8546 }),
+    ).rejects.toThrow('not valid');
+    await expect(updateNodeSettings('geth', null)).rejects.toThrow('not valid');
+    withSettings(NodeStatus.running);
+    await expect(
+      updateNodeSettings('geth', { httpPort: '8546' }),
+    ).rejects.toThrow('Stop the node');
+  });
+
+  test('wait for a pending start and then refuse', async () => {
+    withSettings();
+    const start = deferred<string[]>();
+    vi.mocked(startPodmanNode).mockReturnValueOnce(start.promise);
+    const starting = startNode('geth');
+    const save = updateNodeSettings('geth', { httpPort: '8546' });
+    start.resolve(['geth-container']);
+    await starting;
+    await expect(save).rejects.toThrow('Stop the node');
   });
 });

@@ -51,6 +51,13 @@ import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
 import { addNotification } from './state/notifications.js';
 
+const EMPTY_USAGE: NodeRuntime['usage'] = {
+  diskGBs: [],
+  memoryBytes: [],
+  cpuPercent: [],
+  syncedBlock: 0,
+};
+
 export const addNode = async (
   nodeSpec: NodeSpecification,
   storageLocation?: string,
@@ -59,11 +66,20 @@ export const addNode = async (
   const id = randomUUID();
   const storage = await createNodeStorage(id, storageLocation);
   const { dataDir } = storage;
-  // We really do not want to have conditionals for specific nodes, however,
-  //  this is justified as we iterate quickly for funding and prove NN works
-  if (nodeSpec.specId === 'hubble') {
-    await checkAndOrCreateDir(path.join(dataDir, 'hub'));
-    await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
+  try {
+    // We really do not want to have conditionals for specific nodes, however,
+    //  this is justified as we iterate quickly for funding and prove NN works
+    if (nodeSpec.specId === 'hubble') {
+      await checkAndOrCreateDir(path.join(dataDir, 'hub'));
+      await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
+    }
+  } catch (error) {
+    // Remove the folder this attempt just created before giving up.
+    await deleteOwnedStorage({
+      id,
+      runtime: { ...storage, usage: EMPTY_USAGE },
+    }).catch((cleanupError) => logger.error(cleanupError));
+    throw error;
   }
   console.log('adding node with dataDir: ', dataDir);
   console.log(

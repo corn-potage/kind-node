@@ -68,93 +68,136 @@ export const addNodePackage = (
   );
 };
 
+type CreatedRecord = Pick<Node, 'id' | 'runtime'>;
+
+/**
+ * Creates the package, its service nodes, their storage, JWT secret and spec
+ * files as one unit. If any step fails, the records and storage folders this
+ * attempt created are removed again and the original error is rethrown.
+ * Nothing that existed before the attempt is touched.
+ */
 const createNodePackageWithStorage = async (
   id: NodeId,
   nodeSpec: NodePackageSpecification,
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  const storage = await createNodeStorage(id, settings.storageLocation);
-  console.log('adding node package with dataDir: ', storage.dataDir);
-  const nodeRuntime: NodeRuntime = {
-    ...storage,
-    usage: {
-      diskGBs: [],
-      memoryBytes: [],
-      cpuPercent: [],
-      syncedBlock: 0,
-    },
-  };
-  const nodePackage: NodePackage = createNodePackage({
-    id,
-    spec: nodeSpec,
-    runtime: nodeRuntime,
-    initialConfigFromUser: settings.configValues,
-  });
-  nodePackageStore.addNodePackage(nodePackage);
+  const createdPackages: CreatedRecord[] = [];
+  const createdNodes: CreatedRecord[] = [];
+  try {
+    const storage = await createNodeStorage(id, settings.storageLocation);
+    logger.info(`adding node package with dataDir: ${storage.dataDir}`);
+    const nodeRuntime: NodeRuntime = {
+      ...storage,
+      usage: {
+        diskGBs: [],
+        memoryBytes: [],
+        cpuPercent: [],
+        syncedBlock: 0,
+      },
+    };
+    const nodePackage: NodePackage = createNodePackage({
+      id,
+      spec: nodeSpec,
+      runtime: nodeRuntime,
+      initialConfigFromUser: settings.configValues,
+    });
+    // Track storage before the record so a failed add is still cleaned up.
+    createdPackages.push(nodePackage);
+    nodePackageStore.addNodePackage(nodePackage);
 
-  const nodesThatRequireJwtSecret: Node[] = [];
-  const nodesThatRequireFiles: Node[] = [];
-  for (let i = 0; i < services.length; i++) {
-    const service = services[i];
-    try {
+    const nodesThatRequireJwtSecret: Node[] = [];
+    const nodesThatRequireFiles: Node[] = [];
+    for (const service of services) {
       const nodePackageServiceSpec = nodeSpec?.execution?.services?.find(
-        (serviceSpec) => {
-          return serviceSpec.serviceId === service.serviceId;
-        },
+        (serviceSpec) => serviceSpec.serviceId === service.serviceId,
       );
-      if (nodePackageServiceSpec) {
-        // Only create required nodes right now?
-        const node = await addNode(
-          service.spec,
-          settings.storageLocation,
-          service.initialConfigValues,
+      if (!nodePackageServiceSpec) {
+        throw new Error(
+          `${nodeSpec.displayName} has no service ${service.serviceId}.`,
         );
-        console.log(
-          'nodePackageManager: adding node with initialConfigValues: ',
-          node,
-          service.initialConfigValues,
-        );
-        const serviceNode: NodeService = {
-          serviceId: service.serviceId,
-          serviceName: service.serviceName,
-          node,
-        };
-        nodePackage.services.push(serviceNode);
-        nodePackageStore.updateNodePackage(nodePackage);
-        if (nodePackageServiceSpec.requiresCommonJwtSecret) {
-          nodesThatRequireJwtSecret.push(node);
-        }
-        if (nodePackageServiceSpec.requiresFiles) {
-          nodesThatRequireFiles.push(node);
-        }
       }
-    } catch (e) {
-      logger.error(`Unable to create node service: ${JSON.stringify(service)}`);
-      throw e;
+      const node = await addNode(
+        service.spec,
+        settings.storageLocation,
+        service.initialConfigValues,
+      );
+      createdNodes.push(node);
+      const serviceNode: NodeService = {
+        serviceId: service.serviceId,
+        serviceName: service.serviceName,
+        node,
+      };
+      nodePackage.services.push(serviceNode);
+      nodePackageStore.updateNodePackage(nodePackage);
+      if (nodePackageServiceSpec.requiresCommonJwtSecret) {
+        nodesThatRequireJwtSecret.push(node);
+      }
+      if (nodePackageServiceSpec.requiresFiles) {
+        nodesThatRequireFiles.push(node);
+      }
+    }
+    // Creates the secret at root dir of the node
+    //    node.runtime.dataDir + 'jwtsecret'
+    await createJwtSecretAtDirs(
+      nodesThatRequireJwtSecret.map((node) => node.runtime.dataDir),
+    );
+
+    // copy files from the Node Package dir "files" to nodesThatRequireFiles's
+    //  dataDirs root dir
+    if (nodesThatRequireFiles.length > 0) {
+      const nodeSpecsPath = getNodeSpecificationsFolder();
+      await Promise.all(
+        nodesThatRequireFiles.map((node) => {
+          const source = path.join(
+            nodeSpecsPath,
+            nodePackage.spec.specId,
+            'files',
+          );
+          logger.info(`cp src dest:: ${source} ${node.runtime.dataDir}`);
+          return cp(source, node.runtime.dataDir, { recursive: true });
+        }),
+      );
+    }
+
+    return nodePackage;
+  } catch (error) {
+    logger.error(`Unable to add node package ${nodeSpec.specId}`, error);
+    const leftovers = await rollBackPackageCreation(
+      createdPackages,
+      createdNodes,
+    );
+    if (leftovers.length === 0) throw error;
+    throw new Error(
+      `${getErrorMessage(error)} Some files from this attempt could not be removed: ${leftovers.join(', ')}`,
+      { cause: error },
+    );
+  }
+};
+
+/** Returns the storage paths that could not be removed. */
+const rollBackPackageCreation = async (
+  createdPackages: CreatedRecord[],
+  createdNodes: CreatedRecord[],
+) => {
+  for (const node of createdNodes) {
+    if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
+  }
+  for (const nodePackage of createdPackages) {
+    if (nodePackageStore.getNodePackage(nodePackage.id)) {
+      nodePackageStore.removeNodePackage(nodePackage.id);
     }
   }
-  // Creates the secret at root dir of the node
-  //    node.runtime.dataDir + 'jwtsecret'
-  await createJwtSecretAtDirs(
-    nodesThatRequireJwtSecret.map((node) => node.runtime.dataDir),
-  );
-
-  // copy files from the Node Package dir "files" to nodesThatRequireFiles's
-  //  dataDirs root dir
-  if (nodesThatRequireFiles.length > 0) {
-    const nodeSpecsPath = getNodeSpecificationsFolder();
-    logger.info(`nodeSpecsPath: ${nodeSpecsPath}`);
-    const waitProms = nodesThatRequireFiles.map((node) => {
-      const source = path.join(nodeSpecsPath, nodePackage.spec.specId, 'files');
-      const destination = node.runtime.dataDir;
-      logger.info(`cp src dest:: ${source} ${destination}`);
-      return cp(source, destination, { recursive: true });
-    });
-    await Promise.all(waitProms);
+  const leftovers: string[] = [];
+  for (const record of [...createdNodes, ...createdPackages]) {
+    try {
+      await deleteOwnedStorage(record);
+    } catch (error) {
+      logger.error(error);
+      leftovers.push(record.runtime.dataDir);
+    }
   }
-
-  return nodePackage;
+  return leftovers;
 };
 
 const SERVICE_START_ORDER = ['executionClient', 'consensusClient'];

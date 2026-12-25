@@ -76,7 +76,7 @@ npm run make -- --platform=linux --arch=arm64
 npm run make -- --arch=x64 --platform=darwin
 ```
 
-arch options include: ia32, x64, armv7l, arm64, mips64el, universal
+arch options include: x64, arm64, universal (macOS only)
 
 ### Tests
 
@@ -119,4 +119,4 @@ npm run storybook
 
 `curl https://update.electronjs.org/corn-potage/kind-node/darwin-arm64/0.7.0` returns if there is an update detected by the update server. The end of the URL is `<platform>-<arch>/<version>`.
 
-Also, KindNode app auto update logs are in ../KindNode/logs/autoUpdater*.log.
+Also, KindNode app auto update logs are in `../KindNode/logs/auto-updater-*.log`.

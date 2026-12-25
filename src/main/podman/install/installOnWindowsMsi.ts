@@ -36,10 +36,11 @@ const installOnWindows = async (version: string): Promise<any> => {
     );
 
     const { stdout, stderr } = await execAwait(
-      `msiexec /i ${podmanMsiFilePath} /qn /lv ${path.join(
+      // Windows paths cannot contain double quotes, so quoting keeps spaces safe.
+      `msiexec /i "${podmanMsiFilePath}" /qn /lv "${path.join(
         getNNDirPath(),
         'podman-install-log.txt',
-      )}`,
+      )}"`,
       { log: true, sudo: true },
     );
     // todo: report logs if fails?

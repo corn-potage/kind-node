@@ -48,8 +48,8 @@ test('parses mocked Podman stats without launching a container runtime', async (
       MemPerc: 2.5,
     },
   ]);
-  expect(commands).toHaveBeenCalledWith(command);
-  await expect(commands('rm test-container')).rejects.toThrow(
+  expect(commands).toHaveBeenCalledWith(command.split(' '));
+  await expect(commands(['rm', 'test-container'])).rejects.toThrow(
     'Unexpected container command',
   );
 });

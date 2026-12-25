@@ -1,3 +1,9 @@
+import {
+  appendValueToPrefix,
+  quoteArgForDisplay,
+  splitTrustedArgs,
+  unwrapShellQuotes,
+} from './commandArgs';
 import type { ServiceConfigs } from './nodePackageConfig';
 
 export const FilePathControlType = 'filePath';
@@ -80,124 +86,118 @@ const getConfigFromValue = (
   return matchedControlTranslations.map((option) => option.config);
 };
 
-/**
- * Exclude config keys is used when starting a node with docker and avoiding
- * using the dataDir key because the dataDir key is used for the docker volume mount.
- * @param param0
- * @returns
- */
-export const buildCliConfig = ({
-  configValuesMap,
-  configTranslationMap,
-  excludeConfigKeys,
-  isBuildingEnvInput,
-}: {
+type BuildCliConfigOptions = {
   configValuesMap: ConfigValuesMap;
   configTranslationMap?: ConfigTranslationMap;
   excludeConfigKeys?: string[];
   isBuildingEnvInput?: boolean;
-}): string => {
-  if (!configTranslationMap) return '';
-  const cliConfigArray = Object.keys(configValuesMap).reduce(
-    (cliString, configKey) => {
-      const configValue = configValuesMap[configKey];
-      const configTranslation: ConfigTranslation =
-        configTranslationMap[configKey];
+};
 
-      // Only include env vars if building env input, ignore env vars if building cli input
-      if (
-        excludeConfigKeys?.includes(configKey) ||
-        isBuildingEnvInput !== configTranslation?.isEnvVariable
-      ) {
-        return cliString;
-      }
+/**
+ * Builds process arguments for the node config values using the config
+ * translations in the node spec. Flags and select options come from the
+ * bundled spec and are split into arguments; values the user typed or chose
+ * (text, file paths) always stay a single argument and are never parsed.
+ *
+ * Exclude config keys is used when starting a node with podman to avoid the
+ * dataDir key, because the dataDir is used for the container volume mount.
+ */
+export const buildCliArgs = ({
+  configValuesMap,
+  configTranslationMap,
+  excludeConfigKeys,
+  isBuildingEnvInput,
+}: BuildCliConfigOptions): string[] => {
+  if (!configTranslationMap) return [];
+  const args: string[] = [];
+  for (const configKey of Object.keys(configValuesMap)) {
+    const configValue = configValuesMap[configKey];
+    const configTranslation: ConfigTranslation =
+      configTranslationMap[configKey];
 
-      if (configTranslation && configValue) {
-        let currCliString = '';
+    // Only include env vars if building env input, ignore env vars if building cli input
+    if (
+      excludeConfigKeys?.includes(configKey) ||
+      !configTranslation ||
+      !configValue ||
+      Boolean(isBuildingEnvInput) !== Boolean(configTranslation.isEnvVariable)
+    ) {
+      continue;
+    }
 
-        if (configTranslation.cliConfigPrefix) {
-          if (typeof configTranslation.cliConfigPrefix === 'string') {
-            currCliString = configTranslation.cliConfigPrefix;
-          } else if (Array.isArray(configTranslation.cliConfigPrefix)) {
-            const [firstCliConfigPrefix] = configTranslation.cliConfigPrefix;
-            currCliString = firstCliConfigPrefix;
-          }
-        }
-        if (configTranslation.uiControl.type === 'select/multiple') {
-          const joinStr = configTranslation.valuesJoinStr ?? ',';
-          const cliConfigs = getConfigFromValue(
-            configValue,
-            configTranslation.uiControl.controlTranslations,
-          );
-          let cliConfigJoinedStr = cliConfigs.join(joinStr);
-          if (configTranslation.valuesWrapChar) {
-            cliConfigJoinedStr =
-              configTranslation.valuesWrapChar +
-              cliConfigJoinedStr +
-              configTranslation.valuesWrapChar;
-          }
-          currCliString += cliConfigJoinedStr;
-        } else if (typeof configValue === 'string') {
-          if (configTranslation.uiControl.type === 'select/single') {
-            const cliConfigs = getConfigFromValue(
-              configValue,
-              configTranslation.uiControl.controlTranslations,
-            );
-            if (cliConfigs.length > 0) {
-              currCliString += cliConfigs[0];
-            } else {
-              console.error(
-                `Unable to add config value during buildCliConfig. No configs found for ${configValue}`,
-              );
-            }
-          } else if (configTranslation.uiControl.type === 'filePath') {
-            // wrap filePath's in double quotes to support file paths with spaces (macOS requirement)
-            currCliString += `"${configValue}"`;
-          } else {
-            currCliString += configValue;
-          }
+    const prefixes = Array.isArray(configTranslation.cliConfigPrefix)
+      ? configTranslation.cliConfigPrefix
+      : [configTranslation.cliConfigPrefix ?? ''];
+    const [firstPrefix, ...otherPrefixes] = prefixes;
+    let currentArgs: string[] = [];
+    const { uiControl } = configTranslation;
+
+    if (uiControl.type === 'select/multiple') {
+      // Options come from the bundled spec, so they are trusted text.
+      const joinStr = configTranslation.valuesJoinStr ?? ',';
+      const joined = getConfigFromValue(
+        configValue,
+        uiControl.controlTranslations,
+      ).join(joinStr);
+      currentArgs = splitTrustedArgs(`${firstPrefix}${joined}`);
+    } else if (typeof configValue === 'string') {
+      if (uiControl.type === 'select/single') {
+        const cliConfigs = getConfigFromValue(
+          configValue,
+          uiControl.controlTranslations,
+        );
+        if (cliConfigs.length > 0) {
+          currentArgs = splitTrustedArgs(`${firstPrefix}${cliConfigs[0]}`);
         } else {
           console.error(
-            `Unable to add config value during buildCliConfig. Encountered unknown value type for value ${configValue}`,
+            `Unable to add config value during buildCliArgs. No configs found for ${configValue}`,
           );
+          continue;
         }
-
-        if (
-          configTranslation.cliConfigPrefix &&
-          Array.isArray(configTranslation.cliConfigPrefix)
-        ) {
-          for (let i = 1; i < configTranslation.cliConfigPrefix.length; i++) {
-            currCliString += ` ${configTranslation.cliConfigPrefix[i]}${configValue}`;
-          }
-        }
-        // each env var needs to be prefixed with -e for podman/docker
-        if (isBuildingEnvInput) {
-          currCliString = `-e ${currCliString}`;
-        }
-
-        console.log(
-          'cliString, currCliString: ',
-          JSON.stringify(cliString),
-          JSON.stringify(currCliString),
+      } else {
+        currentArgs = appendValueToPrefix(
+          firstPrefix,
+          unwrapShellQuotes(configValue),
         );
-
-        // join the current config with the previous and a space between
-        if (cliString) {
-          return `${cliString} ${currCliString}`;
-        }
-        return currCliString;
       }
-      return cliString;
-    },
-    '',
-  );
-  return cliConfigArray;
+    } else {
+      console.error(
+        `Unable to add config value during buildCliArgs. Encountered unknown value type for value ${configValue}`,
+      );
+      continue;
+    }
+
+    for (const prefix of otherPrefixes) {
+      currentArgs.push(
+        ...appendValueToPrefix(prefix, unwrapShellQuotes(String(configValue))),
+      );
+    }
+
+    // each env var needs to be prefixed with -e for podman/docker
+    if (isBuildingEnvInput) {
+      args.push('-e', currentArgs.join(' '));
+    } else {
+      args.push(...currentArgs);
+    }
+  }
+  return args;
 };
 
-export const buildEnvInput = (input: string) => {
-  if (!input) {
-    return '';
-  }
-  const pairs = input.split(',');
-  return pairs.map((pair) => `-e ${pair.trim()}`).join(' ');
+/**
+ * Shell-quoted form of buildCliArgs, for display and the legacy Docker code.
+ */
+export const buildCliConfig = (options: BuildCliConfigOptions): string =>
+  buildCliArgs(options).map(quoteArgForDisplay).join(' ');
+
+/** Turns the user's comma-separated `KEY=value` list into `-e` arguments. */
+export const buildEnvArgs = (input: string | undefined): string[] => {
+  if (!input) return [];
+  return input
+    .split(',')
+    .map((pair) => pair.trim())
+    .filter(Boolean)
+    .flatMap((pair) => ['-e', pair]);
 };
+
+export const buildEnvInput = (input: string) =>
+  buildEnvArgs(input).map(quoteArgForDisplay).join(' ');

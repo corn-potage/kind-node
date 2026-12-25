@@ -1,3 +1,4 @@
+import { quoteForPowerShell } from '../../../common/commandArgs';
 import * as arch from '../../arch';
 import { downloadFile } from '../../downloadFile';
 import { execAwait } from '../../execHelper';
@@ -38,7 +39,7 @@ const installOnWindows = async (version: string): Promise<any> => {
     // don't delete the exe as it is used in the uninstall process here
 
     const { stdout, stderr } = await execAwait(
-      `Start-Process -FilePath '${podmanExeFilePath}' -ArgumentList "-Silent -Quiet" -Wait -NoNewWindow -PassThru`,
+      `Start-Process -FilePath ${quoteForPowerShell(podmanExeFilePath)} -ArgumentList "-Silent -Quiet" -Wait -NoNewWindow -PassThru`,
       { log: true, shell: 'powershell.exe' },
     );
 

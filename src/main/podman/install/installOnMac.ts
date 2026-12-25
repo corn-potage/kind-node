@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { quoteForPosixShell } from '../../../common/commandArgs';
 import * as arch from '../../arch';
 import { downloadFile } from '../../downloadFile';
 import { execAwait } from '../../execHelper';
@@ -35,7 +37,7 @@ const installOnMac = async (version: string): Promise<any> => {
     // todo: wrap
     try {
       const { stdout, stderr } = await execAwait(
-        `installer -pkg "${podmanPkgFilePath}" -target / -verbose`,
+        `installer -pkg ${quoteForPosixShell(podmanPkgFilePath)} -target / -verbose`,
         { log: true, sudo: true },
       );
       sendMessageOnGrantPermissionToInstallPodman(true);
@@ -53,10 +55,7 @@ const installOnMac = async (version: string): Promise<any> => {
     await startOnMac();
 
     // todoo: delete pkg
-    const { stdout, stderr } = await execAwait(`rm "${podmanPkgFilePath}"`, {
-      log: true,
-    });
-    console.log('rm pkg file stdout, stderr', stdout, stderr);
+    await rm(podmanPkgFilePath, { force: true });
 
     return true;
   } catch (err: any) {

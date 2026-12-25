@@ -42,8 +42,8 @@ KB_SYNC_MINUTES="${KB_SYNC_MINUTES:-120}"      # time box per setup for the sync
 KB_CHAIN="${KB_CHAIN:-hoodi}"                  # hoodi | mainnet | sepolia
 KB_SYNCMODE="${KB_SYNCMODE:-full}"             # full (clean block metric) | snap
 KB_GETH_CACHE="${KB_GETH_CACHE:-2048}"
-KB_GETH_IMAGE="${KB_GETH_IMAGE:-docker.io/ethereum/client-go:stable}"
-KB_LH_IMAGE="${KB_LH_IMAGE:-docker.io/sigp/lighthouse:latest}"
+KB_GETH_IMAGE="${KB_GETH_IMAGE:-docker.io/ethereum/client-go:v1.17.12}"
+KB_LH_IMAGE="${KB_LH_IMAGE:-docker.io/sigp/lighthouse:v9.0.0}"    # v9+ needed for Hoodi's Gloas fork (2026-12-15)
 KB_FIO_IMAGE="${KB_FIO_IMAGE:-docker.io/library/alpine:3.21}"
 KB_CHECKPOINT_URL="${KB_CHECKPOINT_URL:-}"     # default chosen per chain below
 

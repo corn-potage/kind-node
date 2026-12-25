@@ -392,6 +392,15 @@ rpc_sync_status() {   # -> "currentBlock" (0 if not answering) ; full JSON appen
   printf '%d\n' "$cur" 2>/dev/null || echo 0
 }
 
+cl_alive() {   # setup native-pid
+  if [ "$(setup_kind "$1")" = native ]; then kill -0 "$2" 2>/dev/null; return; fi
+  # "restarting" counts as alive: --restart on-failure retries a failed checkpoint download.
+  case "$(ctr "$1" inspect --format '{{.State.Status}}' kb-lh 2>/dev/null)" in
+    running|restarting|created) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 sync_cleanup_ctr() {
   local setup="$1"
   ctr "$setup" rm -f kb-geth kb-lh >/dev/null 2>&1 || true
@@ -435,7 +444,8 @@ sync_one() {
       $(echo "$geth_args" | sed 's#JWT#/jwt/jwt.hex#; s#DATA#/data#') \
       --http.addr 0.0.0.0 --http.vhosts '*' --authrpc.addr 0.0.0.0 --authrpc.vhosts '*' >/dev/null
     # shellcheck disable=SC2086
-    ctr "$setup" run -d --name kb-lh --network kb-net \
+    # Retry if the checkpoint state download fails (it is a few hundred MB).
+    ctr "$setup" run -d --name kb-lh --network kb-net --restart on-failure:5 \
       -v "$lhsrc:/data" -v "$jwtdir:/jwt:ro" "$KB_LH_IMAGE" \
       lighthouse $(echo "$lh_args" | sed 's#JWT#/jwt/jwt.hex#; s#DATA#/data#') \
       --execution-endpoint http://kb-geth:8551 >/dev/null
@@ -443,9 +453,17 @@ sync_one() {
 
   start="$(now)"; end=$((start + KB_SYNC_MINUTES * 60)); first10=""
   log "[$setup] syncing $KB_CHAIN ($KB_SYNCMODE) for $KB_SYNC_MINUTES min; progress in $timeline"
+  local cl_dead=""
   while [ "$(now)" -lt "$end" ]; do
     sleep 60
     t=$(( $(now) - start ))
+    if ! cl_alive "$setup" "$lpid"; then
+      echo >&2
+      warn "[$setup] Lighthouse stopped, so geth can't sync. Last lines of its log:"
+      if [ "$kind" = native ]; then tail -5 "$RESULTS/sync-$setup-lighthouse.log" >&2
+      else ctr "$setup" logs --tail 5 kb-lh >&2 2>&1 || true; fi
+      cl_dead=1; break
+    fi
     cur="$(rpc_sync_status "$setup" "$raw")"
     echo "$t,$cur" >> "$timeline"
     [ -z "$first10" ] && [ "$t" -ge 600 ] && first10="$cur"
@@ -465,7 +483,11 @@ sync_one() {
     sync_cleanup_ctr "$setup"
   fi
   # Blocks after minute 10 leave out the network-bound header download at the start.
-  echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$KB_SYNC_MINUTES,$cur,$((cur - ${first10:-0})),${size:-0}" >> "$SYNC_CSV"
+  if [ -n "$cl_dead" ]; then
+    echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$((t / 60)),lighthouse-failed,0,${size:-0}" >> "$SYNC_CSV"
+  else
+    echo "$(date -u +%FT%TZ),$setup,\"$label\",$(setup_storage "$setup"),$KB_CHAIN,$KB_SYNCMODE,$KB_SYNC_MINUTES,$cur,$((cur - ${first10:-0})),${size:-0}" >> "$SYNC_CSV"
+  fi
   data_release "$setup" geth; data_release "$setup" lighthouse
   engine_down "$setup"
 }

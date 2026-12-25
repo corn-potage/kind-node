@@ -39,7 +39,7 @@ changing code.
 | 0 | Development baseline and CI | Foundation | Verified locally |
 | 1 | Storage safety | P0 | Implemented, runtime verification pending |
 | 2 | Node lifecycle correctness | P0 | Implemented, untested on Podman |
-| 3 | Security hardening | P0 | Pending |
+| 3 | Security hardening | P0 | Implemented, macOS verification pending |
 | 4 | Ethereum sync and health monitoring | P1 | Pending |
 | 5 | Architecture simplification | P1 | Pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
@@ -200,28 +200,64 @@ Relevant areas include `src/main/ipc.ts`, `preload.ts`, `main.ts`,
 `corsMiddleware.ts`, `podman/`, `downloadFile.ts`, `nn-auto-updater/`
 and `src/common/nodeConfig.ts`.
 
-- [ ] Use executable and argument arrays for process execution. Validate
+- [x] Use executable and argument arrays for process execution. Validate
   arguments, remove unnecessary shell execution and separate display strings
   from actual commands. Test spaces, punctuation and platform-specific paths.
-- [ ] Validate IPC senders, frames and payloads at runtime. Resolve trusted
+- [x] Validate IPC senders, frames and payloads at runtime. Resolve trusted
   bundled node specifications by ID and restrict updates to permitted fields.
   Remove unrestricted store access.
-- [ ] Harden renderer isolation, navigation, external URL handling and CSP.
+- [x] Harden renderer isolation, navigation, external URL handling and CSP.
   Replace broad localhost CORS overrides with scoped local RPC access.
-- [ ] Apply a centralized network exposure policy. Public peer-to-peer ports
+- [x] Apply a centralized network exposure policy. Public peer-to-peer ports
   remain available. Bind application RPC and administrative APIs locally;
   connect the execution and consensus services through a private network
   with JWT authentication for the Engine API.
-- [ ] Verify installer and updater integrity using trusted signatures or
+- [x] Verify installer and updater integrity using trusted signatures or
   authenticated checksums where supported. Validate expected signing
   identities, failed responses and cached files; use atomic downloads.
-- [ ] Redact sensitive environment values, credentials and private endpoint
+- [x] Redact sensitive environment values, credentials and private endpoint
   configuration from logs and diagnostic exports.
 
 **Exit criteria** — Security regression tests cover invalid requests,
 argument handling, installer integrity and safe defaults. Verify real
 network bindings and execution/consensus connectivity on Linux and macOS.
 Any unresolved security issue is documented with its release impact.
+
+### Phase 3 verification
+
+- Built on the Phase 2 branch (`69c557c`, PR #9, still open). Checked on
+  Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing
+  warning), 198 passing backend tests (one skipped) and 4 frontend tests,
+  the type check baseline (114 diagnostics; one existing error changed only
+  in the order of a union type) and `npm run package`.
+- Real Podman 4.9.3 (rootful) on the same Linux machine: the opt-in test
+  `KINDNODE_REAL_PODMAN_TEST=1 npm run testCi -- podmanNetwork` ran Geth with
+  the generated arguments from a storage path containing spaces, quotes and
+  `$`. HTTP RPC answered on 127.0.0.1 and not on the LAN address, peer ports
+  were published on 0.0.0.0, the Engine API was not published, and on the
+  private network it answered with the JWT (200) and refused a missing or
+  wrong one (401).
+- The packaged app ran under Xvfb. The page loaded under the new CSP and
+  sandbox, IPC worked from the app page, an invalid node ID was refused, an
+  inline script and navigation to a web page were blocked, and a child
+  frame had no bridge. Adding an Ethereum node (Nethermind and Lodestar)
+  through the UI created the package network and both containers with the
+  expected ports; Nethermind answered Engine API calls on the private
+  network with the package's JWT. Lodestar exited because this sandbox
+  blocks its checkpoint sync host. Removing the package removed both
+  containers and the network. No mainnet sync.
+- The macOS Podman installer from the pinned release (5.4.0) matches the
+  published `shasums` and is signed by "Developer ID Installer: Red Hat,
+  Inc. (HYSCB8KRL2)", read from the package itself. `pkgutil` was not run.
+- Not verified: macOS (127.0.0.1 port publishing through the Podman VM,
+  the private network, the installer signature check), rootless Podman on
+  Linux, Windows, Squirrel updates on macOS (they rely on the app's code
+  signature; packaged macOS builds are untested).
+- Release impact: hidden Layer 2 and Starknet specs that reach a local
+  Ethereum node through `host.containers.internal:8545` lose that
+  connection on Linux, because the Ethereum RPC now listens on 127.0.0.1.
+  They are hidden in v1. The renderer still contacts publicnode.com and
+  google.com (allowed by the CSP until Phase 4 makes them optional).
 
 ## Phase 4 — Ethereum sync and health monitoring
 
@@ -362,3 +398,4 @@ real hardware qualification in progress notes.
 | Phase 0 development baseline | 40 unit tests passed, one existing lint warning, 116 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |
 | Phase 1 storage safety | Temporary filesystem tests and mocked Podman commands | Verify Linux and macOS container UID/GID access with isolated runtime resources |
 | Phase 2 node lifecycle | 110 unit tests with mocked Podman and in-memory state, packaged Linux build launched without Podman | Start, crash, stop and relaunch an Ethereum node against real Podman on Linux and macOS |
+| Phase 3 security hardening | 198 backend and 4 frontend tests, real Podman network test on Linux, packaged app run under Xvfb | Verify on macOS, then Phase 4 |

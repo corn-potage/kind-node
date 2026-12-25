@@ -1,0 +1,292 @@
+# Implementation plan
+
+This working plan turns the goals in [PRODUCT.md](PRODUCT.md) into engineering
+milestones. Use [AGENTS.md](AGENTS.md) for repository conventions. Update the
+checklist and verification notes as implementation progresses.
+
+## Objective
+
+Deliver a safe, reliable Ethereum node experience on Linux and macOS. A user
+should be able to install a node, complete mainnet synchronization, use local
+RPC and resume after a restart without opening a terminal. The application
+should explain failures and protect existing node data.
+
+The engineering review of main (`86b9898`) and the product documentation
+inform this plan. Reproduce findings against the implementation branch before
+changing code.
+
+## Scope and constraints
+
+- Retain Electron, React and TypeScript for v1. Preserve the existing UI and
+  introduce only targeted improvements needed for reliability and diagnostics.
+- Focus on Ethereum execution and consensus clients. Keep the hidden Layer 2
+  and other application specifications compatible with existing installations.
+- Preserve data and configuration from previous versions, including NiceNode.
+  Back up persisted metadata before migrating it. Test migrations and rollback
+  with fixtures. Keep destructive tests confined to isolated temporary data,
+  dedicated containers and explicitly owned benchmark resources.
+- Keep the application private by default. No analytics, telemetry or accounts.
+  Explain optional external checks and give users control over them.
+- Defer a runtime replacement, Rust/Tauri migration and remote wallet access
+  until the relevant architecture decisions are supported by measurements.
+- Windows remains outside the v1 qualification milestone. Avoid knowingly
+  breaking its existing functionality.
+
+## Milestones
+
+| Phase | Work | Priority | Status |
+| --- | --- | --- | --- |
+| 0 | Development baseline and CI | Foundation | Pending |
+| 1 | Storage safety | P0 | Pending |
+| 2 | Node lifecycle correctness | P0 | Pending |
+| 3 | Security hardening | P0 | Pending |
+| 4 | Ethereum sync and health monitoring | P1 | Pending |
+| 5 | Architecture simplification | P1 | Pending |
+| 6 | Runtime and storage evaluation | P1 | Pending |
+| 7 | Release qualification | Release gate | Pending |
+
+Phases 0–2 are the first implementation batches. Extract shared interfaces
+during those fixes where doing so reduces duplication. Benchmark preparation
+can proceed alongside the application work. P0 findings and the applicable
+release tests must be resolved before another public build is distributed.
+
+## Phase 0 — Development baseline and CI
+
+- [ ] Reproduce `npm test`, `npm run lint` and the TypeScript check.
+- [ ] Record the commit, environment and existing diagnostics.
+- [ ] Add CI type checking with a temporary baseline that prevents new
+  diagnostics while the existing backlog is reduced.
+- [ ] Establish test fixtures for container commands, persisted state,
+  temporary storage and mocked RPC/HTTP responses.
+- [ ] Review the product documentation, benchmark and Storybook branches.
+  Integrate applicable changes separately and preserve user work.
+
+At the review baseline, 35 backend tests and one frontend test passed,
+Biome reported one warning and TypeScript reported 124 diagnostics. A full
+Ethereum sync was not run.
+
+**Exit criteria** — Reproducible checks and a safe test environment are in
+place. CI reports regressions without concealing existing errors.
+
+## Phase 1 — Storage safety
+
+Relevant areas include `src/main/files.ts`, `dialog.ts`,
+`nodeManager.ts`, `nodePackageManager.ts` and `util/jwtSecrets.ts`.
+
+- [ ] Correct directory existence checks and avoid blanket permission
+  changes to existing directories, including Linux autostart.
+- [ ] Create new managed directories with appropriate private defaults and
+  verify container UID/GID compatibility. Secure JWT files and shared secrets.
+- [ ] Allocate unique storage identifiers and create dedicated managed
+  subdirectories within user-selected locations.
+- [ ] Record explicit storage ownership. Verify canonical paths and ownership
+  before deleting data, with safeguards for roots, home directories, shared
+  parents and symlink escapes.
+- [ ] Protect unmarked legacy storage until its ownership is established.
+  Test upgrade and migration behavior without moving or deleting live data.
+- [ ] Require confirmed shutdown before storage deletion. Retain failed
+  records and expose actionable retry errors. Show the exact deletion path.
+
+**Exit criteria** — Tests cover roots, unrelated folders, symlinks, legacy
+storage, permission handling, collisions and failed shutdown/removal. All
+tests use isolated temporary data. No existing blockchain data is lost.
+
+## Phase 2 — Node lifecycle correctness
+
+Relevant areas include `src/main/nodeManager.ts`, `nodePackageManager.ts`,
+`podman/podman.ts`, `preload.ts` and state modules.
+
+- [ ] Persist and propagate start/stop errors through IPC and the renderer.
+- [ ] Derive package readiness from all required services; keep observed
+  container state separate from synchronization health and user intent.
+- [ ] Make initialization retryable and record each stage only after success.
+- [ ] Sequence runtime readiness, container inspection, state reconciliation,
+  restart eligibility and monitoring. Handle missing container IDs per node.
+- [ ] Serialize conflicting operations on the same node or package.
+- [ ] Make package creation transactional; roll back only resources created
+  by that attempt.
+- [ ] Apply settings by ID with a single validated update. Keep the dialog
+  open or surface an error when the save fails.
+- [ ] Return per-subscription unsubscribe functions from the preload bridge
+  and clean up polling, timers and child processes.
+
+```mermaid
+flowchart TD
+    A["Load stored state"] --> B["Wait for runtime readiness"]
+    B --> C["Inspect and reconcile containers"]
+    C --> D["Restart eligible packages"]
+    C --> E["Preserve user-stopped state"]
+    D --> F["Monitor and publish status"]
+    E --> F
+```
+
+**Exit criteria** — Regression tests cover either client failing to start,
+stop failures, interrupted initialization, incomplete package creation,
+concurrent operations, restart recovery and stale settings. No package
+reports running when a required service has failed.
+
+## Phase 3 — Security hardening
+
+Relevant areas include `src/main/ipc.ts`, `preload.ts`, `main.ts`,
+`corsMiddleware.ts`, `podman/`, `downloadFile.ts`, `nn-auto-updater/`
+and `src/common/nodeConfig.ts`.
+
+- [ ] Use executable and argument arrays for process execution. Validate
+  arguments, remove unnecessary shell execution and separate display strings
+  from actual commands. Test spaces, punctuation and platform-specific paths.
+- [ ] Validate IPC senders, frames and payloads at runtime. Resolve trusted
+  bundled node specifications by ID and restrict updates to permitted fields.
+  Remove unrestricted store access.
+- [ ] Harden renderer isolation, navigation, external URL handling and CSP.
+  Replace broad localhost CORS overrides with scoped local RPC access.
+- [ ] Apply a centralized network exposure policy. Public peer-to-peer ports
+  remain available. Bind application RPC and administrative APIs locally;
+  connect the execution and consensus services through a private network
+  with JWT authentication for the Engine API.
+- [ ] Verify installer and updater integrity using trusted signatures or
+  authenticated checksums where supported. Validate expected signing
+  identities, failed responses and cached files; use atomic downloads.
+- [ ] Redact sensitive environment values, credentials and private endpoint
+  configuration from logs and diagnostic exports.
+
+**Exit criteria** — Security regression tests cover invalid requests,
+argument handling, installer integrity and safe defaults. Verify real
+network bindings and execution/consensus connectivity on Linux and macOS.
+Any unresolved security issue is documented with its release impact.
+
+## Phase 4 — Ethereum sync and health monitoring
+
+Relevant areas include `src/renderer/state/rpcExecuteTranslation.ts`,
+`src/renderer/Presentational/NodePackageScreen/`,
+`src/renderer/Presentational/SidebarNodeItemWrapper/`,
+`src/main/ports.ts` and `httpReq.ts`.
+
+- [ ] Centralize RPC networking with timeouts, cancellation, status checks,
+  bounded retries and validated responses.
+- [ ] Build one Ethereum health model used by the sidebar and node screen.
+  Consider client availability, chain identity, block height/slot freshness,
+  peer counts, sync distance, optimistic sync and execution-layer connectivity.
+- [ ] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
+  Require fresh evidence for a synced result and avoid reporting stale or
+  missing data as success.
+- [ ] Detect prolonged stalls, low peers, insufficient disk and memory,
+  including container OOM exits. Surface clear recovery advice.
+- [ ] Centralize port allocation and protocol handling; verify actual OS
+  availability and recover from allocation conflicts.
+- [ ] Make external port checks and public RPC reference comparisons optional.
+  Respect the selected Ethereum network. Remove unnecessary Google probes.
+
+```mermaid
+flowchart TD
+    A["Execution client health"] --> C["Shared Ethereum health model"]
+    B["Consensus client health"] --> C
+    C --> D["Sidebar"]
+    C --> E["Node details and troubleshooting"]
+```
+
+**Exit criteria** — Both UI surfaces agree. Tests cover stale but matching
+heads, invalid/missing RPC data, offline clients, network mismatch, progress,
+stalls and recovery. Public RPC failure does not produce a false sync result.
+
+## Phase 5 — Architecture simplification
+
+Move reusable application logic into testable modules while retaining the
+current renderer design.
+
+- [ ] Define a minimal container runtime interface and migrate existing
+  Podman operations behind it.
+- [ ] Consolidate port, volume, environment, initialization and normal
+  startup builders.
+- [ ] Normalize package records around service/node IDs and resolve current
+  state through shared selectors. Test migration and rollback.
+- [ ] Move lifecycle and health decisions out of React, using typed IPC
+  responses and shared application modules.
+- [ ] Strengthen domain types, reduce circular dependencies and eliminate
+  the TypeScript diagnostics without blanket suppressions.
+- [ ] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
+  obsolete logging and the vendored ethers library. Remove or isolate
+  obsolete code after checking dependencies, licenses and compatibility.
+
+```mermaid
+flowchart TD
+    A["React UI"] --> B["Validated IPC"]
+    B --> C["Lifecycle manager"]
+    B --> D["Ethereum health monitor"]
+    B --> E["Configuration service"]
+    C --> F["Container runtime"]
+    C --> H["Persistent state"]
+    D --> G["Local RPC clients"]
+    E --> H
+    F --> I["Podman or Docker"]
+```
+
+**Exit criteria** — One source of truth for current state, shared container
+construction and health logic, a passing TypeScript check and no regression
+of the supported UI workflows.
+
+## Phase 6 — Runtime and storage evaluation
+
+Build on `claude/mac-storage-bench-1798166869`. Keep the benchmark independent
+of production storage.
+
+- [ ] Add run-specific IDs and ownership checks for cleanup, interruption
+  handling, verified downloads and reproducible environment reporting.
+- [ ] Benchmark native macOS, Podman shared storage, newer Podman with
+  VM-native storage, and Docker shared/VM-native storage.
+- [ ] Measure disk latency and throughput, sustained sync progression, CPU,
+  memory, peers, actual VM resource allocation and incomplete-sync recovery.
+  Use the same chain/client versions and comparable settings across runs.
+- [ ] Follow up with full sync and restart tests on promising configurations.
+- [ ] Evaluate Eth Docker integration against maintenance burden, supported
+  clients, networking, data portability, storage control and user experience.
+- [ ] Document the evidence, limitations and recommended runtime. If a runtime
+  or storage migration is justified, plan a separate, recoverable migration
+  with compatibility and data-preservation tests.
+
+**Exit criteria** — Comparable results inform a documented decision. No
+production runtime switch or Rust/Tauri rewrite occurs solely on speculation.
+
+## Phase 7 — Release qualification
+
+| Check | Linux | macOS |
+| --- | --- | --- |
+| Clean installation and initial setup | Pending | Pending |
+| Execution and consensus startup | Pending | Pending |
+| Complete Ethereum mainnet sync | Pending | Pending |
+| Resume after app and host restart | Pending | Pending |
+| Recover after unexpected shutdown | Pending | Pending |
+| Insufficient memory/disk and peer diagnostics | Pending | Pending |
+| Secure local RPC and private Engine API | Pending | Pending |
+| Existing data/configuration compatibility | Pending | Pending |
+| App update and rollback/repair path | Pending | Pending |
+
+- [ ] Run lint, type checking, unit and integration tests on each PR.
+- [ ] Run real container startup, shutdown, RPC and recovery checks on a
+  recurring basis where supported.
+- [ ] Record full sync results on representative Linux and macOS hardware,
+  including the runtime, client versions, storage and resource configuration.
+- [ ] Confirm privacy defaults, data safety and P0 security fixes before release.
+- [ ] Document remaining supported-platform limitations.
+
+**Exit criteria** — The v1 success criteria in PRODUCT.md are demonstrated
+with recorded results. A mocked or time-boxed sync test does not count as
+full mainnet synchronization.
+
+## Implementation workflow and progress tracking
+
+Work in small, independently reviewable batches.
+
+1. Review the current source and reproduce the issue where possible.
+2. Implement the fix with the smallest coherent scope.
+3. Add regression tests and run the relevant checks.
+4. Review security, migration and compatibility implications.
+5. Record verification results, remaining risks and the next task.
+
+Mark checklist items complete only when the corresponding change and
+verification are complete. Use "Blocked" with a reason when a dependency is
+unavailable. Distinguish mocked tests, integration tests, benchmarks and
+real hardware qualification in progress notes.
+
+| Reviewed change or milestone | Verification | Remaining work |
+| --- | --- | --- |
+| Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |

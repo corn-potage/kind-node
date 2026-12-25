@@ -57,6 +57,13 @@ Early findings that shape this milestone:
 - Peer count and network quality can be the bottleneck, not the container
   engine, so the app should surface them.
 
+## Engineering implementation
+
+See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the phased
+engineering checklist, security and data-safety priorities, test strategy,
+runtime evaluation and release qualification. Update that plan as work
+progresses while keeping product decisions and success criteria here.
+
 ## Success for v1
 
 - A new user on a supported OS gets a fully synced Ethereum mainnet node

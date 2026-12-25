@@ -6,6 +6,7 @@ import { getNNDirPath } from '../../files';
 import logger from '../../logger';
 import { sendMessageOnDownloadProgress } from '../messageFrontEnd';
 import { startOnWindows } from '../start';
+import { getPodmanReleaseSha256 } from './installerIntegrity';
 
 /**
  * Download podman.msi, install podman, handle reboot, and start podman
@@ -27,10 +28,16 @@ const installOnWindows = async (version: string): Promise<any> => {
       };
     }
     logger.info(`Downloading Podman from url ${downloadUrl}`);
+    // Checked against the checksum Podman publishes with the release.
+    const sha256 = await getPodmanReleaseSha256(
+      version,
+      `podman-${version}-setup.exe`,
+    );
     const podmanExeFilePath = await downloadFile(
       downloadUrl,
       getNNDirPath(),
       sendMessageOnDownloadProgress,
+      { sha256 },
     );
     // const logFilePath = path.join(
     //   getNNDirPath(),

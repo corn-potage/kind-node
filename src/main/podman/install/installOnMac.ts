@@ -10,6 +10,11 @@ import {
   sendMessageOnGrantPermissionToInstallPodman,
 } from '../messageFrontEnd';
 import { startOnMac } from '../start';
+import {
+  getPodmanReleaseAssetUrl,
+  getPodmanReleaseSha256,
+  verifyMacPkgSignature,
+} from './installerIntegrity';
 
 /**
  * Download podman-arch-verson.pkg, install podman, start podman
@@ -18,22 +23,27 @@ import { startOnMac } from '../start';
 const installOnMac = async (version: string): Promise<any> => {
   logger.info('Starting podman install...');
   try {
-    let downloadUrl;
+    let assetName;
     if (arch.isArmAnd64bit()) {
-      downloadUrl = `https://github.com/containers/podman/releases/download/v${version}/podman-installer-macos-arm64.pkg`;
+      assetName = 'podman-installer-macos-arm64.pkg';
     } else if (arch.isX86And64bit()) {
-      downloadUrl = `https://github.com/containers/podman/releases/download/v${version}/podman-installer-macos-amd64.pkg`;
+      assetName = 'podman-installer-macos-amd64.pkg';
     } else {
       return {
         error: 'Unable to install podman. Unknown computer architecture.',
       };
     }
+    const downloadUrl = getPodmanReleaseAssetUrl(version, assetName);
     logger.info(`Downloading Podman from url ${downloadUrl}`);
+    // Checked against Podman's published checksum, then its signature.
+    const sha256 = await getPodmanReleaseSha256(version, assetName);
     const podmanPkgFilePath = await downloadFile(
       downloadUrl,
       getNNDirPath(),
       sendMessageOnDownloadProgress,
+      { sha256 },
     );
+    await verifyMacPkgSignature(podmanPkgFilePath);
     // todo: wrap
     try {
       const { stdout, stderr } = await execAwait(

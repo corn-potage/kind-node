@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { type IpcRendererEvent, contextBridge, ipcRenderer } from 'electron';
 
 import type { NodeId, RemovalOptions } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
@@ -10,23 +10,57 @@ import { CHANNELS_ARRAY } from './messenger';
 import type { AddNodePackageNodeService } from './nodePackageManager';
 import type { ThemeSetting } from './state/settings';
 
+type Listener = (...args: any[]) => void;
+type IpcListener = (event: IpcRendererEvent, ...args: any[]) => void;
+
+/** The wrapped listeners registered for each renderer listener, by channel. */
+const registeredListeners = new Map<string, Map<Listener, IpcListener[]>>();
+
+const forget = (channel: string, func: Listener, wrapped: IpcListener) => {
+  const byListener = registeredListeners.get(channel);
+  const wrappers = byListener?.get(func)?.filter((w) => w !== wrapped);
+  if (!byListener) return;
+  if (wrappers?.length) byListener.set(func, wrappers);
+  else byListener.delete(func);
+};
+
 contextBridge.exposeInMainWorld('electron', {
   ipcRenderer: {
-    on(channel: string, func: (...args: any[]) => void) {
-      const validChannels = CHANNELS_ARRAY;
-      if (validChannels.includes(channel)) {
-        // Deliberately strip event as it includes `sender`
-        ipcRenderer.on(channel, (_event, ...args) => func(...args));
-      } else {
+    /**
+     * Listens on a main-to-renderer channel. Returns a function that removes
+     * exactly this subscription; prefer it to removeListener.
+     */
+    on(channel: string, func: Listener) {
+      if (!CHANNELS_ARRAY.includes(channel)) {
         console.error('IPC message not on a valid channel!');
+        return () => {};
       }
+      // Deliberately strip event as it includes `sender`
+      const wrapped: IpcListener = (_event, ...args) => func(...args);
+      ipcRenderer.on(channel, wrapped);
+      const byListener = registeredListeners.get(channel) ?? new Map();
+      byListener.set(func, [...(byListener.get(func) ?? []), wrapped]);
+      registeredListeners.set(channel, byListener);
+      let isSubscribed = true;
+      return () => {
+        if (!isSubscribed) return;
+        isSubscribed = false;
+        ipcRenderer.removeListener(channel, wrapped);
+        forget(channel, func, wrapped);
+      };
     },
-    removeListener(channel: string, listener: (...args: any[]) => void) {
-      ipcRenderer.removeListener(channel, listener);
-      console.log(`Removed ${channel} channel listener.`);
+    removeListener(channel: string, listener: Listener) {
+      // Removes the wrappers `on` registered, not the renderer function itself.
+      for (const wrapped of registeredListeners.get(channel)?.get(listener) ??
+        []) {
+        ipcRenderer.removeListener(channel, wrapped);
+      }
+      registeredListeners.get(channel)?.delete(listener);
     },
     removeAllListeners(channel: string) {
+      if (!CHANNELS_ARRAY.includes(channel)) return;
       ipcRenderer.removeAllListeners(channel);
+      registeredListeners.delete(channel);
       console.log(`Removed all listeners on ${channel} channel.`);
     },
   },
@@ -58,12 +92,10 @@ contextBridge.exposeInMainWorld('electron', {
   getNodes: () => ipcRenderer.invoke('getNodes'),
   getUserNodes: () => ipcRenderer.invoke('getUserNodes'),
   getUserNodePackages: () => ipcRenderer.invoke('getUserNodePackages'),
-  startNodePackage: (nodeId: NodeId) => {
-    ipcRenderer.invoke('startNodePackage', nodeId);
-  },
-  stopNodePackage: (nodeId: NodeId) => {
-    ipcRenderer.invoke('stopNodePackage', nodeId);
-  },
+  startNodePackage: (nodeId: NodeId) =>
+    ipcRenderer.invoke('startNodePackage', nodeId),
+  stopNodePackage: (nodeId: NodeId) =>
+    ipcRenderer.invoke('stopNodePackage', nodeId),
   updateNodePackage: (nodeId: NodeId, propertiesToUpdate: any) =>
     ipcRenderer.invoke('updateNodePackage', nodeId, propertiesToUpdate),
   removeNodePackage: (nodeId: NodeId, options: RemovalOptions) =>
@@ -82,15 +114,11 @@ contextBridge.exposeInMainWorld('electron', {
 
   removeNode: (nodeId: NodeId, options: RemovalOptions) =>
     ipcRenderer.invoke('removeNode', nodeId, options),
-  startNode: (nodeId: NodeId) => {
-    ipcRenderer.invoke('startNode', nodeId);
-  },
+  startNode: (nodeId: NodeId) => ipcRenderer.invoke('startNode', nodeId),
   getNodeStartCommand: (nodeId: NodeId) => {
     return ipcRenderer.invoke('getNodeStartCommand', nodeId);
   },
-  stopNode: (nodeId: NodeId) => {
-    ipcRenderer.invoke('stopNode', nodeId);
-  },
+  stopNode: (nodeId: NodeId) => ipcRenderer.invoke('stopNode', nodeId),
   openDialogForStorageLocation: () =>
     ipcRenderer.invoke('openDialogForStorageLocation'),
   resetNodeConfig: (nodeId: NodeId) =>

@@ -146,6 +146,18 @@ export const updateNode = (node: Node) => {
 };
 
 /**
+ * Updates only a node's resource usage, if the node still exists, so that
+ * slow metric collection can't overwrite status changes made meanwhile.
+ */
+export const updateNodeUsage = (
+  nodeId: NodeId,
+  usage: Node['runtime']['usage'],
+) => {
+  if (!getNode(nodeId)) return;
+  store.set(`${USER_NODES_KEY}.${NODES_KEY}.${nodeId}.runtime.usage`, usage);
+};
+
+/**
  * Finds a node by a docker container Id and updates the status
  * @param containerId
  * @param status

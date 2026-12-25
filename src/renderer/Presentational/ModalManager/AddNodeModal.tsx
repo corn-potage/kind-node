@@ -11,6 +11,7 @@ import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodePackageId } from '../../state/node';
 import { useGetPodmanDetailsQuery } from '../../state/settingsService';
+import { logNodeActionError } from '../../utils';
 import { mergePackageAndClientConfigValues } from '../AddNodeConfiguration/mergePackageAndClientConfigValues';
 import AddNodeStepperModal from '../AddNodeStepper/AddNodeStepperModal';
 import { arePodmanRequirementsMet } from '../AddNodeStepper/podmanRequirements';
@@ -164,7 +165,7 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
     console.log('nodePackage result: ', nodePackage);
     dispatch(updateSelectedNodePackageId(nodePackage.id));
 
-    electron.startNodePackage(nodePackage.id);
+    electron.startNodePackage(nodePackage.id).catch(logNodeActionError);
   };
 
   const disableSaveButton = useCallback((value: boolean) => {

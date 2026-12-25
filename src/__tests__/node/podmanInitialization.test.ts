@@ -1,0 +1,146 @@
+import { beforeEach, expect, test, vi } from 'vitest';
+import type Node from '../../common/node';
+import { NodeStatus } from '../../common/node';
+import type { NodeSpecification } from '../../common/nodeSpec';
+import { startPodmanNode } from '../../main/podman/podman';
+import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
+import { assignPortsToNode } from '../../main/ports';
+
+const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
+
+vi.mock('node:child_process', () => ({
+  // podman events watcher
+  spawn: () => ({
+    killed: false,
+    stdout: {},
+    stderr: { on: vi.fn() },
+    on: vi.fn(),
+  }),
+}));
+vi.mock('node:readline', () => ({
+  createInterface: () => ({ on: vi.fn(), close: vi.fn() }),
+}));
+vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../../wdio.conf', () => ({ config: {} }));
+vi.mock('../../main/logger', () => ({
+  default: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
+vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
+vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
+vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
+vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/podman/podman-env-path', () => ({
+  getPodmanEnvWithPath: vi.fn(),
+}));
+vi.mock('../../main/podman/start', () => ({
+  default: vi.fn(),
+  onStartUp: vi.fn(),
+}));
+vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
+  execPromise: vi.fn(),
+}));
+vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
+  escapeVolumePath: (value: string) => value,
+  getManagedStorageUserNamespace: () => '',
+}));
+vi.mock('../../main/ports', () => ({
+  assignPortsToNode: vi.fn((node: Node) => node),
+}));
+vi.mock('../../main/state/nodes', () => ({
+  updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
+}));
+
+const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
+  id: 'hub',
+  spec: {
+    specId: 'hub',
+    displayName: 'Hub',
+    execution: {
+      executionTypes: ['docker'],
+      defaultExecutionType: 'docker',
+      imageName: 'example/hub',
+      input: {
+        docker: {
+          containerVolumePath: '/data',
+          initNodeCommand: 'init',
+        },
+      },
+    },
+  } as unknown as NodeSpecification,
+  status: NodeStatus.starting,
+  config: { configValuesMap: {} },
+  runtime: {
+    dataDir: '/storage/hub',
+    usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+    ...runtime,
+  },
+  createdTimestampMs: 1,
+});
+
+const INIT_RUN = / run -q --name /;
+const MAIN_RUN = / run -q -d /;
+const commands: string[] = [];
+const mockPodman = (failures: RegExp[] = []) =>
+  vi.mocked(execPromise).mockImplementation(async (command: string) => {
+    commands.push(command);
+    if (failures.some((failure) => failure.test(command))) {
+      throw new Error(`failed: ${command}`);
+    }
+    return MAIN_RUN.test(command) ? 'container-id' : '';
+  });
+
+beforeEach(() => {
+  nodes.clear();
+  commands.length = 0;
+  vi.clearAllMocks();
+});
+
+test('a failed init command fails the start and runs again next time', async () => {
+  mockPodman([INIT_RUN]);
+  await expect(startPodmanNode(createNode())).rejects.toThrow(
+    'Initialization failed',
+  );
+  expect(nodes.get('hub')?.runtime).not.toMatchObject({
+    initialized: true,
+  });
+  expect(nodes.get('hub')?.runtime.initCommandCompleted).toBeUndefined();
+  expect(assignPortsToNode).not.toHaveBeenCalled();
+  // The init container is cleaned up even though it failed.
+  expect(commands.some((c) => c.includes('container rm'))).toBe(true);
+
+  commands.length = 0;
+  mockPodman();
+  await expect(startPodmanNode(nodes.get('hub') as Node)).resolves.toEqual([
+    'container-id',
+  ]);
+  expect(commands.filter((c) => INIT_RUN.test(c))).toHaveLength(1);
+  expect(nodes.get('hub')?.runtime).toMatchObject({
+    initCommandCompleted: true,
+    portsAssigned: true,
+    initialized: true,
+  });
+});
+
+test('a completed init stage is not repeated when the main container fails', async () => {
+  mockPodman([MAIN_RUN]);
+  await expect(startPodmanNode(createNode())).rejects.toThrow();
+  expect(nodes.get('hub')?.runtime).toMatchObject({
+    initCommandCompleted: true,
+    portsAssigned: true,
+    initialized: true,
+  });
+
+  commands.length = 0;
+  mockPodman();
+  await startPodmanNode(nodes.get('hub') as Node);
+  expect(commands.some((c) => INIT_RUN.test(c))).toBe(false);
+  expect(assignPortsToNode).toHaveBeenCalledTimes(1);
+});
+
+test('nodes initialized by earlier versions skip setup', async () => {
+  mockPodman();
+  await startPodmanNode(createNode({ initialized: true }));
+  expect(commands.some((c) => INIT_RUN.test(c))).toBe(false);
+  expect(assignPortsToNode).not.toHaveBeenCalled();
+});

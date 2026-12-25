@@ -19,14 +19,12 @@ import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
+import { initialize as initNodeLifecycle } from './lifecycleStartup';
 import logger from './logger';
 import MenuBuilder from './menu';
 import { setWindow } from './messenger';
 import * as monitor from './monitor';
-import {
-  initialize as initNodeManager,
-  onExit as onExitNodeManager,
-} from './nodeManager';
+import { onExit as onExitNodeManager } from './nodeManager';
 import { isLinux } from './platform';
 import * as power from './power';
 import * as processExit from './processExit';
@@ -265,7 +263,7 @@ const initialize = () => {
   logger.info('Initializing main process work...');
   ipc.initialize();
   power.initialize();
-  initNodeManager();
+  initNodeLifecycle();
   systemInfo.initialize();
   processExit.initialize();
   processExit.registerExitHandler(fullQuit);

@@ -16,6 +16,7 @@ import type {
 import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodeId } from '../../state/node';
+import { logNodeActionError } from '../../utils';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
 import {
   clientCardsContainer,
@@ -68,9 +69,9 @@ const ContentMultipleClients = (props: {
       return;
     }
     if (action === 'start') {
-      electron.startNodePackage(nodeId);
+      electron.startNodePackage(nodeId).catch(logNodeActionError);
     } else if (action === 'stop') {
-      electron.stopNodePackage(nodeId);
+      electron.stopNodePackage(nodeId).catch(logNodeActionError);
     }
   }, []);
 

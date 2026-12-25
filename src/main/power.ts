@@ -1,12 +1,9 @@
 import { powerMonitor, powerSaveBlocker } from 'electron';
 
+import { onResume as reconcileAndRestartNodes } from './lifecycleStartup';
 // import { getIsStartOnLogin, watchIsStartOnLogin } from './state/store';
 import logger from './logger';
-import {
-  restartNodes,
-  onShutDown as shutdownNodes,
-} from './nodePackageManager';
-import { onStartUp } from './podman/start';
+import { onShutDown as shutdownNodes } from './nodePackageManager';
 
 let id: number | undefined;
 export const dontSuspendSystem = () => {
@@ -37,8 +34,7 @@ export const onSuspend = () => {
 //  in the menu bar.
 export const onResume = async () => {
   logger.info('onResume: Starting Podman and previously running nodes.');
-  await onStartUp();
-  restartNodes();
+  await reconcileAndRestartNodes();
 };
 
 export const initialize = () => {

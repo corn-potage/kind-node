@@ -38,7 +38,7 @@ changing code.
 | --- | --- | --- | --- |
 | 0 | Development baseline and CI | Foundation | Verified locally |
 | 1 | Storage safety | P0 | Implemented, runtime verification pending |
-| 2 | Node lifecycle correctness | P0 | Pending |
+| 2 | Node lifecycle correctness | P0 | Implemented, untested on Podman |
 | 3 | Security hardening | P0 | Pending |
 | 4 | Ethereum sync and health monitoring | P1 | Pending |
 | 5 | Architecture simplification | P1 | Pending |
@@ -142,18 +142,18 @@ tests use isolated temporary data. No existing blockchain data is lost.
 Relevant areas include `src/main/nodeManager.ts`, `nodePackageManager.ts`,
 `podman/podman.ts`, `preload.ts` and state modules.
 
-- [ ] Persist and propagate start/stop errors through IPC and the renderer.
-- [ ] Derive package readiness from all required services; keep observed
+- [x] Persist and propagate start/stop errors through IPC and the renderer.
+- [x] Derive package readiness from all required services; keep observed
   container state separate from synchronization health and user intent.
-- [ ] Make initialization retryable and record each stage only after success.
-- [ ] Sequence runtime readiness, container inspection, state reconciliation,
+- [x] Make initialization retryable and record each stage only after success.
+- [x] Sequence runtime readiness, container inspection, state reconciliation,
   restart eligibility and monitoring. Handle missing container IDs per node.
-- [ ] Serialize conflicting operations on the same node or package.
-- [ ] Make package creation transactional; roll back only resources created
+- [x] Serialize conflicting operations on the same node or package.
+- [x] Make package creation transactional; roll back only resources created
   by that attempt.
-- [ ] Apply settings by ID with a single validated update. Keep the dialog
+- [x] Apply settings by ID with a single validated update. Keep the dialog
   open or surface an error when the save fails.
-- [ ] Return per-subscription unsubscribe functions from the preload bridge
+- [x] Return per-subscription unsubscribe functions from the preload bridge
   and clean up polling, timers and child processes.
 
 ```mermaid
@@ -170,6 +170,29 @@ flowchart TD
 stop failures, interrupted initialization, incomplete package creation,
 concurrent operations, restart recovery and stale settings. No package
 reports running when a required service has failed.
+
+### Phase 2 verification
+
+- Built on the Phase 1 branch (`e08c659`, PR #8, still open). Checked on
+  Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing
+  warning), 110 passing unit tests (one skipped), the type check baseline (114
+  diagnostics, two fewer than before; the rest moved lines) and
+  `npm run package`. The packaged app launched under Xvfb without Podman
+  installed, reported Podman as not ready and restarted nothing.
+- Regression tests use mocked Podman commands, in-memory state and
+  temporary storage. They cover either client failing to start, stop
+  failures, crashes, init command failure and retry, failed package
+  creation, queued operations, launch reconciliation and restart, stale
+  settings and listener cleanup.
+- Not yet run against real Podman on Linux or macOS. No mainnet sync.
+- Design notes: operations on a node or package wait in a per-ID queue; a
+  package operation holds the package and its services. Package status is
+  derived from its services' container state; sync health is still
+  computed in the renderer (Phase 4), and user intent stays in
+  `stoppedBy`. Failures are kept as `lastError` on the node or package
+  and shown as notifications; showing them on the node screen is a UI
+  change to propose separately. Stopping a client that never had a
+  container still reports a stop failure.
 
 ## Phase 3 — Security hardening
 
@@ -338,3 +361,4 @@ real hardware qualification in progress notes.
 | Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |
 | Phase 0 development baseline | 40 unit tests passed, one existing lint warning, 116 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |
 | Phase 1 storage safety | Temporary filesystem tests and mocked Podman commands | Verify Linux and macOS container UID/GID access with isolated runtime resources |
+| Phase 2 node lifecycle | 110 unit tests with mocked Podman and in-memory state, packaged Linux build launched without Podman | Start, crash, stop and relaunch an Ethereum node against real Podman on Linux and macOS |

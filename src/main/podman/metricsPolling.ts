@@ -74,7 +74,9 @@ const updateAllNodeMetrics = async () => {
             node.runtime.usage.cpuPercent = [];
             node.runtime.usage.diskGBs = [];
           }
-          nodeStore.updateNode(node);
+          // Only write usage: the rest of this copy may be stale after the
+          // awaits above, and must not undo a start or stop.
+          nodeStore.updateNodeUsage(node.id, node.runtime.usage);
         } catch (err) {
           logger.error('Error setting metrics for a node...');
           logger.error(err);
@@ -87,12 +89,26 @@ const updateAllNodeMetrics = async () => {
   }
 };
 
+let isPolling = false;
+
+/** Skips a poll while the previous one, such as a slow disk scan, runs. */
+const pollMetrics = async () => {
+  if (isPolling) return;
+  isPolling = true;
+  try {
+    await updateAllNodeMetrics();
+  } catch (err) {
+    logger.error('Unable to poll container metrics', err);
+  } finally {
+    isPolling = false;
+  }
+};
+
 export const initialize = () => {
-  updateAllNodeMetrics();
-  monitoringInterval = setInterval(
-    updateAllNodeMetrics,
-    METRICS_POLLING_INTERVAL,
-  );
+  // Safe to call again: never leave a second interval running.
+  clearInterval(monitoringInterval);
+  pollMetrics();
+  monitoringInterval = setInterval(pollMetrics, METRICS_POLLING_INTERVAL);
 };
 
 export const onExit = () => {

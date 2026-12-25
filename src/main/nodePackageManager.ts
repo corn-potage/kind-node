@@ -4,6 +4,7 @@ import path from 'node:path';
 import type Node from '../common/node';
 import {
   type NodeId,
+  type NodeOperationError,
   type NodePackage,
   type NodeRuntime,
   type NodeService,
@@ -24,12 +25,19 @@ import {
   addNode,
   assertExpectedStoragePaths,
   assertOwnedStorageCanBeDeleted,
+  createOperationError,
   deleteOwnedStorage,
+  getErrorMessage,
+  notifyOperationFailed,
   prepareNodeForRemoval,
-  startNode,
-  stopNode,
-  withNodeOperations,
+  startNodeUnlocked,
+  stopNodeUnlocked,
 } from './nodeManager';
+import { withNodeOperations } from './nodeOperations';
+import {
+  deriveNodePackageStatus,
+  getServiceStatuses,
+} from './nodePackageStatus';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
@@ -60,177 +68,301 @@ export const addNodePackage = (
   );
 };
 
+type CreatedRecord = Pick<Node, 'id' | 'runtime'>;
+
+/**
+ * Creates the package, its service nodes, their storage, JWT secret and spec
+ * files as one unit. If any step fails, the records and storage folders this
+ * attempt created are removed again and the original error is rethrown.
+ * Nothing that existed before the attempt is touched.
+ */
 const createNodePackageWithStorage = async (
   id: NodeId,
   nodeSpec: NodePackageSpecification,
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  const storage = await createNodeStorage(id, settings.storageLocation);
-  console.log('adding node package with dataDir: ', storage.dataDir);
-  const nodeRuntime: NodeRuntime = {
-    ...storage,
-    usage: {
-      diskGBs: [],
-      memoryBytes: [],
-      cpuPercent: [],
-      syncedBlock: 0,
-    },
-  };
-  const nodePackage: NodePackage = createNodePackage({
-    id,
-    spec: nodeSpec,
-    runtime: nodeRuntime,
-    initialConfigFromUser: settings.configValues,
-  });
-  nodePackageStore.addNodePackage(nodePackage);
-
-  const nodesThatRequireJwtSecret: Node[] = [];
-  const nodesThatRequireFiles: Node[] = [];
-  for (let i = 0; i < services.length; i++) {
-    const service = services[i];
-    try {
-      const nodePackageServiceSpec = nodeSpec?.execution?.services?.find(
-        (serviceSpec) => {
-          return serviceSpec.serviceId === service.serviceId;
-        },
-      );
-      if (nodePackageServiceSpec) {
-        // Only create required nodes right now?
-        const node = await addNode(
-          service.spec,
-          settings.storageLocation,
-          service.initialConfigValues,
-        );
-        console.log(
-          'nodePackageManager: adding node with initialConfigValues: ',
-          node,
-          service.initialConfigValues,
-        );
-        const serviceNode: NodeService = {
-          serviceId: service.serviceId,
-          serviceName: service.serviceName,
-          node,
-        };
-        nodePackage.services.push(serviceNode);
-        nodePackageStore.updateNodePackage(nodePackage);
-        if (nodePackageServiceSpec.requiresCommonJwtSecret) {
-          nodesThatRequireJwtSecret.push(node);
-        }
-        if (nodePackageServiceSpec.requiresFiles) {
-          nodesThatRequireFiles.push(node);
-        }
-      }
-    } catch (e) {
-      logger.error(`Unable to create node service: ${JSON.stringify(service)}`);
-      throw e;
-    }
-  }
-  // Creates the secret at root dir of the node
-  //    node.runtime.dataDir + 'jwtsecret'
-  await createJwtSecretAtDirs(
-    nodesThatRequireJwtSecret.map((node) => node.runtime.dataDir),
-  );
-
-  // copy files from the Node Package dir "files" to nodesThatRequireFiles's
-  //  dataDirs root dir
-  if (nodesThatRequireFiles.length > 0) {
-    const nodeSpecsPath = getNodeSpecificationsFolder();
-    logger.info(`nodeSpecsPath: ${nodeSpecsPath}`);
-    const waitProms = nodesThatRequireFiles.map((node) => {
-      const source = path.join(nodeSpecsPath, nodePackage.spec.specId, 'files');
-      const destination = node.runtime.dataDir;
-      logger.info(`cp src dest:: ${source} ${destination}`);
-      return cp(source, destination, { recursive: true });
+  const createdPackages: CreatedRecord[] = [];
+  const createdNodes: CreatedRecord[] = [];
+  try {
+    const storage = await createNodeStorage(id, settings.storageLocation);
+    logger.info(`adding node package with dataDir: ${storage.dataDir}`);
+    const nodeRuntime: NodeRuntime = {
+      ...storage,
+      usage: {
+        diskGBs: [],
+        memoryBytes: [],
+        cpuPercent: [],
+        syncedBlock: 0,
+      },
+    };
+    const nodePackage: NodePackage = createNodePackage({
+      id,
+      spec: nodeSpec,
+      runtime: nodeRuntime,
+      initialConfigFromUser: settings.configValues,
     });
-    await Promise.all(waitProms);
-  }
+    // Track storage before the record so a failed add is still cleaned up.
+    createdPackages.push(nodePackage);
+    nodePackageStore.addNodePackage(nodePackage);
 
-  return nodePackage;
-};
-
-export const startNodePackage = (nodeId: NodeId) =>
-  withNodeOperations([nodeId], () => startNodePackageUnlocked(nodeId));
-
-const startNodePackageUnlocked = async (nodeId: NodeId) => {
-  const node = nodePackageStore.getNodePackage(nodeId);
-  if (!node)
-    throw new Error(`Unable to start node package ${nodeId}. Not found.`);
-
-  logger.info(`Starting node package ${JSON.stringify(node)}`);
-  node.status = NodeStatus.starting;
-  node.lastStartedTimestampMs = Date.now();
-  node.stoppedBy = undefined;
-  nodePackageStore.updateNodePackage(node);
-
-  const startService = async (service: any) => {
-    try {
-      await startNode(service.node.id);
-    } catch (e) {
-      logger.error(`Unable to start node service: ${JSON.stringify(service)}`);
-      node.status = NodeStatus.errorStarting;
-      nodePackageStore.updateNodePackage(node);
-      return Promise.reject(e);
+    const nodesThatRequireJwtSecret: Node[] = [];
+    const nodesThatRequireFiles: Node[] = [];
+    for (const service of services) {
+      const nodePackageServiceSpec = nodeSpec?.execution?.services?.find(
+        (serviceSpec) => serviceSpec.serviceId === service.serviceId,
+      );
+      if (!nodePackageServiceSpec) {
+        throw new Error(
+          `${nodeSpec.displayName} has no service ${service.serviceId}.`,
+        );
+      }
+      const node = await addNode(
+        service.spec,
+        settings.storageLocation,
+        service.initialConfigValues,
+      );
+      createdNodes.push(node);
+      const serviceNode: NodeService = {
+        serviceId: service.serviceId,
+        serviceName: service.serviceName,
+        node,
+      };
+      nodePackage.services.push(serviceNode);
+      nodePackageStore.updateNodePackage(nodePackage);
+      if (nodePackageServiceSpec.requiresCommonJwtSecret) {
+        nodesThatRequireJwtSecret.push(node);
+      }
+      if (nodePackageServiceSpec.requiresFiles) {
+        nodesThatRequireFiles.push(node);
+      }
     }
-  };
-
-  if (node.services.length === 2) {
-    //TODO: support clients that don't have the following serviceIds
-    const executionClient = node.services.find(
-      (s) => s.serviceId === 'executionClient',
-    );
-    const consensusClient = node.services.find(
-      (s) => s.serviceId === 'consensusClient',
+    // Creates the secret at root dir of the node
+    //    node.runtime.dataDir + 'jwtsecret'
+    await createJwtSecretAtDirs(
+      nodesThatRequireJwtSecret.map((node) => node.runtime.dataDir),
     );
 
-    if (executionClient) await startService(executionClient);
-    if (consensusClient) await startService(consensusClient);
-  } else {
-    await Promise.all(node.services.map(startService));
-  }
+    // copy files from the Node Package dir "files" to nodesThatRequireFiles's
+    //  dataDirs root dir
+    if (nodesThatRequireFiles.length > 0) {
+      const nodeSpecsPath = getNodeSpecificationsFolder();
+      await Promise.all(
+        nodesThatRequireFiles.map((node) => {
+          const source = path.join(
+            nodeSpecsPath,
+            nodePackage.spec.specId,
+            'files',
+          );
+          logger.info(`cp src dest:: ${source} ${node.runtime.dataDir}`);
+          return cp(source, node.runtime.dataDir, { recursive: true });
+        }),
+      );
+    }
 
-  if (node.status !== NodeStatus.errorStarting) {
-    node.status = NodeStatus.running;
-    setLastRunningTime(nodeId, 'node');
+    return nodePackage;
+  } catch (error) {
+    logger.error(`Unable to add node package ${nodeSpec.specId}`, error);
+    const leftovers = await rollBackPackageCreation(
+      createdPackages,
+      createdNodes,
+    );
+    if (leftovers.length === 0) throw error;
+    throw new Error(
+      `${getErrorMessage(error)} Some files from this attempt could not be removed: ${leftovers.join(', ')}`,
+      { cause: error },
+    );
   }
-  nodePackageStore.updateNodePackage(node);
 };
 
-export const stopNodePackage = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
-  withNodeOperations([nodeId], () =>
-    stopNodePackageUnlocked(nodeId, stoppedBy),
-  );
+/** Returns the storage paths that could not be removed. */
+const rollBackPackageCreation = async (
+  createdPackages: CreatedRecord[],
+  createdNodes: CreatedRecord[],
+) => {
+  for (const node of createdNodes) {
+    if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
+  }
+  for (const nodePackage of createdPackages) {
+    if (nodePackageStore.getNodePackage(nodePackage.id)) {
+      nodePackageStore.removeNodePackage(nodePackage.id);
+    }
+  }
+  const leftovers: string[] = [];
+  for (const record of [...createdNodes, ...createdPackages]) {
+    try {
+      await deleteOwnedStorage(record);
+    } catch (error) {
+      logger.error(error);
+      leftovers.push(record.runtime.dataDir);
+    }
+  }
+  return leftovers;
+};
 
-const stopNodePackageUnlocked = async (
-  nodeId: NodeId,
+const SERVICE_START_ORDER = ['executionClient', 'consensusClient'];
+
+/** Execution client first, then consensus client, then other services. */
+const getServicesInStartOrder = (nodePackage: NodePackage) =>
+  [...nodePackage.services].sort((a, b) => {
+    const rank = (service: NodeService) => {
+      const index = SERVICE_START_ORDER.indexOf(service.serviceId);
+      return index === -1 ? SERVICE_START_ORDER.length : index;
+    };
+    return rank(a) - rank(b);
+  });
+
+/** A package operation also holds each of its services. */
+const getPackageOperationIds = (packageId: NodeId) => [
+  packageId,
+  ...(nodePackageStore
+    .getNodePackage(packageId)
+    ?.services.map(({ node }) => node.id) ?? []),
+];
+
+const recordPackageFailure = (
+  nodePackage: NodePackage,
+  status: NodeStatus,
+  error: NodeOperationError,
+) => {
+  const current = nodePackageStore.getNodePackage(nodePackage.id);
+  if (!current) return;
+  current.status = status;
+  current.lastError = error;
+  nodePackageStore.updateNodePackage(current);
+};
+
+/**
+ * Starts every service of a node package, waiting for earlier operations on
+ * the package or its services. The package only reports running when all of
+ * its services run; otherwise the failure is recorded and the promise rejects.
+ */
+export const startNodePackage = async (packageId: NodeId) => {
+  try {
+    return await withNodeOperations(getPackageOperationIds(packageId), () =>
+      startNodePackageUnlocked(packageId),
+    );
+  } catch (error) {
+    notifyOperationFailed(
+      'start',
+      nodePackageStore.getNodePackage(packageId)?.spec.displayName,
+    );
+    throw error;
+  }
+};
+
+const startNodePackageUnlocked = async (packageId: NodeId) => {
+  const nodePackage = nodePackageStore.getNodePackage(packageId);
+  if (!nodePackage)
+    throw new Error(`Unable to start node package ${packageId}. Not found.`);
+
+  logger.info(`Starting node package ${JSON.stringify(nodePackage)}`);
+  nodePackage.status = NodeStatus.starting;
+  nodePackage.lastStartedTimestampMs = Date.now();
+  nodePackage.stoppedBy = undefined;
+  nodePackageStore.updateNodePackage(nodePackage);
+
+  for (const service of getServicesInStartOrder(nodePackage)) {
+    try {
+      await startNodeUnlocked(service.node.id);
+    } catch (error) {
+      logger.error(`Unable to start node service: ${service.serviceId}`);
+      recordPackageFailure(
+        nodePackage,
+        NodeStatus.errorStarting,
+        createOperationError('start', error, service.serviceId),
+      );
+      throw error;
+    }
+  }
+
+  const statuses = getServiceStatuses(nodePackage);
+  if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {
+    const notRunning = nodePackage.services.find(
+      (_service, index) => statuses[index] !== NodeStatus.running,
+    );
+    const error = new Error(
+      `${notRunning?.serviceName ?? 'A service'} stopped while the node was starting.`,
+    );
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStarting,
+      createOperationError('start', error, notRunning?.serviceId),
+    );
+    throw error;
+  }
+
+  const startedPackage =
+    nodePackageStore.getNodePackage(packageId) ?? nodePackage;
+  startedPackage.status = NodeStatus.running;
+  startedPackage.lastError = undefined;
+  nodePackageStore.updateNodePackage(startedPackage);
+  setLastRunningTime(packageId, 'node');
+  return nodePackageStore.getNodePackage(packageId);
+};
+
+/**
+ * Stops every service of a node package, waiting for earlier operations on
+ * the package or its services. If any service fails to stop, the package
+ * records the failure and the promise rejects.
+ */
+export const stopNodePackage = async (
+  packageId: NodeId,
   stoppedBy: NodeStoppedBy,
 ) => {
-  const node = nodePackageStore.getNodePackage(nodeId);
-  if (!node)
-    throw new Error(`Unable to stop node package ${nodeId}. Not found.`);
-
-  logger.info(`Stopping node package ${JSON.stringify(node)}`);
-  node.status = NodeStatus.stopping;
-  node.lastStoppedTimestampMs = Date.now();
-  node.stoppedBy = stoppedBy;
-  nodePackageStore.updateNodePackage(node);
-
-  await Promise.all(
-    node.services.map(async (service) => {
-      try {
-        await stopNode(service.node.id, stoppedBy);
-      } catch (e) {
-        logger.error(`Unable to stop node service: ${JSON.stringify(service)}`);
-        node.status = NodeStatus.errorStopping;
-        nodePackageStore.updateNodePackage(node);
-      }
-    }),
-  );
-
-  if (node.status !== NodeStatus.errorStopping) {
-    node.status = NodeStatus.stopped;
+  try {
+    return await withNodeOperations(getPackageOperationIds(packageId), () =>
+      stopNodePackageUnlocked(packageId, stoppedBy),
+    );
+  } catch (error) {
+    notifyOperationFailed(
+      'stop',
+      nodePackageStore.getNodePackage(packageId)?.spec.displayName,
+    );
+    throw error;
   }
-  nodePackageStore.updateNodePackage(node);
+};
+
+const stopNodePackageUnlocked = async (
+  packageId: NodeId,
+  stoppedBy: NodeStoppedBy,
+) => {
+  const nodePackage = nodePackageStore.getNodePackage(packageId);
+  if (!nodePackage)
+    throw new Error(`Unable to stop node package ${packageId}. Not found.`);
+
+  logger.info(`Stopping node package ${JSON.stringify(nodePackage)}`);
+  nodePackage.status = NodeStatus.stopping;
+  nodePackage.lastStoppedTimestampMs = Date.now();
+  nodePackage.stoppedBy = stoppedBy;
+  nodePackageStore.updateNodePackage(nodePackage);
+
+  const results = await Promise.allSettled(
+    nodePackage.services.map((service) =>
+      stopNodeUnlocked(service.node.id, stoppedBy),
+    ),
+  );
+  const failedIndex = results.findIndex(
+    (result) => result.status === 'rejected',
+  );
+  if (failedIndex !== -1) {
+    const failure = results[failedIndex] as PromiseRejectedResult;
+    const service = nodePackage.services[failedIndex];
+    logger.error(`Unable to stop node service: ${service.serviceId}`);
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStopping,
+      createOperationError('stop', failure.reason, service.serviceId),
+    );
+    throw failure.reason;
+  }
+
+  const stoppedPackage =
+    nodePackageStore.getNodePackage(packageId) ?? nodePackage;
+  stoppedPackage.status = NodeStatus.stopped;
+  stoppedPackage.lastError = undefined;
+  nodePackageStore.updateNodePackage(stoppedPackage);
+  return nodePackageStore.getNodePackage(packageId);
 };
 
 export const removeNodePackage = async (
@@ -351,15 +483,29 @@ export const removeAllNodePackages = async (plan: BulkRemovalPlan) => {
   }
 };
 
-export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
-  const nodes = nodePackageStore.getNodePackages();
-  const stopPromises: Promise<any>[] = [];
-  nodes.forEach((node) => {
-    if (node.status === NodeStatus.running) {
-      stopPromises.push(stopNodePackage(node.id, stoppedBy));
+const logRejected = (
+  action: string,
+  results: PromiseSettledResult<unknown>[],
+) => {
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      logger.error(`${action}: ${getErrorMessage(result.reason)}`);
     }
-  });
-  await Promise.all(stopPromises);
+  }
+};
+
+/** Stops running packages, continuing past packages that fail to stop. */
+export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
+  const nodePackages = nodePackageStore
+    .getNodePackages()
+    .filter(
+      ({ status }) =>
+        status === NodeStatus.running || status === NodeStatus.errorRunning,
+    );
+  const results = await Promise.allSettled(
+    nodePackages.map(({ id }) => stopNodePackage(id, stoppedBy)),
+  );
+  logRejected('stopAllNodePackages', results);
 };
 
 // Stop all running nodes to prevent unclean shutdowns
@@ -384,19 +530,8 @@ export const restartNodePackagesNotStoppedByUser = async () => {
         .join(', ')}`,
     );
   }
-  const startPromises: Promise<any>[] = [];
-  nodesToRestart.forEach((node) => {
-    startPromises.push(startNodePackage(node.id));
-  });
-  await Promise.all(startPromises);
-};
-
-/**
- * Restarts all of the nodes that were running prior to the previous
- * shutdown (ie. nodes.stoppedBy !== 'user') or app close.
- * Does not restart nodes that are already running.
- */
-export const restartNodes = () => {
-  restartNodePackagesNotStoppedByUser();
-  // Todo: Create notification if a node restart fails
+  const results = await Promise.allSettled(
+    nodesToRestart.map(({ id }) => startNodePackage(id)),
+  );
+  logRejected('restartNodePackagesNotStoppedByUser', results);
 };

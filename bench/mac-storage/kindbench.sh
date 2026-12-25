@@ -142,8 +142,19 @@ podman_up() {   # setup
   if ! pod "$setup" machine inspect "$name" >/dev/null 2>&1; then
     log "creating Podman VM $name ($(setup_podman_provider "$setup"), rootful like NiceNode, ${KB_CPUS} CPU, ${KB_MEM} MiB)"
     # Default volumes share \$HOME and /Volumes into the VM, as NiceNode's VM does.
-    KB_NOCONN=1 pod "$setup" machine init --rootful \
-      --cpus "$KB_CPUS" --memory "$KB_MEM" --disk-size "$KB_VM_DISK" "$name"
+    # The VM image is ~900 MB from quay.io; retry if the download drops,
+    # removing any half-created machine first.
+    local try
+    for try in 1 2 3; do
+      if KB_NOCONN=1 pod "$setup" machine init --rootful \
+           --cpus "$KB_CPUS" --memory "$KB_MEM" --disk-size "$KB_VM_DISK" "$name"; then
+        break
+      fi
+      KB_NOCONN=1 pod "$setup" machine rm -f "$name" >/dev/null 2>&1 || true
+      [ "$try" -lt 3 ] || die "could not create Podman VM $name (download kept failing; check the network and rerun)"
+      warn "creating $name failed (try $try of 3), retrying in 10 s"
+      sleep 10
+    done
   fi
   if ! pod "$setup" machine inspect --format '{{.State}}' "$name" 2>/dev/null | grep running >/dev/null; then
     log "starting Podman VM $name"

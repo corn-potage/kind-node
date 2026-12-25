@@ -12,6 +12,8 @@
     "make": "electron-forge make",
     "publish": "electron-forge publish",
     "lint": "biome lint ./src",
+    "typecheck": "tsc --noEmit",
+    "typecheck:baseline": "node scripts/check-types.mjs",
     "safeFix": "biome check --fix ./src",
     "unsafeFix": "biome check --fix --unsafe ./src",
     "test": "npm run testFrontend && npm run testBackend",

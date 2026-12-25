@@ -36,5 +36,7 @@ jobs:
           npm ci
 
       - name: 🧱 Run tests
+        env:
+          KINDNODE_DISPOSABLE_PODMAN_TEST: '1'
         run: |
           npm run testCi

@@ -57,7 +57,7 @@ function render(
     ...renderOptions
   } = {},
 ) {
-  function Wrapper({ children }: any) {
+  function Wrapper({ children }: React.PropsWithChildren) {
     return <Provider store={store}>{children}</Provider>;
   }
   return rtlRender(ui, { wrapper: Wrapper, ...renderOptions });

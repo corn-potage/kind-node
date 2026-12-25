@@ -24,17 +24,17 @@ installs and manages (on macOS and Windows inside a Podman VM). It is a fork of
 | All unit tests | `npm run test` |
 | Frontend tests only | `npm run testFrontend` |
 | Backend tests only | `npm run testBackend` |
-| Type check (not yet clean) | `npx tsc --noEmit` |
+| Type check (not yet clean) | `npm run typecheck` |
+| Compare type errors with the CI baseline | `npm run typecheck:baseline` |
 | Package for this platform | `npm run package` |
 | Build installers | `npm run make` |
 | Storybook | `npm run storybook` |
 | e2e tests (need a packaged build) | `E2E_BUILD=true npm run make` then `npm run wdio` |
 
 The pre-commit hook runs `safeFix`, `lint`, `package` and `test`, so commits
-are slow. CI (`.github/workflows/test.yml`) runs `npm ci`, `lint` and `test` on
-Ubuntu. Type checking is commented out in CI and the hook because the codebase
-still has type errors: don't add new ones, and fixing existing ones in small,
-focused PRs is welcome.
+are slow. CI (`.github/workflows/test.yml`) runs `npm ci`, `lint`, `test` and
+`typecheck:baseline` on Ubuntu. When fixing existing errors or moving lines,
+review the baseline diff as described in the README. Do not add new errors.
 
 A local `.env` can set `KINDNODE_ENV=development`.
 

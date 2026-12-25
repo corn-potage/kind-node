@@ -1,5 +1,8 @@
 import React from 'react';
 
+// Must load before any app code reads window.electron.
+import './electronMock';
+
 import RedesignContainer from '../src/renderer/Generics/redesign/RedesignContainer';
 import type { Preview } from '@storybook/react-vite';
 

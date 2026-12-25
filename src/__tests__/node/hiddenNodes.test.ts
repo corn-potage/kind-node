@@ -9,21 +9,21 @@ import optimismv1 from '../../common/NodeSpecs/optimism/optimism-v1.0.0.json';
 import { isNodePackageHiddenFromAddNode } from '../../common/hiddenNodes';
 
 describe('Hidden node packages in the add node flow', () => {
-  it('hides Ethereum Layer 2 packages', () => {
-    for (const spec of [arbitrumv1, optimismv1, basev1]) {
+  it('hides every bundled package except Ethereum', () => {
+    for (const spec of [
+      arbitrumv1,
+      optimismv1,
+      basev1,
+      farcasterv1,
+      homeAssistantv1,
+      minecraftv1,
+    ]) {
       expect(isNodePackageHiddenFromAddNode(spec)).toBe(true);
     }
   });
 
-  it('keeps every other package', () => {
-    for (const spec of [
-      ethereumv1,
-      farcasterv1,
-      minecraftv1,
-      homeAssistantv1,
-    ]) {
-      expect(isNodePackageHiddenFromAddNode(spec)).toBe(false);
-    }
+  it('keeps Ethereum', () => {
+    expect(isNodePackageHiddenFromAddNode(ethereumv1)).toBe(false);
     expect(isNodePackageHiddenFromAddNode(undefined)).toBe(false);
     expect(isNodePackageHiddenFromAddNode({})).toBe(false);
   });

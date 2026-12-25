@@ -168,7 +168,7 @@ export const createNode = (input: {
     };
   }
 
-  // The data directory is default set to the NiceNode nodes directory
+  // The data directory is default set to the KindNode nodes directory
   //  Config in the node spec can override this.
   if (!initialConfigValues.dataDir) {
     initialConfigValues.dataDir = input.runtime.dataDir;
@@ -202,7 +202,7 @@ export const createNodePackage = (input: {
     };
   }
 
-  // The data directory is default set to the NiceNode nodes directory
+  // The data directory is default set to the KindNode nodes directory
   //  Config in the node spec can override this.
   if (!initialConfigValues.dataDir) {
     initialConfigValues.dataDir = input.runtime.dataDir;

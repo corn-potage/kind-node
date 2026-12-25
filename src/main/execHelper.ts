@@ -31,7 +31,7 @@ export const execAwait = (
   // todo: remove test check and mock this function
   if (options.sudo && process.env.TEST !== 'true') {
     const sudoPromptOptions = {
-      name: 'NiceNode',
+      name: 'KindNode',
       // icns: iconIcns, // (optional)
     };
     return new Promise((resolve, reject) => {

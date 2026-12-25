@@ -1,11 +1,10 @@
 import path from 'node:path';
 import { app } from 'electron';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import { getNNDirPath } from '../../files';
 import logger from '../../logger';
 import { PODMAN_LATEST_VERSION } from '../install/install';
-import { NICENODE_MACHINE_NAME } from '../machine';
+import { KINDNODE_MACHINE_NAME } from '../machine';
 
 /**
  * Uninstall podman from Windows, and remove various configuration files
@@ -15,14 +14,14 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
 
   try {
     try {
-      // may need to run wsl -t podman-nicenode-machine and wsl --unregister podman-nicenode-machine
-      const deleteWslPodmanVm = `wsl --unregister podman-${NICENODE_MACHINE_NAME}`;
+      // may need to run wsl -t podman-kindnode-machine and wsl --unregister podman-kindnode-machine
+      const deleteWslPodmanVm = `wsl --unregister podman-${KINDNODE_MACHINE_NAME}`;
       const { stdout, stderr } = await execAwait(deleteWslPodmanVm, {
         log: true,
       });
       logger.info(`podman uninstall unregister wsl2 vm ${stdout}, ${stderr}`);
     } catch (err) {
-      logger.error(`wsl --unregister podman-nicenode-machine error: ${err}`);
+      logger.error(`wsl --unregister podman-kindnode-machine error: ${err}`);
     }
 
     try {
@@ -32,7 +31,7 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
         `${userHome}/.local/share/containers/podman`,
         `${userHome}/.config/containers/podman`,
         `${userHome}/.ssh/*podman*`,
-        `${userHome}/.ssh/*nicenode*`,
+        `${userHome}/.ssh/*kindnode*`,
       ];
       foldersToDelete.forEach(async (folderPath) => {
         try {
@@ -75,10 +74,6 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
     console.log(err);
     logger.error(err);
     logger.info('Unable to uninstall podman.');
-    reportEvent('ErrorUninstallPodman', {
-      error: err.toString(),
-      podmanVersion: PODMAN_LATEST_VERSION,
-    });
     return { error: `Unable to uninstall podman. ${err}` };
   }
 };

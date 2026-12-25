@@ -1,6 +1,5 @@
 import * as arch from '../../arch';
 import { downloadFile } from '../../downloadFile';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import { getNNDirPath } from '../../files';
 import logger from '../../logger';
@@ -47,7 +46,7 @@ const installOnMac = async (version: string): Promise<any> => {
       sendMessageOnGrantPermissionToInstallPodman(false);
       return {
         error:
-          'Unable to install Podman. User denied granting NiceNode permission.',
+          'Unable to install Podman. User denied granting KindNode permission.',
       };
     }
     // start podman app
@@ -64,10 +63,6 @@ const installOnMac = async (version: string): Promise<any> => {
     // console.log(err);
     logger.error(err);
     logger.info('Unable to install podman.');
-    reportEvent('ErrorInstallPodman', {
-      error: err.toString(),
-      podmanVersion: version,
-    });
     return { error: `Unable to install Podman. ${err}` };
   }
 };

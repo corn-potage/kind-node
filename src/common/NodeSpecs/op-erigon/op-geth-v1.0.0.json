@@ -58,7 +58,7 @@
       "infoDescription": "[Required] op-erigon cannot execute state transition before the bedrock update. So preconfigured data file is required to run the node. It includes blocks and states of the pre-bedrock chain"
     },
     "http": {
-      "displayName": "rpc http connections (*NiceNode requires http connections)",
+      "displayName": "rpc http connections (*KindNode requires http connections)",
       "uiControl": {
         "type": "select/single",
         "controlTranslations": [

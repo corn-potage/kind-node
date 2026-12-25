@@ -79,6 +79,6 @@ export const getLatestReleaseUrl = async (binaryDownload: BinaryDownload) => {
   //   }
   // }
   throw new Error(
-    `Platform ${platform.getPlatform()} and arch ${arch.getArch()} is not supported by NiceNode.`,
+    `Platform ${platform.getPlatform()} and arch ${arch.getArch()} is not supported by KindNode.`,
   );
 };

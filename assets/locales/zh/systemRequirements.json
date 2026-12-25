@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "您的计算机将根据所选节点的推荐要求进行检查。",
   "nodeRequirementsUnavailable": "要求不可用。请与节点提供商检查。",
   "nodeRequirementsLearnMore": "了解更多关于要求的信息",
-  "ThisSystemDoesNotMeetReqs": "此{{systemName}}不符合NiceNode的系统要求。"
+  "ThisSystemDoesNotMeetReqs": "此{{systemName}}不符合KindNode的系统要求。"
 }

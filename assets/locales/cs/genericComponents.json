@@ -107,7 +107,7 @@
   "DataLocation": "Umístění dat",
   "AvailableDiskSpace": "{{space}}GB dostupného místa na disku",
   "FreeSpace": "Volné místo",
-  "TermsAgreement": "Stisknutím tlačítka \"Začínáme\" níže souhlasíte s našimi <0></0> a <1></1> a potvrzujete, že jste obeznámeni s tím, že shromážděná data jsou anonymní, ale obsahují základní systémové informace a vyskytnuté chyby.",
+  "TermsAgreement": "Stisknutím tlačítka \"Začínáme\" níže souhlasíte s našimi <0></0> a <1></1>.",
   "Terms": "Podmínky služeb",
   "Privacy": "Ochrana soukromí",
   "Required": "Požadováno"

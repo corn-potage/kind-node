@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "Check for updates...",
-  "AboutNiceNode": "About NiceNode",
-  "HideNiceNode": "Hide NiceNode",
+  "AboutKindNode": "About KindNode",
+  "HideKindNode": "Hide KindNode",
   "Quit": "Quit",
 
   "Edit": "Edit",
@@ -22,7 +22,7 @@
   "Bring All to Front": "Bring All to Front",
 
   "Help": "Help",
-  "NiceNodeWebsite": "NiceNode website",
+  "KindNodeWebsite": "KindNode website",
   "OpenLogs": "Open Logs",
   "ReportAProblem": "Report a problem",
   "RemoveAllNodesAndData": "Remove all nodes and data",

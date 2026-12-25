@@ -1,9 +1,6 @@
 name: e2e-tests-specs
 
 on:
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 jobs:
@@ -24,10 +21,7 @@ jobs:
       - name: 📦 Bundle Application
         env:
           DEBUG: "*electron*"
-          SENTRY_DSN: fake-token
-          MP_PROJECT_TOKEN: fake-token
-          MP_PROJECT_ENV: dev
-          NICENODE_ENV: test
+          KINDNODE_ENV: test
           NO_CODE_SIGNING: true
         run: |
           ls -al
@@ -38,5 +32,5 @@ jobs:
           ls -al
           chmod -R 777 .
           ls -al
-          podman run --rm -v ./:/home/podman/nice-node -u podman podman-fedora-wdio
+          podman run --rm -v ./:/home/podman/kind-node -u podman podman-fedora-wdio
 

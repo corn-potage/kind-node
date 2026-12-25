@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Máy tính của bạn phù hợp với yêu cầu khuyến khích cho node đã chọn.",
   "nodeRequirementsUnavailable": "Yêu cầu không khả dụng. Vui lòng kiểm tra với nhà cung cấp node.",
   "nodeRequirementsLearnMore": "Tìm hiểu thêm về yêu cầu",
-  "ThisSystemDoesNotMeetReqs": "{{systemName}} này không đáp ứng các yêu cầu hệ thống của NiceNode."
+  "ThisSystemDoesNotMeetReqs": "{{systemName}} này không đáp ứng các yêu cầu hệ thống của KindNode."
 }

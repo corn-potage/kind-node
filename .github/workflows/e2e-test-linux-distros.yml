@@ -73,11 +73,9 @@ jobs:
       - name: 📦 Bundle Application
         env:
           DEBUG: "*electron*"
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          MP_PROJECT_TOKEN: ${{ secrets.MP_PROJECT_TOKEN }}
-          MP_PROJECT_ENV: ${{ vars.MP_PROJECT_ENV }}
-          NICENODE_ENV: ${{ vars.NICENODE_ENV }}
+          KINDNODE_ENV: ${{ vars.KINDNODE_ENV }}
           NO_CODE_SIGNING: true
+          E2E_BUILD: true
         run: |
           npm run make
 

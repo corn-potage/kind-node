@@ -1,6 +1,5 @@
 import * as arch from '../../arch';
 import { downloadFile } from '../../downloadFile';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import { getNNDirPath } from '../../files';
 import logger from '../../logger';
@@ -57,19 +56,12 @@ const installOnWindows = async (version: string): Promise<any> => {
     if (startResult?.error) {
       throw startResult?.error;
     }
-    reportEvent('InstallPodmanSuccess', {
-      podmanVersion: version,
-    });
 
     return true;
   } catch (err: any) {
     console.log(err);
     logger.error(err);
     logger.info('Unable to install podman.');
-    reportEvent('ErrorInstallPodman', {
-      error: err.toString(),
-      podmanVersion: version,
-    });
     if (err.includes('system reboot is required')) {
       return { error: 'Please reboot your computer.' };
     }

@@ -28,7 +28,7 @@ export const startOnWindows = async (): Promise<any> => {
   try {
     // To start an exe does not return after it starts.
     //  It returns when the exe stops, in this case, we don't want to wait.
-    //  Use spawn here so that if NiceNode is closed, Docker continues running
+    //  Use spawn here so that if KindNode is closed, Docker continues running
     spawn('C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe', [], {
       detached: true,
       stdio: 'ignore',

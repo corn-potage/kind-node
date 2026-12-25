@@ -17,8 +17,8 @@ export const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 export const getNNDirPath = (): string => {
   // In packaged build...
-  // Linux: ~/.config/NiceNode
-  // macOS: ~/Library/Application Support/NiceNode (space causes issues)
+  // Linux: ~/.config/KindNode
+  // macOS: ~/Library/Application Support/KindNode (space causes issues)
   return app.getPath('userData');
 };
 
@@ -190,10 +190,10 @@ export const deleteDisk = async (fileOrDirPath: string) => {
   return false;
 };
 
-// // process.resourcesPath on Mac with npm start: /Users/johns/dev/nice-node/node_modules/electron/dist/Electron.app/Contents/Resources
-// // process.resourcesPath on Mac, packaged: /Applications/NiceNode.app/Contents/Resources
-// // __dirname on Mac with npm start: /Users/johns/dev/nice-node/src
-// // __dirname on Mac, packaged: /Applications/NiceNode.app/Contents/Resources/app.asar/dist
+// // process.resourcesPath on Mac with npm start: /Users/johns/dev/kind-node/node_modules/electron/dist/Electron.app/Contents/Resources
+// // process.resourcesPath on Mac, packaged: /Applications/KindNode.app/Contents/Resources
+// // __dirname on Mac with npm start: /Users/johns/dev/kind-node/src
+// // __dirname on Mac, packaged: /Applications/KindNode.app/Contents/Resources/app.asar/dist
 export const getNodeSpecificationsFolder = (): string => {
   // logger.info(`getNodeSpecificationsFolder: __dirname: ${__dirname}`);
   // logger.info(
@@ -210,14 +210,14 @@ export const getNodeSpecificationsFolder = (): string => {
 };
 
 // dev, ubuntu: __dirname:
-//  /home/johns/dev/nice-node/src/main',
+//  /home/johns/dev/kind-node/src/main',
 // dev, ubuntu: process.resourcesPath:
-//  /home/johns/dev/nice-node/node_modules/electron/dist/resources',
+//  /home/johns/dev/kind-node/node_modules/electron/dist/resources',
 
 // packaged, ubuntu: __dirname:
-//  /opt/NiceNode/resources/app.asar/dist/main',
+//  /opt/KindNode/resources/app.asar/dist/main',
 // packaged, ubuntu: process.resourcesPath:
-//  /opt/NiceNode/resources',
+//  /opt/KindNode/resources',
 export const getAssetsFolder = (): string => {
   logger.info(`getAssetsFolder: __dirname: ${__dirname}`);
   logger.info(

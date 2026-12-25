@@ -3,9 +3,9 @@ import uninstallPodman from './podman/uninstall/uninstall';
 
 /**
  * Uninstalls and deletes dependencies, removes all nodes and delets their data.
- * The only thing it keeps are NiceNode app settings.
+ * The only thing it keeps are KindNode app settings.
  * Technicals:
- * podman machine rm nicenode-machine
+ * podman machine rm kindnode-machine
  * remove files at podman path
  * remove all nodes
  * delete nodes directory

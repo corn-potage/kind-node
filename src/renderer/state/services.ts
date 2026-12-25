@@ -1,5 +1,5 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
-import type { NiceNodeRpcTranslation } from '../../common/rpcTranslation';
+import type { KindNodeRpcTranslation } from '../../common/rpcTranslation';
 import { ethers } from '../ethers';
 import { executeTranslation } from './rpcExecuteTranslation';
 
@@ -9,7 +9,7 @@ type CustomerErrorType = {
 type ProviderResponse = any;
 
 type QueryArg = {
-  rpcTranslation: NiceNodeRpcTranslation;
+  rpcTranslation: KindNodeRpcTranslation;
   httpPort: string;
   url?: string;
   specId?: string;

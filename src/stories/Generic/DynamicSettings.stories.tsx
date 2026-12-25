@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 import type { ConfigValuesMap } from '../../common/nodeConfig';
 
 import DynamicSettings, {
@@ -12,7 +12,7 @@ export default {
 
 const configValuesMap: ConfigValuesMap = {
   dataDir:
-    '/Users/johns/Library/Application Support/NiceNode/nodes/besu-1667947772',
+    '/Users/johns/Library/Application Support/KindNode/nodes/besu-1667947772',
   hostAllowlist: 'localhost,host.containers.internal',
   http: 'Enabled',
   httpCorsDomains: '"http://localhost"',

@@ -9,7 +9,7 @@ import install, {
   PODMAN_MIN_VERSION,
   getInstalledPodmanVersion,
 } from './install/install';
-import { removeNiceNodeMachine } from './machine';
+import { removeKindNodeMachine } from './machine';
 
 /**
  * Stops all nodes, downloads and installs new podman version,
@@ -25,9 +25,9 @@ export const updatePodman = async () => {
 
   // Stop and remove any podman machines (call uninstall?)
   if (isMac() || isWindows()) {
-    logger.info('updatePodman: removing nice node podman machine');
-    await removeNiceNodeMachine();
-    logger.info('updatePodman: nice node podman machine removed');
+    logger.info('updatePodman: removing kind node podman machine');
+    await removeKindNodeMachine();
+    logger.info('updatePodman: kind node podman machine removed');
   }
 
   // Install (starts podman machine if needed)

@@ -1,5 +1,4 @@
 import { app } from 'electron';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import logger from '../../logger';
 import {
@@ -84,9 +83,6 @@ const uninstallOnLinux = async (): Promise<boolean | { error: string }> => {
   } catch (err: any) {
     logger.error(err);
     logger.info('Unable to uninstall podman.');
-    reportEvent('ErrorUninstallPodman', {
-      error: err.toString(),
-    });
     return { error: `Unable to uninstall Podman. ${err}` };
   }
 };

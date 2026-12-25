@@ -46,9 +46,13 @@ export class nnAutoUpdater
     super();
   }
 
-  emitCallback(e: any): void {
+  emitCallback(e: any, ...args: any[]): void {
     console.log('emitCallback e = ', e);
-    this.emit(e);
+    (this.emit as (event: string, ...args: any[]) => boolean).call(
+      this,
+      e,
+      ...args,
+    );
   }
 
   checkForUpdates(): void {
@@ -76,7 +80,9 @@ export class nnAutoUpdater
     console.log('nnAutoUpdater quitAndInstall called');
     if (isLinux()) {
       console.log('nnAutoUpdater quitAndInstall in linux!');
-      githubReleases.quitAndInstall();
+      githubReleases.quitAndInstall().catch((err) => {
+        this.emit('error', err);
+      });
     } else {
       this.nativeUpdater.quitAndInstall();
     }

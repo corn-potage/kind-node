@@ -52,19 +52,46 @@ import {
 } from './state/nodeLibrary';
 import { getNode, updateNode } from './state/nodes.js';
 
-// let controllerApiURL = `http://localhost:3000/api`;
-let controllerApiURL = 'https://api.nicenode.xyz/api';
-let isControllerApiHttp = false;
-if (process.env.CONTROLLER_API_URL) {
-  controllerApiURL = process.env.CONTROLLER_API_URL;
-  console.log('controllerApiURL: ', controllerApiURL);
-}
-if (
+// Optional. When unset, the specs bundled with the app are used.
+// ex. http://localhost:3000/api
+const controllerApiURL = process.env.CONTROLLER_API_URL;
+const isControllerApiHttp = Boolean(
   process.env.CONTROLLER_API_URL_IS_HTTP ||
-  controllerApiURL.includes('localhost')
-) {
-  isControllerApiHttp = true;
-}
+    controllerApiURL?.includes('localhost'),
+);
+
+const bundledPackageSpecs = [
+  ethereumv1,
+  farcasterv1,
+  arbitrumv1,
+  optimismv1,
+  basev1,
+  minecraftv1,
+  homeAssistantv1,
+] as NodeSpecification[];
+
+const bundledSpecs = [
+  besuv1,
+  nethermindv1,
+  erigonv1,
+  gethv1,
+  rethv1,
+  lodestarv1,
+  nimbusv1,
+  tekuv1,
+  lighthousev1,
+  prysmv1,
+  arbitrumv1,
+  nitrov1,
+  pathfinderv1,
+  opGethv1,
+  opNodev1,
+  hildrv1,
+  magiv1,
+  hubblev1,
+  itzgMinecraftv1,
+  homeAssistantServicev1,
+] as NodeSpecification[];
 
 export const initialize = async () => {
   await updateLocalNodeAndPackageLibrary();
@@ -77,7 +104,7 @@ const getControllerPackages = async (): Promise<NodeSpecification[]> => {
   const controllerPackages: NodeSpecification[] = (
     await httpGetJson(controllerPackagesApiURL, isHttp)
   ).data;
-  // simple validation (only for nicenode api, not user defined api)
+  // simple validation of the API response
   const isEthereumPackageFound = controllerPackages.find(
     (spec) => spec.specId === 'ethereum',
   );
@@ -95,7 +122,7 @@ const getControllers = async (): Promise<NodeSpecification[]> => {
   const controllers: NodeSpecification[] = (
     await httpGetJson(controllersApiURL, isHttp)
   ).data;
-  // simple validation (only for nicenode api, not user defined api)
+  // simple validation of the API response
   const isGethFound = controllers.find((spec) => spec.specId === 'geth');
   if (!isGethFound) {
     throw new Error('Geth controller not found in the controller packages API');
@@ -105,7 +132,10 @@ const getControllers = async (): Promise<NodeSpecification[]> => {
 
 const getController = async (
   controllerId: string,
-): Promise<NodeSpecification> => {
+): Promise<NodeSpecification | undefined> => {
+  if (!controllerApiURL) {
+    return bundledSpecs.find((spec) => spec.specId === controllerId);
+  }
   const controllersApiURL = `${controllerApiURL}/controller/${controllerId}`;
   const isHttp = isControllerApiHttp;
   const response = await httpGetJson(controllersApiURL, isHttp);
@@ -121,56 +151,27 @@ const getController = async (
 export const updateLocalNodeAndPackageLibrary = async () => {
   // parse spec json for latest versions
   // update the store with the latest versions
-  // get specs from APIs, fallback to files
+  // get specs from the API if one is configured, otherwise use the bundled specs
 
-  let specs: NodeSpecification[] = [];
-  let packageSpecs: NodeSpecification[] = [];
-  try {
-    const promises = [getControllerPackages(), getControllers()];
-    // fetch in parallel
-    const [controllerPackages, controllers] = await Promise.all(promises);
-    logger.info(
-      `controllerPackages from HTTP API: ${JSON.stringify(controllerPackages)}`,
-    );
-    logger.info(`controllers from HTTP API: ${JSON.stringify(controllers)}`);
-    specs = controllers;
-    packageSpecs = controllerPackages;
-  } catch (e) {
-    logger.error(e);
-    logger.error(
-      'Failed to fetch controllers from API, falling back to local files',
-    );
-    packageSpecs = [
-      ethereumv1,
-      farcasterv1,
-      arbitrumv1,
-      optimismv1,
-      basev1,
-      minecraftv1,
-      homeAssistantv1,
-    ];
-    specs = [
-      besuv1,
-      nethermindv1,
-      erigonv1,
-      gethv1,
-      rethv1,
-      lodestarv1,
-      nimbusv1,
-      tekuv1,
-      lighthousev1,
-      prysmv1,
-      arbitrumv1,
-      nitrov1,
-      pathfinderv1,
-      opGethv1,
-      opNodev1,
-      hildrv1,
-      magiv1,
-      hubblev1,
-      itzgMinecraftv1,
-      homeAssistantServicev1,
-    ];
+  let specs: NodeSpecification[] = bundledSpecs;
+  let packageSpecs: NodeSpecification[] = bundledPackageSpecs;
+  if (controllerApiURL) {
+    try {
+      const promises = [getControllerPackages(), getControllers()];
+      // fetch in parallel
+      const [controllerPackages, controllers] = await Promise.all(promises);
+      logger.info(
+        `controllerPackages from HTTP API: ${JSON.stringify(controllerPackages)}`,
+      );
+      logger.info(`controllers from HTTP API: ${JSON.stringify(controllers)}`);
+      specs = controllers;
+      packageSpecs = controllerPackages;
+    } catch (e) {
+      logger.error(e);
+      logger.error(
+        'Failed to fetch controllers from API, falling back to local files',
+      );
+    }
   }
   const nodeSpecBySpecId: NodeLibrary = {};
   specs.forEach((spec) => {
@@ -219,15 +220,13 @@ export const getCheckForControllerUpdate = async (
   // if newer, update node.updateAvailable = true
   const node: Node = getNode(nodeId);
   if (node) {
-    const latestController: NodeSpecification = await getController(
-      node.spec.specId,
-    );
+    const latestController = await getController(node.spec.specId);
     logger.info(
       `getCheckForControllerUpdate: latestController: ${JSON.stringify(
         latestController,
       )}`,
     );
-    if (node.spec.version < latestController.version) {
+    if (latestController && node.spec.version < latestController.version) {
       logger.info(
         `getCheckForControllerUpdate: Node ${node.spec.displayName} has an update available`,
       );

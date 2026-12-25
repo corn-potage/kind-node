@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import NodeIcon from '../../renderer/Generics/redesign/NodeIcon/NodeIcon';
 

@@ -1,7 +1,6 @@
 import os from 'node:os';
 /* global $ */
-import { expect } from '@wdio/globals';
-import { browser } from 'wdio-electron-service';
+import { browser, expect } from '@wdio/globals';
 // import { removeAllNodePackages } from '../../src/main/nodePackageManager.js';
 import { afterAll } from 'vitest';
 
@@ -171,7 +170,7 @@ describe('Splash screen tests', async () => {
   it('application should open to splash screen with welcome message', async () => {
     const elWelcome = await $('#welcome');
     await expect(elWelcome).toBeDisplayed();
-    await expect(elWelcome).toHaveText(expect.stringContaining('NiceNode'));
+    await expect(elWelcome).toHaveText(expect.stringContaining('KindNode'));
   });
 
   it('clicking get started btn should take the user to add node screen', async () => {

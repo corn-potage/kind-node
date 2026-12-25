@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 import type { ConfigValuesMap } from '../../common/nodeConfig';
 
 import NodeSettings from '../../renderer/Presentational/NodeSettings/NodeSettings';
@@ -10,7 +10,7 @@ export default {
 
 const configValuesMap: ConfigValuesMap = {
   dataDir:
-    '/Users/johns/Library/Application Support/NiceNode/nodes/besu-1667947772',
+    '/Users/johns/Library/Application Support/KindNode/nodes/besu-1667947772',
   hostAllowlist: 'localhost,host.containers.internal',
   http: 'Enabled',
   httpCorsDomains: '"http://localhost"',
@@ -88,7 +88,7 @@ export const Primary = {
         configTranslationMap: {
           http: {
             displayName:
-              'rpc http connections (*NiceNode requires http connections)',
+              'rpc http connections (*KindNode requires http connections)',
             category: 'RPC APIs',
             uiControl: {
               type: 'select/single',

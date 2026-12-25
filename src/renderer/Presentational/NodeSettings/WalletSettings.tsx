@@ -136,7 +136,7 @@ export const WalletSettings = ({
     joinChar: httpCorsConfigTranslation?.valuesJoinStr,
     wrapChar: httpCorsConfigTranslation?.valuesWrapChar,
   });
-  const defaultAddresses = ['nice-node://', 'http://localhost'];
+  const defaultAddresses = ['kind-node://', 'http://localhost'];
   const officialWallets = wallets.map((item) => {
     return item.walletAddress;
   });
@@ -265,7 +265,7 @@ export const WalletSettings = ({
 
   // fetch this from data layer
   const networkDetails = {
-    networkName: 'Ethereum Mainnet (NiceNode)',
+    networkName: 'Ethereum Mainnet (KindNode)',
     rpcUrl: 'http://localhost:8545',
     chainId: '1',
     currencySymbol: 'ETH',

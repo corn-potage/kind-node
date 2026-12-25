@@ -1,4 +1,4 @@
-import type { Meta, StoryFn } from '@storybook/react';
+import type { Meta, StoryFn } from '@storybook/react-vite';
 import FolderInput from '../../renderer/Generics/redesign/Input/FolderInput';
 
 import Input from '../../renderer/Generics/redesign/Input/Input';
@@ -42,7 +42,7 @@ export const FolderInputPrimary = {
   render: FolderTemplate,
 
   args: {
-    placeholder: '/Users/Danneh/Library/Application Library/NiceNode/nodes',
+    placeholder: '/Users/Danneh/Library/Application Library/KindNode/nodes',
     onClickChange: () => {
       alert('Platform specific user prompt to select a folder location');
     },

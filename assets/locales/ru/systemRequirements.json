@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Ваш компьютер проверяется на соответствие рекомендуемым требованиям для выбранного узла.",
   "nodeRequirementsUnavailable": "Требования недоступны. Пожалуйста, свяжитесь с поставщиком узла.",
   "nodeRequirementsLearnMore": "Узнать больше о требованиях",
-  "ThisSystemDoesNotMeetReqs": "Этот {{systemName}} не соответствует системным требованиям NiceNode."
+  "ThisSystemDoesNotMeetReqs": "Этот {{systemName}} не соответствует системным требованиям KindNode."
 }

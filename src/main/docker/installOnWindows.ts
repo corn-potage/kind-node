@@ -57,7 +57,7 @@ const installOnWindows = async (): Promise<any> => {
         return {
           step: 'wsl_installed_without_reboot_or_user',
           message:
-            'Install part 1 completed. Please restart your computer. After the restart, you will be prompted to enter a username and password. Once complete, open NiceNode for part 2.',
+            'Install part 1 completed. Please restart your computer. After the restart, you will be prompted to enter a username and password. Once complete, open KindNode for part 2.',
         };
       }
       return {

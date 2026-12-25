@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import Input from '../../renderer/Generics/redesign/Input/Input';
 import LabelSettings from '../../renderer/Generics/redesign/LabelSetting/LabelSettings';
@@ -21,19 +21,19 @@ export const About = {
           {
             label: 'Ethereum RPC Endpoint',
             value: <Input value={'http://localhost:8545'} disabled={false} />,
-            learnMoreLink: 'https://nicenode.xyz',
+            learnMoreLink: 'https://github.com/corn-potage/kind-node',
           },
           {
             label: 'Launch on startup',
             value: <Toggle checked={true} />,
             description:
-              'NiceNode will automatically open when your computer starts up.',
+              'KindNode will automatically open when your computer starts up.',
             learnMoreLink: 'https://ethereum.org',
           },
           {
             label: 'Language',
             value: <Select options={[{ value: 'en', label: 'English' }]} />,
-            learnMoreLink: 'https://nicenode.xyz',
+            learnMoreLink: 'https://github.com/corn-potage/kind-node',
           },
           {
             label: 'Website',

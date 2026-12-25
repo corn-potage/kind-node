@@ -11,8 +11,6 @@ import type { Settings } from '../main/state/settings';
 import { darkTheme, lightTheme } from './Generics/redesign/theme.css';
 import type { ThemeSetting } from './Presentational/Preferences/Preferences';
 import electron from './electronGlobal';
-import type { NNEvent } from './events/events';
-import { type ReportEventData, reportEvent } from './events/reportEvent';
 import { useGetSettingsQuery } from './state/settingsService';
 import { background } from './themeManager.css';
 
@@ -81,31 +79,6 @@ const ThemeManager = ({ children }: Props) => {
       electron.ipcRenderer.removeListener(CHANNELS.theme, onThemeChange);
     };
   }, [onThemeChange]);
-
-  // todo: move reportEvent logic to another component or replace on backend
-  // subscribes to a channel which notifies when dark mode settings change
-  const onReportEventMessage = useCallback(
-    (event: NNEvent, eventData?: ReportEventData) => {
-      // onChange, retrieve new settings
-      console.log('theme: onReportEventMessage', event);
-      reportEvent(event, eventData);
-    },
-    [],
-  );
-
-  type messageArgs = [NNEvent, ReportEventData];
-  useEffect(() => {
-    console.log('theme: listenForReportEventMessages');
-    electron.ipcRenderer.on(CHANNELS.reportEvent, (args: messageArgs) => {
-      // console.log('reportEvent: ', args);
-      onReportEventMessage(args[0], args[1]);
-    });
-    return () =>
-      electron.ipcRenderer.removeListener(
-        CHANNELS.reportEvent,
-        onReportEventMessage,
-      );
-  }, [onReportEventMessage]);
 
   return (
     <ThemeContext.Provider value={{ isDarkTheme: sIsDarkTheme, themeSetting }}>

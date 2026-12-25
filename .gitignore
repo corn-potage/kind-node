@@ -35,12 +35,12 @@ npm-debug.log.*
 .env
 
 # Test file i/o
-src/__tests__/node/NiceNode/*
+src/__tests__/node/KindNode/*
 
 # storybook build files
 storybook-static
 
-# docs for docs.nicenode.xyz
+# generated docs
 docs
 
 

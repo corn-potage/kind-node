@@ -20,7 +20,7 @@ export interface SidebarProps {
    */
   offline: boolean;
   /**
-   * Nice Node update available?
+   * Kind Node update available?
    */
   updateAvailable: boolean;
   /**

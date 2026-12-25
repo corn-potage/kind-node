@@ -42,7 +42,7 @@ const FailSystemRequirementsModal = ({
     <Modal
       modalTitle={modalTitle}
       modalStyle="failSystemRequirements"
-      buttonSaveLabel={t('Quit NiceNode')}
+      buttonSaveLabel={t('Quit KindNode')}
       modalOnSaveConfig={() => {
         electron.closeApp();
       }}

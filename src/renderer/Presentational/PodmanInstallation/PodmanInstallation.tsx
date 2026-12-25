@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { FileDownloadProgress } from '../../../main/downloadFile';
-// import { reportEvent } from '../../events/reportEvent';
 import { CHANNELS } from '../../../main/messenger';
 import type { IpcMessage } from '../../../main/podman/messageFrontEnd';
 import Button from '../../Generics/redesign/Button/Button';
@@ -96,7 +95,6 @@ const PodmanInstallation = ({
     qIsPodmanRunning.refetch();
     if (installResult && !installResult.error) {
       setInstallComplete(true);
-      // reportEvent('InstalledPodman');
       // notify parent that everything is done
       // todo: confirm/check podman version installed?
     }

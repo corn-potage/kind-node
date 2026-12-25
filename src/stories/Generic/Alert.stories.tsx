@@ -1,4 +1,4 @@
-import type { Meta } from '@storybook/react';
+import type { Meta } from '@storybook/react-vite';
 
 import { Alert } from '../../renderer/Generics/redesign/Alert/Alert';
 
@@ -12,7 +12,7 @@ export const Primary = {
     title: 'Something happened',
     isOpen: true,
     message:
-      'You need to be aware this happened. Let NiceNode fix this automatically?',
+      'You need to be aware this happened. Let KindNode fix this automatically?',
     onClickCloseButton: () => alert('Closing does not work in Storybook'),
     onClickActionButton: () => alert('The user confirmed the alert.'),
   },

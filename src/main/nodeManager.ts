@@ -341,7 +341,7 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
 
 /**
  * Called on app launch.
- * Check's node processes and updates internal NiceNode records.
+ * Check's node processes and updates internal KindNode records.
  */
 export const initialize = async () => {
   initDocker();

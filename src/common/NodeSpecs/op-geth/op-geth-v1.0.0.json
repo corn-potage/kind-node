@@ -101,7 +101,7 @@
       "documentation": "https://docs.optimism.io/builders/node-operators/management/configuration#op-network-betaop-network"
     },
     "http": {
-      "displayName": "rpc http connections (*NiceNode requires http connections)",
+      "displayName": "rpc http connections (*KindNode requires http connections)",
       "uiControl": {
         "type": "select/single",
         "controlTranslations": [

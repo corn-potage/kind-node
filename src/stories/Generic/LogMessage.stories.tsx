@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 import FloatingButton from '../../renderer/Generics/redesign/FloatingButton/FloatingButton';
 import { LogMessage } from '../../renderer/Generics/redesign/LogMessage/LogMessage';
 

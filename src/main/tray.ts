@@ -15,7 +15,7 @@ import { createWindow, fullQuit, getMainWindow } from './main';
 import { stopAllNodePackages } from './nodePackageManager.js';
 import { isLinux, isMac, isWindows } from './platform';
 import { getPodmanDetails } from './podman/details.js';
-import { getNiceNodeMachine, stopMachineIfCreated } from './podman/machine';
+import { getKindNodeMachine, stopMachineIfCreated } from './podman/machine';
 import { openPodmanModal } from './podman/podman.js';
 import { getUserNodePackages } from './state/nodePackages';
 import { openNodePackageScreen } from './state/nodePackages.js';
@@ -29,7 +29,7 @@ let trayWindow: BrowserWindow | null = null;
 // Can get asynchronously updated separately
 let nodePackageTrayMenu: { label: string; click: () => void }[] = [];
 let podmanTrayMenu: MenuItem[] = [];
-let openNiceNodeMenu: { label: string; click: () => void }[] = [];
+let openKindNodeMenu: { label: string; click: () => void }[] = [];
 
 // todo: define when to use alert icon. For notifications? For errors?
 export const setTrayIcon = (style: 'Default' | 'Alert') => {
@@ -67,7 +67,7 @@ export const setTrayMenu = () => {
     { type: 'separator' },
     ...podmanTrayMenu,
     { type: 'separator' },
-    ...openNiceNodeMenu,
+    ...openKindNodeMenu,
     {
       label: 'Quit',
       click: () => {
@@ -104,10 +104,10 @@ export const setTrayMenu = () => {
   }
 };
 
-const getOpenNiceNodeMenu = () => {
-  openNiceNodeMenu = [
+const getOpenKindNodeMenu = () => {
+  openKindNodeMenu = [
     {
-      label: 'Open NiceNode',
+      label: 'Open KindNode',
       click: () => {
         openOrFocusWindow();
       },
@@ -148,7 +148,7 @@ const getPodmanMenuItem = async () => {
   }
   let status = 'Loading...';
   try {
-    const podmanMachine = await getNiceNodeMachine();
+    const podmanMachine = await getKindNodeMachine();
     if (podmanMachine) {
       status = podmanMachine.Running ? 'Running' : 'Stopped';
       if (podmanMachine.Starting === true) {
@@ -184,7 +184,7 @@ const getPodmanMenuItem = async () => {
 export const updateTrayMenu = () => {
   getPodmanMenuItem();
   getNodePackageListMenu();
-  getOpenNiceNodeMenu();
+  getOpenKindNodeMenu();
 };
 
 function createCustomTrayWindow() {
@@ -298,7 +298,7 @@ const getCustomPodmanMenuItem = async () => {
   }
   let status = 'notInstalled';
   try {
-    const podmanMachine = await getNiceNodeMachine();
+    const podmanMachine = await getKindNodeMachine();
     if (podmanMachine) {
       const podmanDetails = await getPodmanDetails();
       switch (true) {

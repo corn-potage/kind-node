@@ -1,11 +1,18 @@
 import path from 'node:path';
-import * as Sentry from '@sentry/electron/main';
 import { app } from 'electron';
 import { createLogger, format, transports } from 'winston';
-import store from './state/store.js';
-import SentryTransport from './util/sentryWinstonTransport';
 
 // import DailyRotateFile from 'winston-daily-rotate-file';
+
+// The terminal that started the app can close while the app is still running.
+// Writing to it then fails with EPIPE, which would crash the app if not handled.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') {
+      throw err;
+    }
+  });
+}
 
 const logsPath = path.join(app.getPath('userData'), 'logs');
 console.log('set log path to: ', logsPath);
@@ -27,7 +34,7 @@ const defaultFormat = format.combine(format.timestamp(), format.prettyPrint());
 const logger = createLogger({
   level: 'info',
   format: defaultFormat,
-  defaultMeta: { service: 'nice-node-service' },
+  defaultMeta: { service: 'kind-node-service' },
   transports: [
     //
     // - Write all logs with importance level of `error` or less to `error.log`
@@ -90,25 +97,6 @@ export const autoUpdateLogger = createLogger({
 //
 // If we're not in production then log to the `console` with the format:
 // `${info.level}: ${info.message} JSON.stringify({ ...rest }) `
-const errorEventReporting = store.get('settings.appIsEventReportingEnabled');
-if (
-  (errorEventReporting === null || errorEventReporting) &&
-  (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging')
-) {
-  logger.add(
-    new SentryTransport({
-      sentry: Sentry,
-      level: 'error',
-    }),
-  );
-  autoUpdateLogger.add(
-    new SentryTransport({
-      sentry: Sentry,
-      level: 'error',
-    }),
-  );
-}
-
 if (process.env.NODE_ENV !== 'production') {
   logger.add(
     new transports.Console({

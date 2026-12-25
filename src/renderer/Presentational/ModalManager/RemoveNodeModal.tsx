@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
-import { reportEvent } from '../../events/reportEvent';
 import RemoveNodeWrapper from '../RemoveNodeModal/RemoveNodeWrapper';
 import { type ModalConfig, modalOnChangeConfig } from './modalUtils';
 
@@ -30,17 +29,11 @@ export const RemoveNodeModal = ({ modalOnClose }: Props) => {
           isDeleteStorage,
         });
         console.log('removeNode package: ', selectedNodePackage);
-        reportEvent('RemoveNodePackage', {
-          nodePackage: selectedNodePackage.spec.specId,
-          clients: selectedNodePackage.services.map(
-            (service) => service.node.spec.specId,
-          ),
-        });
       }
     } catch (err) {
       console.error(err);
       throw new Error(
-        'There was an error removing the node. Try again and please report the error to the NiceNode team in Discord.',
+        'There was an error removing the node. Try again and please report the error to the KindNode team in Discord.',
       );
     }
     modalOnClose();

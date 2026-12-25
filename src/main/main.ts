@@ -8,7 +8,6 @@
  */
 import path from 'node:path';
 import url from 'node:url';
-import * as Sentry from '@sentry/electron/main';
 import dotenv from 'dotenv';
 import { BrowserWindow, app, shell } from 'electron';
 
@@ -16,7 +15,7 @@ import {
   REACT_DEVELOPER_TOOLS,
   installExtension,
 } from 'electron-extension-installer';
-import { setCorsForNiceNode } from './corsMiddleware';
+import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
@@ -31,11 +30,6 @@ import {
 import { isLinux } from './platform';
 import * as power from './power';
 import * as processExit from './processExit';
-import {
-  APP_IS_EVENT_REPORTING_ENABLED,
-  SETTINGS_KEY,
-} from './state/settings.js';
-import store from './state/store.js';
 import * as systemInfo from './systemInfo';
 import * as tray from './tray';
 import * as updater from './updater';
@@ -46,10 +40,6 @@ if (process.env.NODE_ENV === 'development') {
 
 // todo: when moving from require to imports
 const isTest = process.env.TEST === 'true';
-if (isTest && process.env.TEST_ENV === 'wdio') {
-  logger.info('env.TEST=true... calling import(wdio-electron-service/main)');
-  import('wdio-electron-service/main');
-}
 
 // todo: Turned off when switching to ESM modules. Do we need this?
 // https://www.electronforge.io/config/makers/squirrel.windows#handling-startup-events
@@ -58,20 +48,7 @@ if (isTest && process.env.TEST_ENV === 'wdio') {
 // }
 
 // fixPathEnvVar();
-logger.info(`NICENODE_ENV: ${process.env.NICENODE_ENV}`);
-logger.info(`MP_PROJECT_ENV: ${process.env.MP_PROJECT_ENV}`);
-
-const errorEventReporting = store.get(
-  `${SETTINGS_KEY}.${APP_IS_EVENT_REPORTING_ENABLED}`,
-);
-if (errorEventReporting === null || errorEventReporting) {
-  Sentry.init({
-    dsn: process.env.SENTRY_DSN,
-    maxBreadcrumbs: 50,
-    debug: process.env.NODE_ENV === 'development',
-    environment: process.env.NICENODE_ENV || 'development',
-  });
-}
+logger.info(`KINDNODE_ENV: ${process.env.KINDNODE_ENV}`);
 
 let mainWindow: BrowserWindow | null = null;
 export const getMainWindow = () => mainWindow;
@@ -93,14 +70,14 @@ const isDevelopment =
 export const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 console.log('electron.app.getAppPath(): ', app.getAppPath());
-const preloadPath = path.resolve(app.getAppPath(), '.vite/build/preload.js');
+const preloadPath = path.resolve(app.getAppPath(), '.vite/build/preload.cjs');
 console.log('preloadPath:', preloadPath);
 
 // __dirname = package.json dir or app.asar in build. works in dev and built app.
 // electron.app.getAppPath() = ../../__dirname (I think .vite/build/__dirname)
 // const RESOURCES_PATH = app.isPackaged
 //   ? path.join(__dirname)
-//   : path.join(__dirname, '..', '..', 'assets'); // starting point: .vite/build/main.js
+//   : path.join(__dirname, '..', '..', 'assets'); // starting point: .vite/build/main.cjs
 const RESOURCES_PATH = __dirname;
 
 const getAssetPath = (...paths: string[]): string => {
@@ -116,15 +93,20 @@ export const createWindow = async () => {
   //   name = windowName;
   // }
   if (isDevelopment) {
-    // https://github.com/MarshallOfSound/electron-devtools-installer/issues/238
-    await installExtension(REACT_DEVELOPER_TOOLS, {
-      loadExtensionOptions: {
-        allowFileAccess: true,
-      },
-    });
+    // Optional tool. The window should still open if it can't be downloaded.
+    try {
+      // https://github.com/MarshallOfSound/electron-devtools-installer/issues/238
+      await installExtension(REACT_DEVELOPER_TOOLS, {
+        loadExtensionOptions: {
+          allowFileAccess: true,
+        },
+      });
+    } catch (err) {
+      logger.warn(`React Developer Tools not installed: ${err}`);
+    }
   }
 
-  const preloadPath = path.join(__dirname, 'preload.js');
+  const preloadPath = path.join(__dirname, 'preload.cjs');
   console.log('preloadPath: ', preloadPath);
   const browserWindowOptions: Electron.BrowserWindowConstructorOptions = {
     titleBarOverlay: true,
@@ -149,7 +131,7 @@ export const createWindow = async () => {
   if (isLinux()) {
     const iconPath = isDevelopment
       ? 'assets/icon.png'
-      : '/usr/share/icons/hicolor/256x256/apps/nice-node.png';
+      : '/usr/share/icons/hicolor/256x256/apps/kind-node.png';
     browserWindowOptions.icon = iconPath;
   }
   mainWindow = new BrowserWindow(browserWindowOptions);
@@ -206,7 +188,7 @@ export const createWindow = async () => {
   });
 
   // Intercepts web requests from the UI an internet and sets origins
-  setCorsForNiceNode(mainWindow);
+  setCorsForKindNode(mainWindow);
 };
 
 /**
@@ -286,7 +268,7 @@ const initialize = () => {
   initNodeManager();
   systemInfo.initialize();
   processExit.initialize();
-  processExit.registerExitHandler(onExit);
+  processExit.registerExitHandler(fullQuit);
   monitor.initialize();
   cronJobs.initialize();
   i18nMain.initialize();

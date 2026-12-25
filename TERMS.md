@@ -2,7 +2,7 @@
 
 Last updated: November 3, 2023
 
-This Terms of Service ("Agreement") is a legal agreement between you ("User" or "you") and NiceNode ("we", "us", or "our"). By accessing or using the NiceNode app or website (the "Services"), you agree to be bound by the terms and conditions of this Agreement, including any additional guidelines and future modifications. If you do not agree to the Agreement, do not use the Services.
+This Terms of Service ("Agreement") is a legal agreement between you ("User" or "you") and KindNode ("we", "us", or "our"). By accessing or using the KindNode app or website (the "Services"), you agree to be bound by the terms and conditions of this Agreement, including any additional guidelines and future modifications. If you do not agree to the Agreement, do not use the Services.
 
 ## 1. License Grant
 
@@ -96,6 +96,6 @@ We may revise this Agreement at any time. Continued use of the Services means yo
 
 ## 22. Contact Us
 
-If you have any questions, please contact us at [support@nicenode.xyz](mailto:support@nicenode.xyz).
+If you have any questions, please contact us by [opening an issue on GitHub](https://github.com/corn-potage/kind-node/issues).
 
 By using the Services, you acknowledge that you have read, understood, and agree to be bound by this Agreement.

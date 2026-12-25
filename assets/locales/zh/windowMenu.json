@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "检查更新...",
-  "AboutNiceNode": "关于NiceNode",
-  "HideNiceNode": "隐藏NiceNode",
+  "AboutKindNode": "关于KindNode",
+  "HideKindNode": "隐藏KindNode",
   "Quit": "退出",
   "Edit": "编辑",
   "Undo": "撤销",
@@ -18,7 +18,7 @@
   "Close": "关闭",
   "Bring All to Front": "全部带到前面",
   "Help": "帮助",
-  "NiceNodeWebsite": "NiceNode 网站",
+  "KindNodeWebsite": "KindNode 网站",
   "ReportAProblem": "报告问题",
   "RemoveAllNodesAndData": "删除所有节点和数据",
   "UninstallPodman": "卸载 Podman",

@@ -55,7 +55,6 @@ import startPodman from './podman/start';
 import { updatePodman } from './podman/update';
 import { checkPorts } from './ports';
 import { getBenchmarks } from './state/benchmark';
-import { getAppClientId } from './state/eventReporting';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
 import {
   getUserNodePackages,
@@ -75,7 +74,6 @@ import {
   getSetIsNotificationsEnabled,
   getSetIsPreReleaseUpdatesEnabled,
   getSettings,
-  setIsEventReportingEnabled,
   setIsOpenOnStartup,
   setNativeThemeSetting,
   setThemeSetting,
@@ -235,7 +233,6 @@ export const initialize = () => {
     return getSetHasSeenAlphaModal(hasSeen);
   });
   ipcMain.handle('getSettings', getSettings);
-  ipcMain.handle('getAppClientId', getAppClientId);
   ipcMain.handle('setLanguage', (_event, languageCode: string) => {
     return onUserChangedLanguage(languageCode);
   });
@@ -252,12 +249,6 @@ export const initialize = () => {
     'getSetIsNotificationsEnabled',
     (_event, isNotificationsEnabled?: boolean) => {
       return getSetIsNotificationsEnabled(isNotificationsEnabled);
-    },
-  );
-  ipcMain.handle(
-    'setIsEventReportingEnabled',
-    (_event, isEventReportingEnabled: boolean) => {
-      return setIsEventReportingEnabled(isEventReportingEnabled);
     },
   );
   ipcMain.handle(

@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/electron/renderer';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
@@ -25,26 +24,9 @@ import {
   sidebarDrag,
 } from './app.css';
 import electron from './electronGlobal';
-import { reportEvent } from './events/reportEvent';
 import { initialize as initializeIpcListeners } from './ipc';
 import './reset.css';
 import { useAppDispatch } from './state/hooks';
-
-async function initializeSentry() {
-  const userSettings = await electron.getSettings();
-  if (
-    userSettings.appIsEventReportingEnabled === null ||
-    userSettings.appIsEventReportingEnabled
-  ) {
-    Sentry.init({
-      dsn: electron.SENTRY_DSN,
-      debug: true,
-    });
-  }
-  reportEvent('OpenApp');
-}
-
-initializeSentry();
 
 const WindowContainer = ({ children }: { children: React.ReactNode }) => {
   return (

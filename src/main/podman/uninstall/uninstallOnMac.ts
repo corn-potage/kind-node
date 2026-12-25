@@ -1,5 +1,4 @@
 import { app } from 'electron';
-import { reportEvent } from '../../events';
 import { execAwait } from '../../execHelper';
 import logger from '../../logger';
 
@@ -17,7 +16,7 @@ const uninstallOnMac = async (): Promise<boolean | { error: string }> => {
       `${userHome}/.local/share/containers`,
       `${userHome}/.config/containers`,
       `${userHome}/.ssh/*podman*`,
-      `${userHome}/.ssh/*nicenode*`,
+      `${userHome}/.ssh/*kindnode*`,
       '/private/etc/paths.d/podman-pkg',
       '/usr/local/podman',
       '/Library/LaunchDaemons/*podman*',
@@ -34,9 +33,6 @@ const uninstallOnMac = async (): Promise<boolean | { error: string }> => {
   } catch (err: any) {
     logger.error(err);
     logger.info('Unable to uninstall podman.');
-    reportEvent('ErrorUninstallPodman', {
-      error: err.toString(),
-    });
     return { error: `Unable to uninstall Podman. ${err}` };
   }
 };

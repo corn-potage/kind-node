@@ -26,14 +26,6 @@ type MockedI18N = {
   use: (plugin: any) => MockedI18N;
 };
 
-vi.mock('@sentry/electron/renderer', () => {
-  return {
-    init: vi.fn(() => {
-      return {};
-    }),
-  };
-});
-
 vi.mock('../../renderer/i18n', () => {
   const i18nMock: MockedI18N = {
     // Mock any other properties or methods if needed

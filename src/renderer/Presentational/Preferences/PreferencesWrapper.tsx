@@ -21,13 +21,11 @@ const PreferencesWrapper = ({
   const [sIsOpenOnStartup, setIsOpenOnStartup] = useState<boolean>();
   const [sIsNotificationsEnabled, setIsNotificationsEnabled] =
     useState<boolean>();
-  const [sIsEventReportingEnabled, setIsEventReportingEnabled] =
-    useState<boolean>();
   const [sIsPreReleaseUpdatesEnabled, setIsPreReleaseUpdatesEnabled] =
     useState<boolean>();
   const [sIsDeveloperModeEnabled, setIsDeveloperModeEnabled] =
     useState<boolean>();
-  const [sNiceNodeVersion, setNiceNodeVersion] = useState<string>();
+  const [sKindNodeVersion, setKindNodeVersion] = useState<string>();
   const [sLanguageSetting, setLanguageSetting] = useState<string>();
   const [hasScrolled, setHasScrolled] = useState(false); // Track if the scroll has occurred
 
@@ -50,8 +48,6 @@ const PreferencesWrapper = ({
       const notificationsSetting =
         userSettings.appIsNotificationsEnabled || false;
       const isOpenAtStartupSetting = userSettings.appIsOpenOnStartup || false;
-      const isEventReportingEnabled =
-        userSettings.appIsEventReportingEnabled || false;
       const isPreReleaseUpdatesEnabled =
         userSettings.appIsPreReleaseUpdatesEnabled || false;
       const isDeveloperModeEnabled =
@@ -60,18 +56,17 @@ const PreferencesWrapper = ({
       setOsIsDarkMode(osIsDarkMode);
       setIsNotificationsEnabled(notificationsSetting);
       setIsOpenOnStartup(isOpenAtStartupSetting);
-      setIsEventReportingEnabled(isEventReportingEnabled);
       setIsPreReleaseUpdatesEnabled(isPreReleaseUpdatesEnabled);
       setIsDeveloperModeEnabled(isDeveloperModeEnabled);
     };
 
-    const getNiceNodeVersion = async () => {
+    const getKindNodeVersion = async () => {
       const debugInfo = await electron.getDebugInfo();
       if (
-        debugInfo?.niceNodeVersion &&
-        typeof debugInfo.niceNodeVersion === 'string'
+        debugInfo?.kindNodeVersion &&
+        typeof debugInfo.kindNodeVersion === 'string'
       ) {
-        setNiceNodeVersion(debugInfo.niceNodeVersion);
+        setKindNodeVersion(debugInfo.kindNodeVersion);
       }
     };
 
@@ -94,7 +89,7 @@ const PreferencesWrapper = ({
       setLanguageSetting(appLanguage);
     };
     getUserSettings();
-    getNiceNodeVersion();
+    getKindNodeVersion();
     getLanguageSetting();
   }, []);
 
@@ -128,12 +123,6 @@ const PreferencesWrapper = ({
         modalOnChangeConfig({
           isNotificationsEnabled,
         });
-      } else if (preference === 'isEventReportingEnabled') {
-        const isEventReportingEnabled = value as boolean;
-        setIsEventReportingEnabled(isEventReportingEnabled);
-        modalOnChangeConfig({
-          isEventReportingEnabled,
-        });
       } else if (preference === 'isPreReleaseUpdatesEnabled') {
         const isPreReleaseUpdatesEnabled = value as boolean;
         setIsPreReleaseUpdatesEnabled(isPreReleaseUpdatesEnabled);
@@ -163,9 +152,8 @@ const PreferencesWrapper = ({
       themeSetting={sThemeSetting}
       osDarkMode={sOsIsDarkMode}
       isOpenOnStartup={sIsOpenOnStartup}
-      version={sNiceNodeVersion}
+      version={sKindNodeVersion}
       isNotificationsEnabled={sIsNotificationsEnabled}
-      isEventReportingEnabled={sIsEventReportingEnabled}
       isPreReleaseUpdatesEnabled={sIsPreReleaseUpdatesEnabled}
       isDeveloperModeEnabled={sIsDeveloperModeEnabled}
       language={sLanguageSetting}

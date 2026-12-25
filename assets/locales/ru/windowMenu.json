@@ -1,7 +1,7 @@
 {
   "CheckForUpdates": "Проверить наличие обновлений...",
-  "AboutNiceNode": "О NiceNode",
-  "HideNiceNode": "Скрыть NiceNode",
+  "AboutKindNode": "О KindNode",
+  "HideKindNode": "Скрыть KindNode",
   "Quit": "Выйти",
   "Edit": "Редактировать",
   "Undo": "Отмена",
@@ -18,7 +18,7 @@
   "Close": "Закрыть",
   "Bring All to Front": "На передний план",
   "Help": "Помощь",
-  "NiceNodeWebsite": "Веб-сайт NiceNode",
+  "KindNodeWebsite": "Веб-сайт KindNode",
   "ReportAProblem": "Сообщить о проблеме",
   "RemoveAllNodesAndData": "Удалить все узлы и данные",
   "UninstallPodman": "Удалить Podman",

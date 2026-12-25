@@ -33,7 +33,6 @@ export type Preference =
   | 'theme'
   | 'isOpenOnStartup'
   | 'isNotificationsEnabled'
-  | 'isEventReportingEnabled'
   | 'isPreReleaseUpdatesEnabled'
   | 'isDeveloperModeEnabled'
   | 'language';
@@ -42,7 +41,6 @@ export interface PreferencesProps {
   isOpenOnStartup?: boolean;
   osDarkMode?: boolean;
   isNotificationsEnabled?: boolean;
-  isEventReportingEnabled?: boolean;
   isPreReleaseUpdatesEnabled?: boolean;
   isDeveloperModeEnabled?: boolean;
   version?: string;
@@ -55,7 +53,6 @@ const Preferences = ({
   isOpenOnStartup,
   osDarkMode,
   isNotificationsEnabled,
-  isEventReportingEnabled,
   isPreReleaseUpdatesEnabled,
   isDeveloperModeEnabled,
   version,
@@ -223,36 +220,6 @@ const Preferences = ({
         />
       </div>
       <div className={preferenceSection}>
-        <div className={sectionTitle}>{t('Privacy')}</div>
-        <HorizontalLine />
-        <LineLabelSettings
-          items={[
-            {
-              sectionTitle: '',
-              items: [
-                {
-                  label: t('SendErrorEventReports'),
-                  description: `${t('SendErrorEventReportsDescription')}`,
-                  value: (
-                    <Toggle
-                      onText={t('Enabled')}
-                      offText={t('Disabled')}
-                      checked={isEventReportingEnabled}
-                      onChange={(newValue) => {
-                        if (onChange) {
-                          onChange('isEventReportingEnabled', newValue);
-                        }
-                      }}
-                    />
-                  ),
-                  learnMoreLink: 'https://impact.nicenode.xyz',
-                },
-              ],
-            },
-          ]}
-        />
-      </div>
-      <div className={preferenceSection}>
         <div className={sectionTitle}>{t('Advanced')}</div>
         <HorizontalLine />
         <LineLabelSettings
@@ -300,8 +267,7 @@ const Preferences = ({
         />
       </div>
       <div className={versionContainer}>
-        {t('YouAreRunningNiceNode')} {version} {import.meta.env.NICENODE_ENV}
-        {import.meta.env.MP_PROJECT_ENV}
+        {t('YouAreRunningKindNode')} {version} {import.meta.env.KINDNODE_ENV}
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
 {
   "compilerOptions": {
     "target": "ESNext",
-    "module": "nodenext",
+    "module": "ESNext",
     "allowJs": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -11,7 +11,7 @@
     "sourceMap": true,
     "baseUrl": ".",
     "outDir": "dist",
-    "moduleResolution": "nodenext",
+    "moduleResolution": "bundler",
     "resolveJsonModule": true,
 
     "jsx": "react-jsx",
@@ -45,7 +45,7 @@
     // todo: when using electron apis in e2e tests
     "types": [
       "@wdio/globals/types",
-      "wdio-electron-service",
+      "@wdio/electron-service",
       "@wdio/types",
       "mocha"
     ]

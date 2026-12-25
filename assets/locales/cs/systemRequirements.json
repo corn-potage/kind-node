@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Vá počítač je kontrolován s ohledem na doporučené požadavky pro vybraný uzel.",
   "nodeRequirementsUnavailable": "Požadavky nejsou k dispozici. Prosím zkontrolujte to u poskytovatele uzlu.",
   "nodeRequirementsLearnMore": "Dozvědět se více o požadavcích",
-  "ThisSystemDoesNotMeetReqs": "Tento {{systemName}} nesplňuje požadavky systému NiceNode."
+  "ThisSystemDoesNotMeetReqs": "Tento {{systemName}} nesplňuje požadavky systému KindNode."
 }

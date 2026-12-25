@@ -2,7 +2,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useTheme } from '../../../ThemeManager.js';
 import welcomeDm from '../../../assets/images/artwork/welcome-Dm.png';
 import welcomeLm from '../../../assets/images/artwork/welcome-Lm.png';
-import niceNodeIcon from '../../../assets/images/logo/mono.svg';
+import kindNodeIcon from '../../../assets/images/logo/mono.svg';
 import Button from '../Button/Button';
 import Linking from '../Link/Linking';
 import {
@@ -38,12 +38,12 @@ const Splash = ({ onClickGetStarted }: SplashProps) => {
       }}
     >
       <div className={contentContainer}>
-        <img className={iconClass} alt="App logo" src={niceNodeIcon} />
+        <img className={iconClass} alt="App logo" src={kindNodeIcon} />
         <div id="welcome" className={titleFont}>
-          {t('WelcomeToNiceNode')}
+          {t('WelcomeToKindNode')}
         </div>
         <div className={descriptionFont}>
-          {t('WelcomeToNiceNodeDescription')}
+          {t('WelcomeToKindNodeDescription')}
         </div>
         <div className={termsContainer}>
           <div className={termsText}>
@@ -52,7 +52,7 @@ const Splash = ({ onClickGetStarted }: SplashProps) => {
               components={[
                 <Linking
                   key="termsLink"
-                  url="http://nicenode.xyz/terms"
+                  url="https://github.com/corn-potage/kind-node/blob/main/TERMS.md"
                   text={g('Terms')}
                   inline
                   hideIcon
@@ -61,7 +61,7 @@ const Splash = ({ onClickGetStarted }: SplashProps) => {
                 />,
                 <Linking
                   key="privacyLink"
-                  url="http://nicenode.xyz/privacy"
+                  url="https://github.com/corn-potage/kind-node/blob/main/PRIVACY.md"
                   text={g('Privacy')}
                   inline
                   hideIcon

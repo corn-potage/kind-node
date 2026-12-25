@@ -14,7 +14,6 @@ import {
 
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import { getDebugInfoString, getGithubIssueProblemURL } from './debug';
-import { reportEvent } from './events';
 import i18nMain from './i18nMain';
 import logger from './logger';
 import { getFailSystemRequirements } from './minSystemRequirement';
@@ -114,22 +113,21 @@ export default class MenuBuilder {
   // ============================
   buildDarwinTemplate(): MenuItemConstructorOptions[] {
     const subMenuAbout: DarwinMenuItemConstructorOptions = {
-      label: 'NiceNode',
+      label: 'KindNode',
       submenu: [
         {
-          label: t('AboutNiceNode'),
+          label: t('AboutKindNode'),
           selector: 'orderFrontStandardAboutPanel:',
         },
         {
           label: t('CheckForUpdates'),
           click() {
-            reportEvent('UserCheckForUpdateNN');
             checkForUpdates(true);
           },
         },
         { type: 'separator' },
         {
-          label: t('HideNiceNode'),
+          label: t('HideKindNode'),
           accelerator: 'Command+H',
           selector: 'hide:',
         },
@@ -221,9 +219,9 @@ export default class MenuBuilder {
       label: t('Help'),
       submenu: [
         {
-          label: t('NiceNodeWebsite'),
+          label: t('KindNodeWebsite'),
           click() {
-            shell.openExternal('https://nicenode.xyz');
+            shell.openExternal('https://github.com/corn-potage/kind-node');
           },
         },
         { type: 'separator' },
@@ -338,12 +336,11 @@ export default class MenuBuilder {
   buildDefaultTemplate() {
     const templateDefault = [
       {
-        label: 'NiceNode',
+        label: 'KindNode',
         submenu: [
           {
             label: t('CheckForUpdates'),
             click() {
-              reportEvent('UserCheckForUpdateNN');
               checkForUpdates(true);
             },
           },
@@ -402,9 +399,9 @@ export default class MenuBuilder {
         label: t('Help'),
         submenu: [
           {
-            label: t('NiceNodeWebsite'),
+            label: t('KindNodeWebsite'),
             click() {
-              shell.openExternal('https://nicenode.xyz');
+              shell.openExternal('https://github.com/corn-potage/kind-node');
             },
           },
           {

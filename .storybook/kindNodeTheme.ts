@@ -1,5 +1,4 @@
-import { create } from '@storybook/theming/create';
-import { processes } from 'systeminformation';
+import { create } from 'storybook/theming/create';
 
 let brandUrl = 'https://nndesign.netlify.app/'
 if(process.env.NODE_ENV === 'development') {
@@ -8,8 +7,7 @@ if(process.env.NODE_ENV === 'development') {
 
 export default create({
   base: 'dark',
-  brandTitle: 'NiceNode UI Components',
+  brandTitle: 'KindNode UI Components',
   brandUrl,
-  brandImage: 'https://www.nicenode.xyz/favicon.png',
   brandTarget: '_self',
 });

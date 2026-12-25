@@ -52,7 +52,7 @@ ipcRenderer.on(
           ]
         : []),
       {
-        name: 'Open NiceNode',
+        name: 'Open KindNode',
         action: () => ipcRenderer.send('show-main-window'),
       },
       { name: 'Quit', action: () => ipcRenderer.send('quit-app') },

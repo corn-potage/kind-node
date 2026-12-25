@@ -7,11 +7,11 @@ import { getInstalledPodmanVersion } from './podman/install/install';
 import { getOperatingSystemInfo } from './systemInfo.js';
 
 export default async function getDebugInfo() {
-  let niceNodeVersion = app.getVersion();
+  let kindNodeVersion = app.getVersion();
   const podmanVersion = await getInstalledPodmanVersion();
 
   if (process.env.NODE_ENV === 'development') {
-    niceNodeVersion = `Dev-${niceNodeVersion}`;
+    kindNodeVersion = `Dev-${kindNodeVersion}`;
   }
 
   const { distro, release } = await getOperatingSystemInfo();
@@ -26,16 +26,16 @@ export default async function getDebugInfo() {
     freeMemory: os.freemem(),
     totalMemory: os.totalmem(),
     podmanVersion,
-    niceNodeVersion,
+    kindNodeVersion,
   };
 }
 
 const getDebugInfoShort = async () => {
-  let niceNodeVersion = app.getVersion();
+  let kindNodeVersion = app.getVersion();
   const podmanVersion = await getInstalledPodmanVersion();
 
   if (process.env.NODE_ENV === 'development') {
-    niceNodeVersion = `Dev-${niceNodeVersion}`;
+    kindNodeVersion = `Dev-${kindNodeVersion}`;
   }
 
   const { distro, release } = await getOperatingSystemInfo();
@@ -48,7 +48,7 @@ const getDebugInfoShort = async () => {
     arch: getArch(),
     totalMemory: os.totalmem(),
     podmanVersion,
-    niceNodeVersion,
+    kindNodeVersion,
   };
 };
 
@@ -75,11 +75,11 @@ export const getDebugInfoShortString = async () => {
 };
 
 export const getGithubIssueProblemURL = async () => {
-  const url = new URL('https://github.com/NiceNode/nice-node/issues/new');
+  const url = new URL('https://github.com/corn-potage/kind-node/issues/new');
   const debugInfo = await getDebugInfoShortString();
   url.searchParams.set(
     'body',
-    `Problem description\n-\n<!-- Describe your problem on the next line! Thank you -->\n\n\nFor NiceNode developers\n-\n${debugInfo}`,
+    `Problem description\n-\n<!-- Describe your problem on the next line! Thank you -->\n\n\nFor KindNode developers\n-\n${debugInfo}`,
   );
   return url.toString();
 };

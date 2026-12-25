@@ -23,5 +23,5 @@
   "nodeRequirementsDefaultDescription": "Ihr Computer wird mit den empfohlenen Anforderungen für den ausgewählten Knoten überprüft.",
   "nodeRequirementsUnavailable": "Die Anforderungen sind nicht verfügbar. Bitte überprüfen Sie beim Knotenanbieter.",
   "nodeRequirementsLearnMore": "Mehr über die Anforderungen erfahren",
-  "ThisSystemDoesNotMeetReqs": "Dieses {{systemName}} erfüllt nicht die Systemanforderungen von NiceNode."
+  "ThisSystemDoesNotMeetReqs": "Dieses {{systemName}} erfüllt nicht die Systemanforderungen von KindNode."
 }

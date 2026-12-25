@@ -82,7 +82,7 @@ export const Banner = ({
       setDescription(g('PodmanLoading'));
       setLoading(true);
     } else if (updateAvailable) {
-      console.log('update nice node!');
+      console.log('update kind node!');
     }
 
     if (onClick) {

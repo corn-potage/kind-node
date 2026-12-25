@@ -10,14 +10,28 @@ import {
   it,
   vi,
 } from 'vitest';
-// import { render } from "@testing-library/react";
 import { render } from './text-utils';
-
-console.log('hello');
 
 import App from '../../renderer/App';
 
 vi.mock('../../renderer/electronGlobal');
+vi.mock('../../renderer/state/network', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../renderer/state/network')>()),
+  useGetNetworkConnectedQuery: () => ({ data: { isConnected: true } }),
+}));
+
+// The provider starts network detection as soon as services.ts is imported.
+vi.mock('../../renderer/ethers', () => ({
+  ethers: {
+    providers: {
+      JsonRpcProvider: class {
+        async getNetwork() {
+          return { chainId: 1, name: 'homestead' };
+        }
+      },
+    },
+  },
+}));
 
 type MockedI18N = {
   t: (key: string) => string;

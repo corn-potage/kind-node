@@ -31,10 +31,9 @@ jobs:
         run: |
           npm run lint
 
-      # - name: npm exec tsc
-      #   run: |
-      #     npm exec tsc --verbose
-
       - name: npm test
         run: |
           npm run test
+
+      - name: Check TypeScript against the temporary baseline
+        run: npm run typecheck:baseline

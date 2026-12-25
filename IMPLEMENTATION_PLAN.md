@@ -36,7 +36,7 @@ changing code.
 
 | Phase | Work | Priority | Status |
 | --- | --- | --- | --- |
-| 0 | Development baseline and CI | Foundation | Pending |
+| 0 | Development baseline and CI | Foundation | Verified locally |
 | 1 | Storage safety | P0 | Pending |
 | 2 | Node lifecycle correctness | P0 | Pending |
 | 3 | Security hardening | P0 | Pending |
@@ -52,13 +52,13 @@ release tests must be resolved before another public build is distributed.
 
 ## Phase 0 — Development baseline and CI
 
-- [ ] Reproduce `npm test`, `npm run lint` and the TypeScript check.
-- [ ] Record the commit, environment and existing diagnostics.
-- [ ] Add CI type checking with a temporary baseline that prevents new
+- [x] Reproduce `npm test`, `npm run lint` and the TypeScript check.
+- [x] Record the commit, environment and existing diagnostics.
+- [x] Add CI type checking with a temporary baseline that prevents new
   diagnostics while the existing backlog is reduced.
-- [ ] Establish test fixtures for container commands, persisted state,
+- [x] Establish test fixtures for container commands, persisted state,
   temporary storage and mocked RPC/HTTP responses.
-- [ ] Review the product documentation, benchmark and Storybook branches.
+- [x] Review the product documentation, benchmark and Storybook branches.
   Integrate applicable changes separately and preserve user work.
 
 At the review baseline, 35 backend tests and one frontend test passed,
@@ -67,6 +67,24 @@ Ethereum sync was not run.
 
 **Exit criteria** — Reproducible checks and a safe test environment are in
 place. CI reports regressions without concealing existing errors.
+
+### Phase 0 verification
+
+- Reproduced on `86b9898a12b21cc2f3ced182a11fe7f7808df3ce` with macOS
+  27.3 arm64, Node 24.24.0, npm 11.21.3 and TypeScript 5.9.3. The original
+  36 tests passed. Biome flagged an unused suppression at
+  `ClientCard.tsx:224`. The full `tsc --noEmit` check exited 2 with the
+  124 errors recorded in `scripts/typescript-baseline.json`.
+- Reviewed the Ethereum-first product guidance and Storybook PR #6. Both
+  were integrated in the PR base at `a0056c0`, eight commits after the
+  initial review. The updated source files produced the same diagnostics.
+  The Mac benchmark at `28d672a` removes fixed-name resources during cleanup.
+  Keep it separate until resource ownership is verified. No benchmark,
+  Storybook browser run or mainnet sync was performed.
+- In a temporary copy, replacing an existing error with a new one kept the
+  count at 124 and correctly failed the CI check. The unit tests use mocked
+  container and network responses and temporary on-disk state. Ubuntu CI
+  remains to be verified on a pull request.
 
 ## Phase 1 — Storage safety
 
@@ -290,3 +308,4 @@ real hardware qualification in progress notes.
 | Reviewed change or milestone | Verification | Remaining work |
 | --- | --- | --- |
 | Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |
+| Phase 0 development baseline | 39 unit tests passed, one existing lint warning, 124 matching TypeScript diagnostics | Verify Ubuntu CI and begin Phase 1 directory safety |

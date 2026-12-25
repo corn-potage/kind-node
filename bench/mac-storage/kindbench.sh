@@ -343,6 +343,9 @@ fio_summarize() {   # json-file -> "rr_iops,fsync_iops,fsync_p99_ms,mixed_iops,s
 
 disk_one() {
   local setup="$1" rep direct out label row
+  if [ "$setup" = native ] && ! have fio; then
+    warn "skipping native: fio not installed (brew install fio)"; return 0
+  fi
   write_fio_job
   engine_up "$setup"
   label="$(engine_label "$setup")"

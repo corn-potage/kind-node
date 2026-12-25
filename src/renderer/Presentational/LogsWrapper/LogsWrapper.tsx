@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LogWithMetadata } from '../../../main/util/nodeLogUtils';
 import electron from '../../electronGlobal';
+import { subscribeToChannel } from '../../ipc';
 import { useAppSelector } from '../../state/hooks';
 import { selectSelectedNodeId } from '../../state/node';
 
@@ -21,10 +22,10 @@ const LogsWrapper = () => {
       });
     };
     console.log('LogsWrapper: isOpen. Listening for logs.');
-    electron.ipcRenderer.on(CHANNELS.nodeLogs, nodeLogsListener);
+    const unsubscribe = subscribeToChannel(CHANNELS.nodeLogs, nodeLogsListener);
     return () => {
       setLogs([]);
-      electron.ipcRenderer.removeAllListeners(CHANNELS.nodeLogs);
+      unsubscribe();
     };
   }, []);
 

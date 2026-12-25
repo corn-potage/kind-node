@@ -62,8 +62,14 @@ export const runCommand = async (command: string, log?: boolean) => {
 const watchPodmanEvents = async () => {
   logger.info('Starting podmanWatchProcess');
 
-  // podmanWatchProcess is killed if (killed || exitCode === null)
-  if (podmanWatchProcess && !podmanWatchProcess.killed) {
+  // A watcher that exited on its own (for example when the Podman VM
+  // restarted) is not "killed", so check that it is still running.
+  if (
+    podmanWatchProcess &&
+    !podmanWatchProcess.killed &&
+    podmanWatchProcess.exitCode === null &&
+    podmanWatchProcess.signalCode === null
+  ) {
     logger.debug('podmanWatchProcess process already running');
     return;
   }

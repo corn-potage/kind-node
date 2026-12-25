@@ -11,6 +11,7 @@ import type { Settings } from '../main/state/settings';
 import { darkTheme, lightTheme } from './Generics/redesign/theme.css';
 import type { ThemeSetting } from './Presentational/Preferences/Preferences';
 import electron from './electronGlobal';
+import { subscribeToChannel } from './ipc';
 import { useGetSettingsQuery } from './state/settingsService';
 import { background } from './themeManager.css';
 
@@ -76,10 +77,7 @@ const ThemeManager = ({ children }: Props) => {
 
   useEffect(() => {
     console.log('theme: listenForThemeChanges');
-    electron.ipcRenderer.on(CHANNELS.theme, onThemeChange);
-    return () => {
-      electron.ipcRenderer.removeListener(CHANNELS.theme, onThemeChange);
-    };
+    return subscribeToChannel(CHANNELS.theme, onThemeChange);
   }, [onThemeChange]);
 
   return (

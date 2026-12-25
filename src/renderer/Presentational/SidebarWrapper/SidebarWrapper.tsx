@@ -10,6 +10,7 @@ import type { NodeId } from 'src/common/node.js';
 import { CHANNELS } from '../../../main/messenger';
 import type { NotificationItemProps } from '../../Generics/redesign/NotificationItem/NotificationItem';
 import electron from '../../electronGlobal';
+import { subscribeToChannel } from '../../ipc';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal.js';
 import { useGetNetworkConnectedQuery } from '../../state/network';
@@ -104,25 +105,16 @@ export const SidebarWrapper = forwardRef<HTMLDivElement>((_, ref) => {
   }, []);
 
   useEffect(() => {
-    electron.ipcRenderer.on(CHANNELS.notifications, onNotificationChange);
-    electron.ipcRenderer.on(CHANNELS.openPodmanModal, onOpenPodmanModal);
-    electron.ipcRenderer.on(
-      CHANNELS.openNodePackageScreen,
-      onOpenNodePackageScreen,
-    );
-    return () => {
-      electron.ipcRenderer.removeListener(
-        CHANNELS.notifications,
-        onNotificationChange,
-      );
-      electron.ipcRenderer.removeListener(
-        CHANNELS.openPodmanModal,
-        onOpenPodmanModal,
-      );
-      electron.ipcRenderer.removeListener(
+    const unsubscribers = [
+      subscribeToChannel(CHANNELS.notifications, onNotificationChange),
+      subscribeToChannel(CHANNELS.openPodmanModal, onOpenPodmanModal),
+      subscribeToChannel(
         CHANNELS.openNodePackageScreen,
         onOpenNodePackageScreen,
-      );
+      ),
+    ];
+    return () => {
+      for (const unsubscribe of unsubscribers) unsubscribe();
     };
   }, [onNotificationChange, onOpenPodmanModal, onOpenNodePackageScreen]);
 

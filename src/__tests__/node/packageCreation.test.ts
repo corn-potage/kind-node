@@ -30,15 +30,14 @@ vi.mock('../../main/podman/removal', () => ({}));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
 vi.mock('../../main/state/notifications', () => ({}));
-vi.mock('../../main/util/jwtSecrets', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../../main/util/jwtSecrets')>();
-  return { ...actual, createJwtSecretAtDirs: vi.fn() };
-});
+vi.mock('../../main/util/jwtSecrets', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createJwtSecretAtDirs: vi.fn(),
+}));
 vi.mock('../../main/state/nodes', () => ({
   getNode: (id: string) => nodes.get(id),
   getNodes: () => [...nodes.values()],
-  getNodeBySpecId: () => undefined,
+  getNodeBySpecId: (): Node | undefined => undefined,
   addNode: (node: Node) => nodes.set(node.id, node),
   updateNode: (node: Node) => nodes.set(node.id, node),
   removeNode: (id: string) => {

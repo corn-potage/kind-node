@@ -409,7 +409,7 @@ describe('container events', () => {
 
   test('are ignored while an operation on the node is pending', async () => {
     createPackage(NodeStatus.running);
-    const stop = deferred<boolean>();
+    const stop = deferred<true>();
     vi.mocked(stopPodmanNode).mockReturnValueOnce(stop.promise);
     const stopping = stopNode('geth', NodeStoppedBy.user);
     await tick();

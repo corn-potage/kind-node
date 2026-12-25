@@ -89,12 +89,26 @@ const updateAllNodeMetrics = async () => {
   }
 };
 
+let isPolling = false;
+
+/** Skips a poll while the previous one, such as a slow disk scan, runs. */
+const pollMetrics = async () => {
+  if (isPolling) return;
+  isPolling = true;
+  try {
+    await updateAllNodeMetrics();
+  } catch (err) {
+    logger.error('Unable to poll container metrics', err);
+  } finally {
+    isPolling = false;
+  }
+};
+
 export const initialize = () => {
-  updateAllNodeMetrics();
-  monitoringInterval = setInterval(
-    updateAllNodeMetrics,
-    METRICS_POLLING_INTERVAL,
-  );
+  // Safe to call again: never leave a second interval running.
+  clearInterval(monitoringInterval);
+  pollMetrics();
+  monitoringInterval = setInterval(pollMetrics, METRICS_POLLING_INTERVAL);
 };
 
 export const onExit = () => {

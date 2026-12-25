@@ -51,7 +51,8 @@ declare global {
   interface Window {
     electron: {
       ipcRenderer: {
-        on(channel: string, func: (...args: any[]) => void): void;
+        /** Returns a function that removes this subscription. */
+        on(channel: string, func: (...args: any[]) => void): () => void;
         once(channel: string, func: (...args: any[]) => void): void;
         removeListener(
           channel: string,

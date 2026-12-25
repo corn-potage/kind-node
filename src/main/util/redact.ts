@@ -58,6 +58,12 @@ const SENSITIVE_KEY = new RegExp(`^${SENSITIVE_NAME}$`, 'iu');
 export const redactValue = (value: unknown, depth = 0): unknown => {
   if (depth > 20) return REDACTED;
   if (typeof value === 'string') return redactText(value);
+  if (value instanceof Error) {
+    const copy = new Error(redactText(value.message));
+    copy.name = value.name;
+    copy.stack = value.stack ? redactText(value.stack) : undefined;
+    return copy;
+  }
   if (Array.isArray(value)) {
     return value.map((entry) => redactValue(entry, depth + 1));
   }

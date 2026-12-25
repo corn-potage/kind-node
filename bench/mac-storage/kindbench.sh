@@ -96,10 +96,40 @@ free_gb() { df -g "$1" | awk 'NR==2 {print $4}'; }
 
 podman_root() { echo "$KB_HOME/podman-$1"; }
 
+# The installer's krunkit only looks for libkrun in /opt/podman/lib and
+# /opt/homebrew/lib, so unpacked anywhere else it aborts at launch. Add an rpath
+# to the lib folder next to it and re-sign it locally (ad hoc) with the same
+# entitlements krunkit ships with upstream.
+podman_patch_krunkit() {   # root bindir
+  local root="$1" k="$2/krunkit"
+  [ -f "$k" ] || return 0
+  [ -f "$root/krunkit-patched" ] && return 0
+  have install_name_tool || die "needs Apple's command line tools for Podman 6 (run: xcode-select --install)"
+  if ! otool -l "$k" | grep '@executable_path/../lib' >/dev/null; then
+    install_name_tool -add_rpath "@executable_path/../lib" "$k" 2>/dev/null
+  fi
+  cat > "$root/krunkit.entitlements" <<'EOF2'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.hypervisor</key><true/>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>
+EOF2
+  codesign --force --sign - --entitlements "$root/krunkit.entitlements" "$k" 2>/dev/null \
+    || die "could not re-sign $k"
+  touch "$root/krunkit-patched"
+}
+
 podman_install() {   # version
   local ver="$1" root pkg bindir
   root="$(podman_root "$ver")"
-  if [ -f "$root/bindir" ] && [ -x "$(cat "$root/bindir")/podman" ]; then return 0; fi
+  if [ -f "$root/bindir" ] && [ -x "$(cat "$root/bindir")/podman" ]; then
+    podman_patch_krunkit "$root" "$(cat "$root/bindir")"
+    return 0
+  fi
   mkdir -p "$root"
   pkg="$root/podman-installer-macos-arm64.pkg"
   log "downloading Podman $ver (official installer, unpacked locally, not installed)"
@@ -109,6 +139,7 @@ podman_install() {   # version
   bindir="$(dirname "$(find "$root/x" -type f -path '*/bin/podman' | head -1)")"
   [ -x "$bindir/podman" ] || die "could not find podman inside the Podman $ver installer"
   echo "$bindir" > "$root/bindir"
+  podman_patch_krunkit "$root" "$bindir"
 }
 
 podman_machine_name() { echo "kb-$(echo "$1" | sed 's/-shared$//; s/-vm$//')"; }  # kb-podman54, kb-podman61-applehv

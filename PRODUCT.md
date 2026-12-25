@@ -1,6 +1,6 @@
 # PRODUCT.md
 
-What KindNode is for, who it serves, and which product decisions are still
+What KindNode is for, who it serves, what has been decided and what is still
 open. This is a working draft: items marked **Open** are not decided, and the
 "Suggestion" under each is only a starting point.
 
@@ -70,41 +70,24 @@ Early findings that shape this milestone:
 - Becoming a general-purpose container manager.
 - Collecting any user data.
 
+## Decisions
+
+- **Audience:** v1 is for hobbyists who want their own node.
+- **Platforms:** the first milestone is Linux and macOS. Windows is not part
+  of it.
+- **Layer 2 nodes:** hidden for now. The bundled specs (Base, Optimism,
+  Arbitrum, Starknet via Pathfinder and others) stay in the repo but don't
+  appear in the app.
+- **Price:** v1 is free. No paid features for now.
+
 ## Open questions
 
-### Who is v1 for? — Open
+### Non-Ethereum services — Open
 
-Options: hobbyists who want their own node; home stakers running validators;
-developers who want a local RPC.
+The bundled specs also include services that aren't Ethereum nodes (Farcaster
+Hubble, Home Assistant, Minecraft).
 
-Suggestion: hobbyists first. They were most of NiceNode's users, and they need
-a node that syncs rather than validator tooling. Staking can come later.
-
-### Is Windows needed for v1? — Open
-
-The first milestone names Linux and macOS. Windows adds a third VM setup to
-debug and test.
-
-Suggestion: leave Windows out of v1 and revisit once sync is reliable on Linux
-and macOS. Keep the existing Windows code working where it costs little.
-
-### Do Layer 2 nodes stay? — Open
-
-The bundled specs include several Layer 2 nodes (Base, Optimism, Arbitrum,
-Starknet via Pathfinder, and others) and some non-Ethereum services (Farcaster
-Hubble, Home Assistant, Minecraft). Each one is more to keep updated and test.
-
-Suggestion: hide Layer 2 and non-Ethereum nodes from the add-node flow for v1,
-without deleting the specs, and decide later per node whether to bring it
-back.
-
-### Free only, or paid services later? — Open
-
-Options: free and open source only; a free open-source app plus optional paid
-services later (for example alerts, remote monitoring, support).
-
-Suggestion: keep v1 completely free with no paid features, and revisit only
-once there is an active user base.
+Suggestion: hide them along with Layer 2 nodes, so v1 is only about Ethereum.
 
 ### Which backend runs the clients? — Open
 

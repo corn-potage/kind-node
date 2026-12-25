@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isNodePackageHiddenFromAddNode } from '../../../common/hiddenNodes';
 import type { NodePackageLibrary } from '../../../main/state/nodeLibrary.js';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
 import SelectCard from '../../Generics/redesign/SelectCard/SelectCard';
@@ -114,6 +115,15 @@ const AddNode = ({
     }
   }, [sSelectedNode, onChange]);
 
+  const hasOtherNodeTypes =
+    nodePackageLibrary !== undefined &&
+    Object.values(nodePackageLibrary).some(
+      (nodeOption) =>
+        !isNodePackageHiddenFromAddNode(nodeOption) &&
+        (nodeOption?.category.includes('utility') ||
+          nodeOption?.category.includes('gaming')),
+    );
+
   if (sHasSeenAlphaModal === false && !alphaModalRendered) {
     dispatch(
       setModalState({
@@ -140,6 +150,7 @@ const AddNode = ({
           Object.keys(nodePackageLibrary).map((nodePackageId) => {
             const nodeOption = nodePackageLibrary[nodePackageId];
             if (
+              isNodePackageHiddenFromAddNode(nodeOption) ||
               nodeOption?.category.includes('utility') ||
               nodeOption?.category.includes('gaming')
             ) {
@@ -166,18 +177,23 @@ const AddNode = ({
 
       {/* Other options are default hidden by a dropdown */}
       {/* Todo: this should be named "Show more options" */}
-      <DropdownLink
-        text={`${
-          isOptionsOpen ? t('HideOtherNodeTypes') : t('ShowOtherNodeTypes')
-        }`}
-        onClick={() => setIsOptionsOpen(!isOptionsOpen)}
-        isDown={!isOptionsOpen}
-      />
-      {isOptionsOpen && (
+      {hasOtherNodeTypes && (
+        <DropdownLink
+          text={`${
+            isOptionsOpen ? t('HideOtherNodeTypes') : t('ShowOtherNodeTypes')
+          }`}
+          onClick={() => setIsOptionsOpen(!isOptionsOpen)}
+          isDown={!isOptionsOpen}
+        />
+      )}
+      {hasOtherNodeTypes && isOptionsOpen && (
         <div style={{ width: '100%' }}>
           {nodePackageLibrary &&
             Object.keys(nodePackageLibrary).map((nodePackageId) => {
               const nodeOption = nodePackageLibrary[nodePackageId];
+              if (isNodePackageHiddenFromAddNode(nodeOption)) {
+                return null;
+              }
               if (
                 nodeOption?.category.includes('utility') ||
                 nodeOption?.category.includes('gaming')

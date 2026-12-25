@@ -81,6 +81,8 @@ Early findings that shape this milestone:
 - **Non-Ethereum apps:** hidden for now. Farcaster, Home Assistant and
   Minecraft specs stay in the repo but don't appear in the app.
 - **Price:** v1 is free. No paid features for now.
+- **Direction:** stabilize Ethereum first. Once Ethereum nodes are stable,
+  more Ethereum-related nodes may be added back.
 
 ## Open questions
 

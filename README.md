@@ -4,6 +4,8 @@ Run a node at home, the easy way.
 
 Set up an Ethereum node in no-time on every modern computer without any technical knowledge (coming soon).
 
+<img width="1164" alt="Application Window Dark" src="https://github.com/NiceNode/nice-node/assets/3721291/835ced91-3a2f-4be6-a30e-11dd025fa20e">
+
 **Experimental.** I’m working on KindNode in my spare time. The first milestone is a complete, repeatable sync on Linux and macOS. I haven’t committed to a release date or a support schedule.
 
 ## Origins and license

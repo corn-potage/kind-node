@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type Node from '../common/node';
 import {
   type NodeId,
@@ -5,6 +7,7 @@ import {
   NodeStatus,
   NodeStoppedBy,
   createNode,
+  getContainerName,
   isDockerNode,
 } from '../common/node';
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
@@ -16,7 +19,12 @@ import type {
 
 import type { NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
-import { deleteDisk, getNodesDirPath, makeNodeDir } from './files';
+import {
+  assertNodeStorageCanBeDeleted,
+  checkAndOrCreateDir,
+  createNodeStorage,
+  deleteNodeStorageDirectory,
+} from './files';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { initialize as initNodeLibrary } from './nodeLibraryManager';
@@ -28,12 +36,16 @@ import {
   getContainerDetails,
   initialize as initDocker,
   onExit as onExitDocker,
-  removePodmanNode,
   startPodmanNode,
   stopPodmanNode,
 } from './podman/podman';
+import {
+  assertPodmanStorageUnused,
+  removePodmanNodeForStorage,
+} from './podman/removal';
 import { checkNodePortsAndNotify } from './ports';
 import { getNodeLibrary } from './state/nodeLibrary';
+import { getNodePackages } from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
@@ -44,17 +56,14 @@ export const addNode = async (
   storageLocation?: string,
   initialConfigFromUser?: ConfigValuesMap,
 ): Promise<Node> => {
-  // use a timestamp postfix so the user can add multiple nodes of the same name
-  const utcTimestamp = Math.floor(Date.now() / 1000);
-  const dataDir = await makeNodeDir(
-    `${nodeSpec.specId}-${utcTimestamp}`,
-    storageLocation ?? getNodesDirPath(),
-  );
+  const id = randomUUID();
+  const storage = await createNodeStorage(id, storageLocation);
+  const { dataDir } = storage;
   // We really do not want to have conditionals for specific nodes, however,
   //  this is justified as we iterate quickly for funding and prove NN works
   if (nodeSpec.specId === 'hubble') {
-    await makeNodeDir('hub', dataDir);
-    await makeNodeDir('rocks', dataDir);
+    await checkAndOrCreateDir(path.join(dataDir, 'hub'));
+    await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
   }
   console.log('adding node with dataDir: ', dataDir);
   console.log(
@@ -62,7 +71,7 @@ export const addNode = async (
     initialConfigFromUser,
   );
   const nodeRuntime: NodeRuntime = {
-    dataDir,
+    ...storage,
     usage: {
       diskGBs: [],
       memoryBytes: [],
@@ -71,6 +80,7 @@ export const addNode = async (
     },
   };
   const node: Node = createNode({
+    id,
     spec: nodeSpec,
     runtime: nodeRuntime,
     initialConfigFromUser,
@@ -111,7 +121,28 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
   return '';
 };
 
-export const startNode = async (nodeId: NodeId) => {
+const activeNodeOperations = new Set<NodeId>();
+
+/** Start, stop and data removal cannot overlap for the same node. */
+export const withNodeOperations = async <T>(
+  nodeIds: NodeId[],
+  operation: () => Promise<T>,
+): Promise<T> => {
+  if (nodeIds.some((id) => activeNodeOperations.has(id))) {
+    throw new Error('A node operation is in progress. Wait and try again.');
+  }
+  for (const id of nodeIds) activeNodeOperations.add(id);
+  try {
+    return await operation();
+  } finally {
+    for (const id of nodeIds) activeNodeOperations.delete(id);
+  }
+};
+
+export const startNode = (nodeId: NodeId) =>
+  withNodeOperations([nodeId], () => startNodeUnlocked(nodeId));
+
+const startNodeUnlocked = async (nodeId: NodeId) => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
 
@@ -137,7 +168,10 @@ export const startNode = async (nodeId: NodeId) => {
   }
 };
 
-export const stopNode = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
+export const stopNode = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
+  withNodeOperations([nodeId], () => stopNodeUnlocked(nodeId, stoppedBy));
+
+const stopNodeUnlocked = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to stop node ${nodeId}. Node not found.`);
 
@@ -169,53 +203,138 @@ export const resetNodeConfig = (nodeId: NodeId) => {
   nodeStore.updateNode(existingNode);
 };
 
-export const deleteNodeStorage = async (nodeId: NodeId) => {
-  const node = nodeStore.getNode(nodeId);
-  const nodeDataDirPath = node.runtime.dataDir;
-  const deleteDiskResult = await deleteDisk(nodeDataDirPath);
-  logger.info(`Remove node deleteDiskResult ${deleteDiskResult}`);
-  return deleteDiskResult;
+export type RemovalOptions = {
+  isDeleteStorage: boolean;
+  expectedStoragePaths?: string[];
 };
 
-export const removeNode = async (
-  nodeId: NodeId,
-  options: { isDeleteStorage: boolean },
-): Promise<Node> => {
-  // todo: check if node can be removed. Is it stopped?
-  // todo: stop & remove container
-  logger.info(
-    `Remove node ${nodeId} and delete storage? ${options.isDeleteStorage}`,
-  );
-  try {
-    // Only users remove nodes
-    await stopNode(nodeId, NodeStoppedBy.user);
-  } catch (err) {
-    logger.info(
-      'Unable to stop the node before removing. Continuing with removal.',
+type StorageRecord = Pick<Node, 'id' | 'runtime'>;
+
+export const assertExpectedStoragePaths = (
+  records: StorageRecord[],
+  expectedPaths?: string[],
+) => {
+  if (expectedPaths === undefined) {
+    throw new Error('Confirm the storage paths before trying again.');
+  }
+  const expected = new Set(expectedPaths);
+  const actual = new Set(records.map(({ runtime }) => runtime.dataDir));
+  if (
+    expected.size !== actual.size ||
+    [...actual].some((p) => !expected.has(p))
+  ) {
+    throw new Error(
+      'The storage paths changed. Reopen the removal dialog and confirm the current paths.',
     );
   }
-  const node = nodeStore.getNode(nodeId);
-  node.status = NodeStatus.removing;
-  nodeStore.updateNode(node);
+};
 
-  // if docker, remove container
-  if (isDockerNode(node)) {
-    try {
-      const isDockerRemoved = await removePodmanNode(node);
-      logger.info(`isDockerRemoved ${isDockerRemoved}`);
-    } catch (err) {
-      logger.error(err);
-      // todo: try to remove container with same name?
+const getOtherStoragePaths = (ownerId: NodeId) => {
+  const packages = getNodePackages().filter(Boolean);
+  const nodes = nodeStore.getNodes().filter(Boolean);
+  const nodeIds = new Set(nodes.map(({ id }) => id));
+  const storedServices = packages.flatMap(({ services }) =>
+    services.flatMap(({ node }) =>
+      node && !nodeIds.has(node.id) ? [node] : [],
+    ),
+  );
+  return [...nodes, ...packages, ...storedServices]
+    .filter(({ id }) => id !== ownerId)
+    .map(({ runtime }) => runtime.dataDir);
+};
+
+export const assertOwnedStorageCanBeDeleted = (record: StorageRecord) =>
+  assertNodeStorageCanBeDeleted(
+    record.id,
+    record.runtime,
+    getOtherStoragePaths(record.id),
+  );
+
+export const deleteOwnedStorage = async (record: StorageRecord) => {
+  try {
+    await deleteNodeStorageDirectory(
+      record.id,
+      record.runtime,
+      getOtherStoragePaths(record.id),
+    );
+  } catch (error) {
+    throw new Error(
+      `Could not delete storage at ${record.runtime.dataDir}. Check that the folder is accessible, then retry. ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
+  }
+};
+
+/** Caller must hold this node's operation lock. */
+export const prepareNodeForRemoval = async (node: Node) => {
+  const persist = () => {
+    if (nodeStore.getNode(node.id)) nodeStore.updateNode(node);
+  };
+  node.stoppedBy = NodeStoppedBy.user;
+  node.status = NodeStatus.stopping;
+  persist();
+  try {
+    if (isDockerNode(node)) {
+      const containerName = getContainerName(node);
+      const knownIds = new Set(node.runtime.processIds ?? []);
+      if (
+        nodeStore
+          .getNodes()
+          .some(
+            (other) =>
+              other &&
+              other.id !== node.id &&
+              isDockerNode(other) &&
+              (getContainerName(other) === containerName ||
+                other.runtime.processIds?.some((id) => knownIds.has(id))),
+          )
+      ) {
+        throw new Error('Another node references the same Podman container.');
+      }
+      await removePodmanNodeForStorage(node);
+    } else if (node.lastStartedTimestampMs || node.runtime.processIds?.length) {
+      throw new Error('KindNode cannot verify shutdown for this node type.');
     }
+  } catch (error) {
+    node.status = NodeStatus.errorStopping;
+    persist();
+    throw new Error(
+      `Could not confirm shutdown and container removal for ${node.spec.displayName}. Check that Podman is running and try again. ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
   }
+  node.lastStoppedTimestampMs = Date.now();
+  node.status = NodeStatus.stopped;
+  persist();
+};
 
-  if (options?.isDeleteStorage) {
-    await deleteNodeStorage(nodeId);
-  }
-
-  // todo: delete data optional
-  const removedNode = nodeStore.removeNode(nodeId);
-  return removedNode;
+export const removeNode = (
+  nodeId: NodeId,
+  options: RemovalOptions,
+): Promise<Node> => {
+  return withNodeOperations([nodeId], async () => {
+    const node = nodeStore.getNode(nodeId);
+    if (!node)
+      throw new Error(`Unable to remove node ${nodeId}. Node not found.`);
+    if (
+      getNodePackages().some((nodePackage) =>
+        nodePackage?.services.some(({ node }) => node.id === nodeId),
+      )
+    ) {
+      throw new Error('Remove the node package to remove one of its services.');
+    }
+    if (options.isDeleteStorage) {
+      assertExpectedStoragePaths([node], options.expectedStoragePaths);
+      await assertOwnedStorageCanBeDeleted(node);
+    }
+    await prepareNodeForRemoval(node);
+    if (options.isDeleteStorage) {
+      if (isDockerNode(node))
+        await assertPodmanStorageUnused([node.runtime.dataDir]);
+      await deleteOwnedStorage(node);
+    }
+    return nodeStore.removeNode(nodeId);
+  });
 };
 
 export const stopSendingNodeLogs = (nodeId?: NodeId) => {
@@ -226,17 +345,6 @@ export const stopSendingNodeLogs = (nodeId?: NodeId) => {
   const node = nodeStore.getNode(nodeId);
   if (isDockerNode(node)) {
     dockerStopSendingLogsToUI();
-  }
-};
-
-/**
- * Removes all nodes and deletes their storage data
- */
-export const removeAllNodes = async () => {
-  const nodes = nodeStore.getNodes();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    await removeNode(node.id, { isDeleteStorage: true });
   }
 };
 
@@ -275,7 +383,10 @@ const compareSpecsAndUpdate = (
  * @param nodeId
  * @param newSpec
  */
-export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
+export const applyNodeUpdate = (nodeId: NodeId): Promise<boolean> =>
+  withNodeOperations([nodeId], () => applyNodeUpdateUnlocked(nodeId));
+
+const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   // todo: could put this check after stopping?
   const newSpec = await getCheckForControllerUpdate(nodeId);
   let node = getNode(nodeId);
@@ -289,7 +400,7 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
   }
   const isRunningBeforeUpdate = node.status === NodeStatus.running;
   if (node.status !== NodeStatus.stopped) {
-    await stopNode(nodeId, NodeStoppedBy.nodeUpdate);
+    await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
     node = getNode(nodeId);
   }
   if (
@@ -332,8 +443,7 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
   );
 
   if (isRunningBeforeUpdate) {
-    // todo: wait to see if successful before creating notification?
-    startNode(nodeId);
+    await startNodeUnlocked(nodeId);
   }
 
   return true;
@@ -352,13 +462,15 @@ export const initialize = async () => {
   const nodes = nodeStore.getNodes();
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    if (isDockerNode(node)) {
+    if (isDockerNode(node) && !activeNodeOperations.has(node.id)) {
       const dockerNode = node;
       if (Array.isArray(dockerNode?.runtime?.processIds)) {
         try {
           const containerDetails = await getContainerDetails(
             dockerNode.runtime.processIds,
           );
+          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
+            continue;
           // console.log(
           //   'NodeManager.initialize containerDetails: ',
           //   containerDetails,
@@ -389,6 +501,8 @@ export const initialize = async () => {
           );
           nodeStore.updateNode(node);
         } catch (err) {
+          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
+            continue;
           // Podman is likely stopped
           // console.error(`Podman found no container for nodeId ${node.id}`);
           node.status = NodeStatus.stopped;

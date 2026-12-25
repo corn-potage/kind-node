@@ -1,45 +1,59 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { NodePackage } from '../../../common/node';
 import { Checkbox } from '../../Generics/redesign/Checkbox/Checkbox';
-import type { ModalConfig } from '../ModalManager/modalUtils';
-import { container, removeText } from './removeNode.css';
+import { container, removeText, storagePathList } from './removeNode.css';
 
 export interface RemoveNodeProps {
   nodeStorageUsedGBs?: number;
-  modalOnChangeConfig: (config: ModalConfig, save?: boolean) => void;
-  selectedNodePackage?: NodePackage;
+  storagePaths?: string[];
+  keepData: boolean;
+  isRemoving: boolean;
+  errorMessage?: string;
+  onKeepDataChange: (keepData: boolean) => void;
 }
 
 const RemoveNode = ({
   nodeStorageUsedGBs,
-  modalOnChangeConfig,
-  selectedNodePackage,
+  storagePaths,
+  keepData,
+  isRemoving,
+  errorMessage,
+  onKeepDataChange,
 }: RemoveNodeProps) => {
-  const [sNodeStorageMessage, setNodeStorageMessage] = useState<string>('');
   const { t } = useTranslation();
-
-  useEffect(() => {
-    if (nodeStorageUsedGBs) {
-      setNodeStorageMessage(`(${nodeStorageUsedGBs.toFixed(1)}GB)`);
-    } else {
-      setNodeStorageMessage(t('CalculatingDataSize'));
-    }
-  }, [nodeStorageUsedGBs, t]);
+  const storageSize = nodeStorageUsedGBs
+    ? `(${nodeStorageUsedGBs.toFixed(1)}GB)`
+    : t('CalculatingDataSize');
 
   return (
     <div className={container}>
-      <p className={removeText}>{t('AllSettingsDataRemoved')}</p>
-      <p className={removeText}>{t('OptionallyKeepData')}</p>
+      <p className={removeText}>{t('NodeSettingsWillBeRemoved')}</p>
+      {storagePaths ? (
+        <p className={removeText}>{t('OptionallyKeepData')}</p>
+      ) : (
+        <p className={removeText}>{t('UnverifiedNodeStorageWillBeKept')}</p>
+      )}
       <Checkbox
-        label={t('KeepNodeData', { data: sNodeStorageMessage })}
-        onClick={(isChecked: boolean) => {
-          modalOnChangeConfig({
-            isDeleteStorage: !isChecked,
-            selectedNodePackage,
-          });
-        }}
+        label={t('KeepNodeData', { data: storagePaths ? storageSize : '' })}
+        checked={keepData}
+        disabled={isRemoving || !storagePaths}
+        onClick={onKeepDataChange}
       />
+      {storagePaths && !keepData && (
+        <div>
+          <p className={removeText}>{t('NodeStoragePathsToDelete')}</p>
+          <ul className={storagePathList}>
+            {storagePaths.map((storagePath) => (
+              <li key={storagePath}>{storagePath}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {errorMessage && (
+        <div role="alert" className={removeText}>
+          <p>{t('RemoveNodeFailed')}</p>
+          <p>{errorMessage}</p>
+        </div>
+      )}
     </div>
   );
 };

@@ -2,6 +2,7 @@ import type Node from '../common/node';
 import type {
   NodeId,
   NodePackage,
+  RemovalOptions,
   UserNodePackages,
   UserNodes,
 } from '../common/node';
@@ -62,7 +63,7 @@ declare global {
       getSystemDiskSize(): number;
       getDebugInfo(): any;
       getStoreValue(key: string): any;
-      setStoreValue(key: string, value: any): void;
+
       getGethLogs(): any;
       getGethErrorLogs(): any;
       getRendererProcessUsage(): any;
@@ -83,8 +84,8 @@ declare global {
       updateNodePackage(nodeId: NodeId, propertiesToUpdate: any): Node;
       removeNodePackage(
         nodeId: NodeId,
-        options: { isDeleteStorage: boolean },
-      ): Node;
+        options: RemovalOptions,
+      ): Promise<NodePackage>;
       addNodePackage(
         nodeSpec: NodePackageSpecification,
         services: AddNodePackageNodeService[],
@@ -95,15 +96,12 @@ declare global {
       ): { node: NodePackage };
       addNode(nodeSpec: NodeSpecification, storageLocation?: string): Node;
       updateNode(nodeId: NodeId, propertiesToUpdate: any): Node;
-      removeNode(nodeId: NodeId, options: { isDeleteStorage: boolean }): Node;
+      removeNode(nodeId: NodeId, options: RemovalOptions): Promise<Node>;
       startNode(nodeId: NodeId): void;
       getNodeStartCommand(nodeId: NodeId): string;
       stopNode(nodeId: NodeId): void;
-      updateNodeDataDir(node: Node, newDataDir: string): void;
-      openDialogForNodeDataDir(nodeId: NodeId): string;
       openDialogForStorageLocation(): CheckStorageDetails;
       updateNodeLastSyncedBlock(nodeId: NodeId, block: number): void;
-      deleteNodeStorage(nodeId: NodeId): boolean;
       resetNodeConfig(nodeId: NodeId): boolean;
       sendNodeLogs(nodeId: NodeId): void;
       stopSendingNodeLogs(nodeId?: NodeId): void;

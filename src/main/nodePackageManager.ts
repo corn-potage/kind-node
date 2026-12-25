@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import type Node from '../common/node';
@@ -15,15 +16,21 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
-import {
-  deleteDisk,
-  getNodeSpecificationsFolder,
-  getNodesDirPath,
-  makeNodeDir,
-} from './files';
+import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
-import { addNode, removeNode, startNode, stopNode } from './nodeManager';
+import {
+  type RemovalOptions,
+  addNode,
+  assertExpectedStoragePaths,
+  assertOwnedStorageCanBeDeleted,
+  deleteOwnedStorage,
+  prepareNodeForRemoval,
+  startNode,
+  stopNode,
+  withNodeOperations,
+} from './nodeManager';
+import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 import { createJwtSecretAtDirs } from './util/jwtSecrets';
@@ -37,20 +44,32 @@ export type AddNodePackageNodeService = {
   initialConfigValues?: ConfigValuesMap;
 };
 
-export const addNodePackage = async (
+type AddNodePackageSettings = {
+  storageLocation?: string;
+  configValues?: ConfigValuesMap;
+};
+
+export const addNodePackage = (
   nodeSpec: NodePackageSpecification,
   services: AddNodePackageNodeService[],
-  settings: { storageLocation?: string; configValues?: ConfigValuesMap },
+  settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  // use a timestamp postfix so the user can add multiple nodes of the same name
-  const utcTimestamp = Math.floor(Date.now() / 1000);
-  const dataDir = await makeNodeDir(
-    `${nodeSpec.specId}-${utcTimestamp}`,
-    settings.storageLocation ?? getNodesDirPath(),
+  const id = randomUUID();
+  return withNodeOperations([id], () =>
+    createNodePackageWithStorage(id, nodeSpec, services, settings),
   );
-  console.log('adding node package with dataDir: ', dataDir);
+};
+
+const createNodePackageWithStorage = async (
+  id: NodeId,
+  nodeSpec: NodePackageSpecification,
+  services: AddNodePackageNodeService[],
+  settings: AddNodePackageSettings,
+): Promise<NodePackage> => {
+  const storage = await createNodeStorage(id, settings.storageLocation);
+  console.log('adding node package with dataDir: ', storage.dataDir);
   const nodeRuntime: NodeRuntime = {
-    dataDir,
+    ...storage,
     usage: {
       diskGBs: [],
       memoryBytes: [],
@@ -59,14 +78,13 @@ export const addNodePackage = async (
     },
   };
   const nodePackage: NodePackage = createNodePackage({
+    id,
     spec: nodeSpec,
     runtime: nodeRuntime,
     initialConfigFromUser: settings.configValues,
   });
   nodePackageStore.addNodePackage(nodePackage);
 
-  // todo: loop over services and call addNode, at the end add all node ids to the nodepackge.services
-  const nodeServices: NodeService[] = [];
   const nodesThatRequireJwtSecret: Node[] = [];
   const nodesThatRequireFiles: Node[] = [];
   for (let i = 0; i < services.length; i++) {
@@ -89,11 +107,13 @@ export const addNodePackage = async (
           node,
           service.initialConfigValues,
         );
-        nodeServices.push({
+        const serviceNode: NodeService = {
           serviceId: service.serviceId,
           serviceName: service.serviceName,
           node,
-        });
+        };
+        nodePackage.services.push(serviceNode);
+        nodePackageStore.updateNodePackage(nodePackage);
         if (nodePackageServiceSpec.requiresCommonJwtSecret) {
           nodesThatRequireJwtSecret.push(node);
         }
@@ -106,10 +126,6 @@ export const addNodePackage = async (
       throw e;
     }
   }
-  nodePackage.services = nodeServices;
-  nodePackageStore.updateNodePackage(nodePackage);
-  // update nodePackageStore!
-
   // Creates the secret at root dir of the node
   //    node.runtime.dataDir + 'jwtsecret'
   await createJwtSecretAtDirs(
@@ -133,7 +149,10 @@ export const addNodePackage = async (
   return nodePackage;
 };
 
-export const startNodePackage = async (nodeId: NodeId) => {
+export const startNodePackage = (nodeId: NodeId) =>
+  withNodeOperations([nodeId], () => startNodePackageUnlocked(nodeId));
+
+const startNodePackageUnlocked = async (nodeId: NodeId) => {
   const node = nodePackageStore.getNodePackage(nodeId);
   if (!node)
     throw new Error(`Unable to start node package ${nodeId}. Not found.`);
@@ -177,7 +196,12 @@ export const startNodePackage = async (nodeId: NodeId) => {
   nodePackageStore.updateNodePackage(node);
 };
 
-export const stopNodePackage = async (
+export const stopNodePackage = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
+  withNodeOperations([nodeId], () =>
+    stopNodePackageUnlocked(nodeId, stoppedBy),
+  );
+
+const stopNodePackageUnlocked = async (
   nodeId: NodeId,
   stoppedBy: NodeStoppedBy,
 ) => {
@@ -209,67 +233,122 @@ export const stopNodePackage = async (
   nodePackageStore.updateNodePackage(node);
 };
 
-export const deleteNodePackageStorage = async (nodeId: NodeId) => {
-  const node = nodePackageStore.getNodePackage(nodeId);
-  const nodeDataDirPath = node.runtime.dataDir;
-  const deleteDiskResult = await deleteDisk(nodeDataDirPath);
-  logger.info(`Remove node package deleteDiskResult ${deleteDiskResult}`);
-  return deleteDiskResult;
-};
-
 export const removeNodePackage = async (
   nodeId: NodeId,
-  options: { isDeleteStorage: boolean },
+  options: RemovalOptions,
 ): Promise<NodePackage> => {
-  // Stop package if running (this makes delete files and other things smoother)
-  logger.info(
-    `Remove node package ${nodeId} and delete storage? ${options.isDeleteStorage}`,
+  const nodePackage = nodePackageStore.getNodePackage(nodeId);
+  if (!nodePackage)
+    throw new Error(`Unable to remove node package ${nodeId}. Node not found.`);
+
+  const serviceNodes = getPackageServiceNodes(nodePackage);
+  assertPackageOwnsServices(nodePackage, serviceNodes);
+  return withNodeOperations(
+    [nodeId, ...serviceNodes.map(({ id }) => id)],
+    async () => {
+      const records = [nodePackage, ...serviceNodes];
+      if (options.isDeleteStorage) {
+        assertExpectedStoragePaths(records, options.expectedStoragePaths);
+        for (const record of records)
+          await assertOwnedStorageCanBeDeleted(record);
+      }
+
+      nodePackage.stoppedBy = NodeStoppedBy.user;
+      nodePackage.status = NodeStatus.stopping;
+      nodePackageStore.updateNodePackage(nodePackage);
+      try {
+        for (const node of serviceNodes) await prepareNodeForRemoval(node);
+      } catch (error) {
+        nodePackage.status = NodeStatus.errorStopping;
+        nodePackageStore.updateNodePackage(nodePackage);
+        throw error;
+      }
+      nodePackage.lastStoppedTimestampMs = Date.now();
+      nodePackage.status = NodeStatus.stopped;
+      nodePackageStore.updateNodePackage(nodePackage);
+
+      if (options.isDeleteStorage) {
+        await assertPodmanStorageUnused(
+          records.map(({ runtime }) => runtime.dataDir),
+        );
+        for (const record of records) await deleteOwnedStorage(record);
+      }
+
+      for (const node of serviceNodes) {
+        if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
+      }
+      return nodePackageStore.removeNodePackage(nodeId);
+    },
   );
-  try {
-    // stoppedBy set to user as only users remove nodes
-    await stopNodePackage(nodeId, NodeStoppedBy.user);
-  } catch (err) {
-    logger.info(
-      'Unable to stop the node package before removing. Continuing with removal.',
-    );
-  }
-  const node = nodePackageStore.getNodePackage(nodeId);
-  node.status = NodeStatus.removing;
-  nodePackageStore.updateNodePackage(node);
-  for (let i = 0; i < node.services.length; i++) {
-    const service = node.services[i];
-    try {
-      await removeNode(service.node.id, options);
-    } catch (e) {
-      logger.error(`Unable to remove node service: ${JSON.stringify(service)}`);
-      // what to do here?
-      // throw e;
-    }
-  }
-
-  // delete the node package dataDir
-  if (options?.isDeleteStorage) {
-    await deleteNodePackageStorage(nodeId);
-  }
-
-  // todo: delete data optional
-  const removedNode = await nodePackageStore.removeNodePackage(node.id);
-  return removedNode;
 };
 
-/**
- * Removes all node packages, which removes all node services and deletes their storage data
- */
-export const removeAllNodePackages = async () => {
-  const nodes = nodePackageStore.getNodePackages();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    await removeNodePackage(node.id, { isDeleteStorage: true });
+const getPackageServiceNodes = (nodePackage: NodePackage) =>
+  nodePackage.services.map(({ node }) => nodeStore.getNode(node.id) ?? node);
+
+const assertPackageOwnsServices = (
+  nodePackage: NodePackage,
+  services: Node[],
+) => {
+  const serviceIds = new Set(services.map(({ id }) => id));
+  if (
+    nodePackageStore
+      .getNodePackages()
+      .some(
+        (other) =>
+          other.id !== nodePackage.id &&
+          other.services.some(({ node }) => serviceIds.has(node.id)),
+      )
+  ) {
+    throw new Error(
+      'Another node package references one of these services. Keep both packages until their service records can be repaired.',
+    );
+  }
+};
+
+export type BulkRemovalPlan = {
+  nodeId: NodeId;
+  storagePaths: string[];
+}[];
+
+export const getBulkRemovalPlan = async (): Promise<BulkRemovalPlan> => {
+  const plan: BulkRemovalPlan = [];
+  for (const nodePackage of nodePackageStore.getNodePackages()) {
+    const serviceNodes = getPackageServiceNodes(nodePackage);
+    assertPackageOwnsServices(nodePackage, serviceNodes);
+    const records = [nodePackage, ...serviceNodes];
+    for (const record of records) await assertOwnedStorageCanBeDeleted(record);
+    plan.push({
+      nodeId: nodePackage.id,
+      storagePaths: records.map(({ runtime }) => runtime.dataDir),
+    });
+  }
+  return plan;
+};
+
+export const removeAllNodePackages = async (plan: BulkRemovalPlan) => {
+  const nodePackages = nodePackageStore.getNodePackages();
+  const planById = new Map(plan.map((entry) => [entry.nodeId, entry]));
+  if (
+    planById.size !== nodePackages.length ||
+    nodePackages.some(({ id }) => !planById.has(id))
+  ) {
+    throw new Error(
+      'The installed nodes changed. Review their storage paths and try again.',
+    );
   }
 
-  // Useful if the data in the store is stored/deleted improperly
-  nodePackageStore.clear();
-  nodeStore.clear();
+  for (const nodePackage of nodePackages) {
+    assertExpectedStoragePaths(
+      [nodePackage, ...getPackageServiceNodes(nodePackage)],
+      planById.get(nodePackage.id)?.storagePaths,
+    );
+  }
+  for (const { nodeId, storagePaths } of plan) {
+    await removeNodePackage(nodeId, {
+      isDeleteStorage: true,
+      expectedStoragePaths: storagePaths,
+    });
+  }
 };
 
 export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {

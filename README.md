@@ -1,6 +1,8 @@
 # KindNode
 
-A desktop app for running your own Ethereum node at home.
+Run a node at home, the easy way.
+
+Set up an Ethereum node in no-time on every modern computer without any technical knowledge (coming soon).
 
 **Experimental.** I’m working on KindNode in my spare time. The first milestone is a complete, repeatable sync on Linux and macOS. I haven’t committed to a release date or a support schedule.
 

@@ -9,7 +9,7 @@
 import path from 'node:path';
 import url from 'node:url';
 import dotenv from 'dotenv';
-import { BrowserWindow, app, shell } from 'electron';
+import { BrowserWindow, app } from 'electron';
 
 import {
   REACT_DEVELOPER_TOOLS,
@@ -32,6 +32,7 @@ import * as processExit from './processExit';
 import * as systemInfo from './systemInfo';
 import * as tray from './tray';
 import * as updater from './updater';
+import { SECURE_WEB_PREFERENCES, hardenWindow } from './windowSecurity';
 
 if (process.env.NODE_ENV === 'development') {
   dotenv.config();
@@ -118,8 +119,7 @@ export const createWindow = async () => {
     height: 780,
     icon: '/public/icon.png',
     webPreferences: {
-      // contextIsolation: true,
-      // sandbox: true,
+      ...SECURE_WEB_PREFERENCES,
       preload: preloadPath,
     },
     vibrancy: process.platform === 'darwin' ? 'sidebar' : undefined,
@@ -134,6 +134,8 @@ export const createWindow = async () => {
     browserWindowOptions.icon = iconPath;
   }
   mainWindow = new BrowserWindow(browserWindowOptions);
+  // Keep the window on the app page; open web links in the user's browser
+  hardenWindow(mainWindow);
 
   console.log(
     'MAIN_WINDOW_VITE_DEV_SERVER_URL: ',
@@ -186,12 +188,6 @@ export const createWindow = async () => {
   menuBuilder.buildMenu();
 
   setWindow(mainWindow);
-
-  // Open urls in the user's browser
-  mainWindow.webContents.setWindowOpenHandler((edata) => {
-    shell.openExternal(edata.url);
-    return { action: 'deny' };
-  });
 
   // Intercepts web requests from the UI an internet and sets origins
   setCorsForKindNode(mainWindow);

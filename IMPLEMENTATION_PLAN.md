@@ -75,8 +75,9 @@ place. CI reports regressions without concealing existing errors.
   36 tests passed. Biome flagged an unused suppression at
   `ClientCard.tsx:224`. The full `tsc --noEmit` check exited 2 with 124 errors.
   The initial local install lacked `@types/semver`. Ubuntu CI installed the
-  locked dependencies and reported 123 errors, all recorded in
-  `scripts/typescript-baseline.json`.
+  locked dependencies and reported 123 errors. Fixing six CLI fixture errors
+  and the Vitest suite declaration reduced the baseline to 116. All remaining
+  diagnostics are outside `src/__tests__`.
 - Reviewed the Ethereum-first product guidance and Storybook PR #6. Both
   were integrated in the PR base at `a0056c0`, eight commits after the
   initial review. The updated source files produced the same diagnostics.
@@ -309,4 +310,4 @@ real hardware qualification in progress notes.
 | Reviewed change or milestone | Verification | Remaining work |
 | --- | --- | --- |
 | Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |
-| Phase 0 development baseline | 39 unit tests passed, one existing lint warning, 123 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |
+| Phase 0 development baseline | 40 unit tests passed, one existing lint warning, 116 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |

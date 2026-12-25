@@ -1,15 +1,9 @@
 // @vitest-environment happy-dom
 
 import '@vanilla-extract/css/disableRuntimeStyles';
-import {
-  type Mock,
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import type { InitOptions, i18n } from 'i18next';
+import type { ComponentType } from 'react';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from './text-utils';
 
 import App from '../../renderer/App';
@@ -35,32 +29,36 @@ vi.mock('../../renderer/ethers', () => ({
 
 type MockedI18N = {
   t: (key: string) => string;
-  changeLanguage: Mock;
-  init: Mock;
-  use: (plugin: any) => MockedI18N;
+  changeLanguage: (language?: string) => Promise<MockedI18N['t']>;
+  init: (options?: InitOptions) => Promise<MockedI18N['t']>;
+  use: (plugin: Parameters<i18n['use']>[0]) => MockedI18N;
 };
+
+const echoTranslation = vi.hoisted(() => (key: string) => key);
 
 vi.mock('../../renderer/i18n', () => {
   const i18nMock: MockedI18N = {
-    // Mock any other properties or methods if needed
-    t: (k: any) => k, // just return the key for simplicity
-    changeLanguage: vi.fn(),
-    init: vi.fn(),
-    use: vi.fn(() => i18nMock), // for chaining .use() calls
+    t: echoTranslation,
+    changeLanguage: vi.fn(async () => echoTranslation),
+    init: vi.fn(async () => echoTranslation),
+    use: vi.fn(() => i18nMock),
   };
 
-  return i18nMock;
+  return { default: i18nMock };
 });
 
 // Also mock react-i18next hooks and methods
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: any) => key,
+    t: echoTranslation,
     i18n: {
-      changeLanguage: vi.fn(),
+      changeLanguage: vi.fn(async () => echoTranslation),
     },
   }),
-  withTranslation: () => (Component: any) => Component,
+  withTranslation:
+    () =>
+    <Props,>(Component: ComponentType<Props>) =>
+      Component,
 }));
 
 // this is just a little hack to silence a warning that we'll get until we

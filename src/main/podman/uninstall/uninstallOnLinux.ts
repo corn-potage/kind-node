@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { execAwait } from '../../execHelper';
+import { quoteForPosixShell } from '../../../common/commandArgs';
 import logger from '../../logger';
 import {
   type PackageManager,
@@ -18,7 +19,8 @@ const uninstallOnLinux = async (): Promise<boolean | { error: string }> => {
   logger.info('Uninstalling podman...');
   try {
     // Returns /Users/<user> (Ex. /Users/johns)
-    const userHome = app.getPath('home');
+    // Quoted for the shell; the globs after it stay outside the quotes.
+    const userHome = quoteForPosixShell(app.getPath('home'));
 
     // First cleanup containers and pods
     try {

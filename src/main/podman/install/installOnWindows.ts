@@ -1,3 +1,4 @@
+import { quoteForPowerShell } from '../../../common/commandArgs';
 import * as arch from '../../arch';
 import { downloadFile } from '../../downloadFile';
 import { execAwait } from '../../execHelper';
@@ -5,6 +6,7 @@ import { getNNDirPath } from '../../files';
 import logger from '../../logger';
 import { sendMessageOnDownloadProgress } from '../messageFrontEnd';
 import { startOnWindows } from '../start';
+import { getPodmanReleaseSha256 } from './installerIntegrity';
 
 /**
  * Download podman.msi, install podman, handle reboot, and start podman
@@ -26,10 +28,16 @@ const installOnWindows = async (version: string): Promise<any> => {
       };
     }
     logger.info(`Downloading Podman from url ${downloadUrl}`);
+    // Checked against the checksum Podman publishes with the release.
+    const sha256 = await getPodmanReleaseSha256(
+      version,
+      `podman-${version}-setup.exe`,
+    );
     const podmanExeFilePath = await downloadFile(
       downloadUrl,
       getNNDirPath(),
       sendMessageOnDownloadProgress,
+      { sha256 },
     );
     // const logFilePath = path.join(
     //   getNNDirPath(),
@@ -38,7 +46,7 @@ const installOnWindows = async (version: string): Promise<any> => {
     // don't delete the exe as it is used in the uninstall process here
 
     const { stdout, stderr } = await execAwait(
-      `Start-Process -FilePath '${podmanExeFilePath}' -ArgumentList "-Silent -Quiet" -Wait -NoNewWindow -PassThru`,
+      `Start-Process -FilePath ${quoteForPowerShell(podmanExeFilePath)} -ArgumentList "-Silent -Quiet" -Wait -NoNewWindow -PassThru`,
       { log: true, shell: 'powershell.exe' },
     );
 

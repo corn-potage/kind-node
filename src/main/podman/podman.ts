@@ -9,48 +9,69 @@ import { NodeStatus, getContainerName, getImageTag } from '../../common/node';
 import type { DockerExecution as PodmanExecution } from '../../common/nodeSpec';
 import logger from '../logger';
 import { assignPortsToNode } from '../ports';
-import { updateNode as storeUpdateNode } from '../state/nodes';
-import { config } from './../../../wdio.conf';
+import { getNodePackageByServiceNodeId } from '../state/nodePackages';
+import {
+  getNode as getStoredNode,
+  updateNode as storeUpdateNode,
+} from '../state/nodes';
 
+import {
+  assertContainerReference,
+  assertPort,
+  formatCommandForDisplay,
+  splitTrustedArgs,
+} from '../../common/commandArgs';
 import {
   type ConfigTranslationMap,
   type ConfigValuesMap,
-  buildCliConfig,
+  buildCliArgs,
+  buildEnvArgs,
 } from '../../common/nodeConfig';
-import { buildEnvInput } from '../../common/nodeConfig.js';
 import { onContainerEvent } from '../containerEvents';
 import { CHANNELS, send } from '../messenger.js';
 import { isLinux } from '../platform';
 import { killChildProcess } from '../processExit';
 import { parsePodmanLogMetadata } from '../util/nodeLogUtils';
+import { redactCommand } from '../util/redact';
 import { getKindNodeMachine } from './machine';
 import {
-  escapeVolumePath,
+  assertVolumePath,
   getManagedStorageUserNamespace,
 } from './managedStorageUserNamespace';
 import * as metricsPolling from './metricsPolling';
-import { execPromise as podmanExecPromise } from './podman-desktop/podman-cli';
+import {
+  LOCAL_BIND_ADDRESS,
+  type PrivateNetwork,
+  applyPrivateNetworkConfig,
+  getNetworkArgs,
+  getPrivateNetworkForNode,
+  getPrivateNetworkName,
+} from './networkPolicy';
+import {
+  getPodmanCli,
+  execPromise as podmanExecPromise,
+} from './podman-desktop/podman-cli';
 import { getPodmanEnvWithPath } from './podman-env-path';
 import startPodman, { onStartUp } from './start';
 
 let podmanWatchProcess: ChildProcess;
 
 /**
- * sets the env.path, executes a podman command, and formats output
- * @param command after podman
- * @returns a combination of stdout and stderr depending on the result
+ * Runs podman with an argument array and no shell, so paths and values are
+ * passed literally. Sets the env PATH so an installed podman is found.
+ * @param args arguments after `podman`
+ * @returns stdout (trimmed); rejects with stdout and stderr on failure
  */
-export const runCommand = async (command: string, log?: boolean) => {
+export const runCommand = async (args: string[], log?: boolean) => {
+  const display = formatCommandForDisplay('podman', args);
   if (log) {
-    logger.info(`Running podman ${command}`);
+    logger.info(`Running ${redactCommand(display)}`);
   }
-  // use Windows default cmd as shell for easier path escaping compatibility
-  // over powershell.
-  const data = await podmanExecPromise(`podman ${command}`, [], {
-    shell: true,
+  const data = await podmanExecPromise(getPodmanCli(), args, {
+    shell: false,
   });
   if (log) {
-    logger.info(`Podman ${command} data: ${JSON.stringify(data)}`);
+    logger.info(`${redactCommand(display)} data: ${JSON.stringify(data)}`);
   }
   return data;
 };
@@ -76,15 +97,14 @@ const watchPodmanEvents = async () => {
   const spawnOptions: SpawnOptions = {
     stdio: [null, 'pipe', 'pipe'],
     detached: false,
-    shell: true,
+    shell: false,
     env: getPodmanEnvWithPath(),
   };
-  // --format '{{json .}}'
-  // let watchInput = ['--format', "'{{json .}}'"];
-  // if(isWindows()) {
-  const watchInput = ['--format', '"{{json .}}"'];
-  // }
-  const childProcess = spawn('podman events', watchInput, spawnOptions);
+  const childProcess = spawn(
+    getPodmanCli(),
+    ['events', '--format', '{{json .}}'],
+    spawnOptions,
+  );
   podmanWatchProcess = childProcess;
   if (!podmanWatchProcess.stdout) {
     throw new Error('Podman watch events stdout stream is undefined.');
@@ -186,7 +206,7 @@ const watchPodmanEvents = async () => {
 //   }
 // ]
 export const getRunningContainers = async () => {
-  const data = await runCommand('ps --no-trunc');
+  const data = await runCommand(['ps', '--no-trunc']);
   // console.log('podman ps -s data: ', data);
   // let containers = [];
   // if (data?.containerList && Array.isArray(data.containerList)) {
@@ -196,9 +216,12 @@ export const getRunningContainers = async () => {
 };
 
 export const getContainerDetails = async (containerIds: string[]) => {
-  const data = await runCommand(
-    `inspect ${containerIds.join(' ')} --format="{{json .}}"`,
-  );
+  const data = await runCommand([
+    'inspect',
+    ...containerIds.map(assertContainerReference),
+    '--format',
+    '{{json .}}',
+  ]);
   // console.log('getContainerDetails containerIds: ', data);
   // let details;
   // if (data?.object) {
@@ -223,10 +246,9 @@ export const sendLogsToUI = (node: Node) => {
   const spawnOptions: SpawnOptions = {
     stdio: [null, 'pipe', 'pipe'],
     detached: false,
-    shell: true,
+    shell: false,
     env: getPodmanEnvWithPath(),
   };
-  const watchInput = [''];
   if (
     !Array.isArray(node.runtime.processIds) ||
     node.runtime.processIds.length < 1
@@ -234,10 +256,10 @@ export const sendLogsToUI = (node: Node) => {
     logger.info('No logs to send if there is no container.');
     return;
   }
-  const containerId = node.runtime.processIds[0];
+  const containerId = assertContainerReference(node.runtime.processIds[0]);
   const childProcess = spawn(
-    `podman logs --follow --timestamps --tail 100 ${containerId}`,
-    watchInput,
+    getPodmanCli(),
+    ['logs', '--follow', '--timestamps', '--tail', '100', containerId],
     spawnOptions,
   );
   sendLogsToUIProc = childProcess;
@@ -345,7 +367,7 @@ export const stopPodmanNode = async (node: Node) => {
   let isRemoved = false;
   try {
     const containerName = getContainerName(node);
-    await runCommand(`stop ${containerName}`);
+    await runCommand(['stop', containerName]);
     logger.info(`stopPodmanNode container stopped by name ${containerName}`);
     isRemoved = true;
   } catch (err) {
@@ -364,7 +386,7 @@ export const stopPodmanNode = async (node: Node) => {
     node.runtime.processIds.length > 0
   ) {
     containerIds = node.runtime.processIds;
-    await runCommand(`stop ${containerIds[0]}`);
+    await runCommand(['stop', assertContainerReference(containerIds[0])]);
   } else {
     throw new Error('Unable to stop the node. No containerIds found.');
     // marked as stopped?
@@ -385,7 +407,7 @@ export const removePodmanNode = async (node: Node) => {
     logger.info('Error in stopping podman node. Continuing remove node.');
   }
   try {
-    await runCommand(`container rm ${containerName}`);
+    await runCommand(['container', 'rm', containerName]);
     logger.info(`removePodmanNode container removed by name ${containerName}`);
     isRemoved = true;
   } catch (err) {
@@ -402,7 +424,11 @@ export const removePodmanNode = async (node: Node) => {
     node.runtime.processIds.length > 0
   ) {
     const containerIds = node.runtime.processIds;
-    await runCommand(`container rm ${containerIds[0]}`);
+    await runCommand([
+      'container',
+      'rm',
+      assertContainerReference(containerIds[0]),
+    ]);
     logger.info(`removePodmanNode container removed ${containerIds[0]}`);
     isRemoved = true;
   } else {
@@ -412,10 +438,16 @@ export const removePodmanNode = async (node: Node) => {
   return isRemoved;
 };
 
-const createPodmanPortInput = (
+/**
+ * Port publishing follows the network policy in ./networkPolicy: peer ports
+ * on all interfaces, application ports on 127.0.0.1, and no Engine API port
+ * when the clients share a private network.
+ */
+const createPodmanPortArgs = (
   configTranslation: ConfigTranslationMap,
-  configValuesMap?: ConfigValuesMap,
-) => {
+  configValuesMap: ConfigValuesMap | undefined,
+  options: { publishEnginePort: boolean },
+): string[] => {
   const {
     p2pPorts,
     p2pPortsUdp,
@@ -438,111 +470,142 @@ const createPodmanPortInput = (
     quicPort: configQuicPort,
     gRpcPort: configGRpcPort,
   } = configValuesMap || {};
-  const result = [];
+  const result: string[] = [];
+  const publish = (
+    value: unknown,
+    protocol?: 'tcp' | 'udp',
+    exposure: 'public' | 'local' = 'public',
+  ) => {
+    const port = assertPort(value);
+    const hostAddress = exposure === 'local' ? `${LOCAL_BIND_ADDRESS}:` : '';
+    result.push(
+      '-p',
+      `${hostAddress}${port}:${port}${protocol ? `/${protocol}` : ''}`,
+    );
+  };
 
   // Handle p2p ports
   if (configP2pPortsUdp || p2pPortsUdp || configP2pPortsTcp || p2pPortsTcp) {
     const p2pUdpValue = configP2pPortsUdp || p2pPortsUdp?.defaultValue;
     const p2pTcpValue = configP2pPortsTcp || p2pPortsTcp?.defaultValue;
 
-    if (p2pTcpValue) {
-      result.push(`-p ${p2pTcpValue}:${p2pTcpValue}/tcp`);
-    }
-    if (p2pUdpValue) {
-      result.push(`-p ${p2pUdpValue}:${p2pUdpValue}/udp`);
-    }
+    if (p2pTcpValue) publish(p2pTcpValue, 'tcp');
+    if (p2pUdpValue) publish(p2pUdpValue, 'udp');
   } else if (configP2pPorts || p2pPorts) {
     const p2pValue = configP2pPorts || p2pPorts?.defaultValue;
     if (p2pValue) {
-      result.push(`-p ${p2pValue}:${p2pValue}/tcp`);
-      result.push(`-p ${p2pValue}:${p2pValue}/udp`);
+      publish(p2pValue, 'tcp');
+      publish(p2pValue, 'udp');
     }
   }
 
   // Handle http port
   const restPortValue = configHttpPort || httpPort?.defaultValue;
-  if (restPortValue) {
-    result.push(`-p ${restPortValue}:${restPortValue}`);
-  }
+  if (restPortValue) publish(restPortValue, undefined, 'local');
 
   // Handle ws port if it exists
   const wsPortValue = configWsPort || webSocketsPort?.defaultValue;
-  if (wsPortValue) {
-    result.push(`-p ${wsPortValue}:${wsPortValue}`);
-  }
+  if (wsPortValue) publish(wsPortValue, undefined, 'local');
 
   // Handle engine port if it exists
   const enginePortValue = configEnginePort || enginePort?.defaultValue;
-  if (enginePortValue) {
-    result.push(`-p ${enginePortValue}:${enginePortValue}`);
+  if (enginePortValue && options.publishEnginePort) {
+    publish(enginePortValue, undefined, 'local');
   }
 
   // Handle quic port if it exists (only lighthouse)
   const quicPortUdpValue = configQuicPortUdp || quicPortUdp?.defaultValue;
-  if (quicPortUdpValue) {
-    result.push(`-p ${quicPortUdpValue}:${quicPortUdpValue}/udp`);
-  }
+  if (quicPortUdpValue) publish(quicPortUdpValue, 'udp');
 
   const quicPortValue = configQuicPort || quicPort?.defaultValue;
-  if (quicPortValue) {
-    result.push(`-p ${quicPortValue}:${quicPortValue}`);
-  }
+  if (quicPortValue) publish(quicPortValue);
 
   // Handle grpc port
   const gRpcPortValue = configGRpcPort || gRpcPort?.defaultValue;
-  if (gRpcPortValue) {
-    result.push(`-p ${gRpcPortValue}:${gRpcPortValue}`);
-  }
+  if (gRpcPortValue) publish(gRpcPortValue);
 
-  return result.join(' ');
+  return result;
 };
 
-export const createRunCommand = (node: Node): string => {
+/**
+ * Bundled specs may ask for the host user's IDs with `$(id -u):$(id -g)`.
+ * Nothing runs a shell any more, so substitute the values here.
+ */
+const expandSpecUserIds = (input: string | undefined) => {
+  if (!input) return input;
+  const uid = process.getuid?.() ?? 0;
+  const gid = process.getgid?.() ?? 0;
+  return input
+    .replaceAll('$(id -u)', String(uid))
+    .replaceAll('$(id -g)', String(gid));
+};
+
+/** Ports, extra podman flags and volume mounts shared by run and init. */
+const createContainerInputArgs = (
+  node: Node,
+  network: PrivateNetwork | undefined,
+): string[] => {
   const { specId, execution, configTranslation } = node.spec;
-  const { imageName, input } = execution as PodmanExecution;
-  // try catch? .. podman dameon might need to be restarted if a bad gateway error occurs
+  const { input } = execution as PodmanExecution;
+  if (!input?.docker) return [];
 
-  let podmanPortInput = '';
-  let podmanVolumePath = '';
-  let finalPodmanInput = '';
-  if (input?.docker) {
-    if (configTranslation) {
-      podmanPortInput = createPodmanPortInput(
-        configTranslation,
-        node.config.configValuesMap,
-      );
-    }
-    podmanVolumePath = input.docker.containerVolumePath;
-    finalPodmanInput = podmanPortInput + (input?.docker.raw ?? '');
-
-    if (podmanVolumePath) {
-      finalPodmanInput += getManagedStorageUserNamespace(node);
-      const volumePath = escapeVolumePath(node.runtime.dataDir);
-      let volumePostFix = '';
-      if (isLinux()) {
-        // SELinux fix: ":z" post-fix tells podman to mark the volume as shared
-        // not required for all Linux distros, but for simplicity we include
-        // cannot set this on Mac (and probably windows)
-        volumePostFix = ':z';
-      }
-      // We really do not want to have conditionals for specific nodes, however,
-      //  this is justified as we iterate quickly for funding and prove NN work
-      if (specId === 'hubble') {
-        finalPodmanInput = `-v "${volumePath}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${volumePath}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
-      } else {
-        finalPodmanInput = `-v "${volumePath}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
-      }
-    }
+  const args: string[] = [];
+  if (configTranslation) {
+    args.push(
+      ...createPodmanPortArgs(configTranslation, node.config.configValuesMap, {
+        publishEnginePort: !network,
+      }),
+    );
   }
-  logger.info(
-    `finalPodmanInput ${JSON.stringify(node.config.configValuesMap)}`,
+  args.push(...splitTrustedArgs(expandSpecUserIds(input.docker.raw)));
+
+  const podmanVolumePath = input.docker.containerVolumePath;
+  if (podmanVolumePath) {
+    args.push(...getManagedStorageUserNamespace(node));
+    const volumePath = assertVolumePath(node.runtime.dataDir);
+    // SELinux fix: ":z" post-fix tells podman to mark the volume as shared
+    // not required for all Linux distros, but for simplicity we include
+    // cannot set this on Mac (and probably windows)
+    const volumePostFix = isLinux() ? ':z' : '';
+    // We really do not want to have conditionals for specific nodes, however,
+    //  this is justified as we iterate quickly for funding and prove NN works
+    const volumes =
+      specId === 'hubble'
+        ? [
+            `${volumePath}/hub:${podmanVolumePath}/.hub${volumePostFix}`,
+            `${volumePath}/rocks:${podmanVolumePath}/.rocks${volumePostFix}`,
+          ]
+        : [`${volumePath}:${podmanVolumePath}${volumePostFix}`];
+    args.unshift(...volumes.flatMap((volume) => ['-v', volume]));
+  }
+  return args;
+};
+
+const getImageNameWithTag = (node: Node) => {
+  const { imageName } = node.spec.execution as PodmanExecution;
+  const imageTag = getImageTag(node);
+  // if imageTag is empty, the tag is already included in the imageName (backwards compatibility)
+  return imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
+};
+
+/** The private network the node joins, from its package (if any). */
+export const getNodePrivateNetwork = (node: Node) =>
+  getPrivateNetworkForNode(
+    node,
+    getNodePackageByServiceNodeId(node.id),
+    getStoredNode,
   );
-  let nodeInput = '';
-  if (input?.docker?.forcedRawNodeInput) {
-    nodeInput = input?.docker?.forcedRawNodeInput;
-  }
 
-  // Exclue keys with initCommandConfig=true
+/** Arguments after `podman` that start the node's long-running container. */
+export const createRunArgs = (
+  node: Node,
+  network: PrivateNetwork | undefined = getNodePrivateNetwork(node),
+): string[] => {
+  const { input } = node.spec.execution as PodmanExecution;
+  const containerInputArgs = createContainerInputArgs(node, network);
+  const configValuesMap = applyPrivateNetworkConfig(node, network);
+
+  // Exclude keys with initCommandConfig=true
   let initCommandConfigKeys: string[] = [];
   if (node?.spec?.configTranslation !== undefined) {
     initCommandConfigKeys = Object.keys(node?.spec?.configTranslation).filter(
@@ -563,89 +626,52 @@ export const createRunCommand = (node: Node): string => {
     'envInput',
     ...initCommandConfigKeys,
   ];
-  if (
-    node.config.configValuesMap.chainId &&
-    node.spec.configTranslation?.chainId
-  ) {
+  if (configValuesMap.chainId && node.spec.configTranslation?.chainId) {
     excludeConfigKeys.push('network');
   }
 
-  const cliConfigInput = buildCliConfig({
-    configValuesMap: node.config.configValuesMap,
-    configTranslationMap: node.spec.configTranslation,
-    excludeConfigKeys,
-  });
-  nodeInput += ` ${cliConfigInput}`;
+  const nodeArgs = [
+    ...splitTrustedArgs(input?.docker?.forcedRawNodeInput),
+    ...buildCliArgs({
+      configValuesMap,
+      configTranslationMap: node.spec.configTranslation,
+      excludeConfigKeys,
+    }),
+  ];
+  const envArgs = [
+    ...buildCliArgs({
+      configValuesMap,
+      configTranslationMap: node.spec.configTranslation,
+      excludeConfigKeys,
+      isBuildingEnvInput: true,
+    }),
+    ...buildEnvArgs(configValuesMap.envInput),
+  ];
 
-  const directUserEnvConfigInput = buildEnvInput(
-    node.config.configValuesMap.envInput,
-  );
-  const envConfigInput = buildCliConfig({
-    configValuesMap: node.config.configValuesMap,
-    configTranslationMap: node.spec.configTranslation,
-    excludeConfigKeys,
-    isBuildingEnvInput: true,
-  });
-
-  const imageTag = getImageTag(node);
-  // if imageTage is empty, use then imageTag is already included in the imageName (backwards compatability)
-  const imageNameWithTag =
-    imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
-
-  const containerName = getContainerName(node);
   // -q quiets podman logs (pulling new image logs) so we can parse the containerId
-  const podmanCommand = `run -q -d ${envConfigInput} ${directUserEnvConfigInput} --name ${containerName} ${finalPodmanInput} ${imageNameWithTag} ${nodeInput}`;
-  logger.info(`podman run command ${podmanCommand}`);
-  return podmanCommand;
+  return [
+    'run',
+    '-q',
+    '-d',
+    ...envArgs,
+    '--name',
+    getContainerName(node),
+    ...getNetworkArgs(network),
+    ...containerInputArgs,
+    getImageNameWithTag(node),
+    ...nodeArgs,
+  ];
 };
 
-export const createInitCommand = (node: Node): string => {
-  const { specId, execution, configTranslation } = node.spec;
-  const { imageName, input } = execution as PodmanExecution;
-
-  let podmanPortInput = '';
-  let podmanVolumePath = '';
-  let finalPodmanInput = '';
-  if (input?.docker) {
-    if (configTranslation) {
-      podmanPortInput = createPodmanPortInput(
-        configTranslation,
-        node.config.configValuesMap,
-      );
-    }
-    podmanVolumePath = input.docker.containerVolumePath;
-    finalPodmanInput = podmanPortInput + (input?.docker.raw ?? '');
-
-    if (podmanVolumePath) {
-      finalPodmanInput += getManagedStorageUserNamespace(node);
-      const volumePath = escapeVolumePath(node.runtime.dataDir);
-      let volumePostFix = '';
-      if (isLinux()) {
-        // SELinux fix: ":z" post-fix tells podman to mark the volume as shared
-        // not required for all Linux distros, but for simplicity we include
-        // cannot set this on Mac (and probably windows)
-        volumePostFix = ':z';
-      }
-      // We really do not want to have conditionals for specific nodes, however,
-      //  this is justified as we iterate quickly for funding and prove NN works
-      if (specId === 'hubble') {
-        finalPodmanInput = `-v "${volumePath}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${volumePath}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
-      } else {
-        finalPodmanInput = `-v "${volumePath}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
-      }
-    }
-  }
-  logger.info(
-    `createInitCommand: finalPodmanInput ${JSON.stringify(
-      node.config.configValuesMap,
-    )}`,
+/** Arguments after `podman` for the spec's one-time init container. */
+export const createInitArgs = (node: Node): string[] => {
+  const { input } = node.spec.execution as PodmanExecution;
+  const containerInputArgs = createContainerInputArgs(
+    node,
+    getNodePrivateNetwork(node),
   );
-  let nodeInput = '';
-  if (input?.docker?.initNodeCommand) {
-    nodeInput = input?.docker?.initNodeCommand;
-  }
-  // Might need to call buildCliConfig() here once we add more features to initCommand
-  // Exclue keys without initCommandConfig=true
+
+  // Exclude keys without initCommandConfig=true
   let nonInitCommandConfigKeys: string[] = [];
   if (node?.spec?.configTranslation !== undefined) {
     nonInitCommandConfigKeys = Object.keys(
@@ -655,31 +681,36 @@ export const createInitCommand = (node: Node): string => {
       return configTranslation?.initCommandConfig !== true;
     });
   }
-  const excludeInitConfigKeys = [
-    'dataDir',
-    'serviceVersion',
-    ...nonInitCommandConfigKeys,
+  const nodeArgs = [
+    ...splitTrustedArgs(input?.docker?.initNodeCommand),
+    ...buildCliArgs({
+      configValuesMap: node.config.configValuesMap,
+      configTranslationMap: node.spec.configTranslation,
+      excludeConfigKeys: [
+        'dataDir',
+        'serviceVersion',
+        ...nonInitCommandConfigKeys,
+      ],
+    }),
   ];
-  const cliConfigInput = buildCliConfig({
-    configValuesMap: node.config.configValuesMap,
-    configTranslationMap: node.spec.configTranslation,
-    excludeConfigKeys: excludeInitConfigKeys,
-  });
-  nodeInput += ` ${cliConfigInput}`;
-
-  const imageTag = getImageTag(node);
-  // if imageTage is empty, use then imageTag is already included in the imageName (backwards compatability)
-  const imageNameWithTag =
-    imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
 
   // -q quiets podman logs (pulling new image logs) so we can parse the containerId
   // -d is not used here as this should be short-lived and we want to be blocked
   //  so that we know when to start the node
-  const containerName = getContainerName(node);
-  const podmanCommand = `run -q --name ${containerName} ${finalPodmanInput} ${imageNameWithTag} ${nodeInput}`;
-  logger.info(`createInitCommand: podman run command ${podmanCommand}`);
-  return podmanCommand;
+  return [
+    'run',
+    '-q',
+    '--name',
+    getContainerName(node),
+    ...containerInputArgs,
+    getImageNameWithTag(node),
+    ...nodeArgs,
+  ];
 };
+
+/** The run command as a copyable shell command, for people to read. */
+export const createRunCommandForDisplay = (node: Node): string =>
+  formatCommandForDisplay('podman', createRunArgs(node));
 
 /**
  * Runs the spec's one-time init command if it hasn't completed yet. The stage
@@ -696,7 +727,7 @@ const runInitCommandStage = async (node: Node): Promise<Node> => {
     return node;
   }
   try {
-    const initData = await runCommand(createInitCommand(node));
+    const initData = await runCommand(createInitArgs(node));
     logger.info(`Init node command results: ${initData}`);
   } catch (err) {
     logger.error(`Error: Init node command error: ${err}`);
@@ -738,15 +769,51 @@ const runOneTimeSetup = (node: Node): Node => {
 };
 
 /**
+ * Creates the package's private network if it doesn't exist yet. Labelled
+ * so it can be told apart from networks the user created.
+ */
+export const ensurePrivateNetwork = async (network: PrivateNetwork) => {
+  try {
+    await runCommand(['network', 'exists', network.name]);
+    return;
+  } catch {
+    // `network exists` exits 1 when there is no such network
+  }
+  try {
+    await runCommand([
+      'network',
+      'create',
+      '--label',
+      `io.kindnode.package=${network.packageId}`,
+      network.name,
+    ]);
+  } catch (err) {
+    // Another start may have created it in the meantime.
+    try {
+      await runCommand(['network', 'exists', network.name]);
+    } catch {
+      throw err;
+    }
+  }
+};
+
+/** Removes a package's private network; ignores one that is already gone. */
+export const removePrivateNetwork = async (packageId: string) => {
+  const name = getPrivateNetworkName(packageId);
+  try {
+    await runCommand(['network', 'exists', name]);
+  } catch {
+    return;
+  }
+  await runCommand(['network', 'rm', name]);
+};
+
+/**
  * Sets the node.status to updating if there is a new container
  * @param node
  * @returns the processIds to run the node (ex. containerId)
  */
 export const startPodmanNode = async (node: Node): Promise<string[]> => {
-  // pull image
-  const { execution } = node.spec;
-  const { imageName } = execution as PodmanExecution;
-
   // Ensure a podman machine is running (Mac and Win)
   await startPodman();
   // Ensure podman events are being watched
@@ -756,15 +823,12 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
   node.status = NodeStatus.updating;
   storeUpdateNode(node);
 
-  const imageTag = getImageTag(node);
-  // if imageTage is empty, use then imageTag is already included in the imageName (backwards compatability)
   // We must include the version tag for container registries without 'latest' tag
-  const imageNameWithTag =
-    imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
+  const imageNameWithTag = getImageNameWithTag(node);
 
   // todo: only set as updating if there is a new image, otherwise updating
   // will "flash" to the user quickly here
-  await runCommand(`pull ${imageNameWithTag}`);
+  await runCommand(['pull', imageNameWithTag]);
 
   // Set node as starting here
   node.status = NodeStatus.starting;
@@ -782,8 +846,9 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
 
   const updatedNode = runOneTimeSetup(await runInitCommandStage(node));
 
-  const podmanCommand = createRunCommand(updatedNode);
-  const runData = await runCommand(podmanCommand);
+  const network = getNodePrivateNetwork(updatedNode);
+  if (network) await ensurePrivateNetwork(network);
+  const runData = await runCommand(createRunArgs(updatedNode, network));
   // todoo: get containerId by container name?
   const containerId = runData;
   return [containerId];
@@ -792,7 +857,7 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
 export const isPodmanInstalled = async () => {
   let bIsPodmanInstalled;
   try {
-    await runCommand('--version');
+    await runCommand(['--version']);
     // ex. infoResult = "podman version 4.6.2"
     // const infoResult = await runCommand('-v');
     // console.log('podman infoResult: ', infoResult);

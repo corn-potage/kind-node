@@ -34,7 +34,7 @@ export const getInstalledPodmanVersion = async () => {
   try {
     const versionRegex = /(\d+\.\d+\.\d+)/;
     // ex: "podman version 4.7.1";
-    const commandOutput = await runCommand('--version');
+    const commandOutput = await runCommand(['--version']);
     const matchedVersion = commandOutput.match(versionRegex);
 
     if (matchedVersion?.[0]) {

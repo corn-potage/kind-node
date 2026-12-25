@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { app } from 'electron';
 import { createLogger, format, transports } from 'winston';
+import { redactValue } from './util/redact';
 
 // import DailyRotateFile from 'winston-daily-rotate-file';
 
@@ -30,7 +31,27 @@ console.log(
 //   maxFiles: 1,
 // });
 
-const defaultFormat = format.combine(format.timestamp(), format.prettyPrint());
+const SPLAT = Symbol.for('splat');
+
+/**
+ * Hides credentials, tokens and private endpoint details (see
+ * util/redact.ts) in every log entry before it is written to disk.
+ */
+const redactSecrets = format((info) => {
+  const entry = info as Record<string | symbol, unknown>;
+  const { level, ...rest } = entry as Record<string, unknown>;
+  // Redacting the fields as one object also hides sensitive field names.
+  Object.assign(entry, redactValue(rest), { level });
+  const splat = entry[SPLAT];
+  if (Array.isArray(splat)) entry[SPLAT] = splat.map((v) => redactValue(v));
+  return info;
+});
+
+const defaultFormat = format.combine(
+  redactSecrets(),
+  format.timestamp(),
+  format.prettyPrint(),
+);
 const logger = createLogger({
   level: 'info',
   format: defaultFormat,

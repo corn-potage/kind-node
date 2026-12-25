@@ -33,7 +33,9 @@ export const test = base.extend<{ storage: StorageFixture }>({
 export const mockContainerCommands = (
   commands: Record<string, string | Error>,
 ) =>
-  vi.fn<typeof runCommand>(async (command) => {
+  vi.fn<typeof runCommand>(async (args) => {
+    // Keyed by the arguments joined with spaces, e.g. 'ps --no-trunc'.
+    const command = args.join(' ');
     if (!Object.hasOwn(commands, command)) {
       throw new Error(`Unexpected container command: ${command}`);
     }

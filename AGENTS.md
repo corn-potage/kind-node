@@ -30,6 +30,7 @@ installs and manages (on macOS and Windows inside a Podman VM). It is a fork of
 | Build installers | `npm run make` |
 | Storybook | `npm run storybook` |
 | e2e tests (need a packaged build) | `E2E_BUILD=true npm run make` then `npm run wdio` |
+| Real Podman network check (opt-in, starts containers) | `KINDNODE_REAL_PODMAN_TEST=1 npm run testCi -- podmanNetwork` |
 
 The pre-commit hook runs `safeFix`, `lint`, `package` and `test`, so commits
 are slow. CI (`.github/workflows/test.yml`) runs `npm ci`, `lint`, `test` and
@@ -83,6 +84,11 @@ A local `.env` can set `KINDNODE_ENV=development`.
 - Don't link to nicenode.xyz or fetch from api.nicenode.xyz. Point links at
   this repository.
 - Keep the NiceNode copyright line in `LICENSE`.
+- Run processes with an executable and an argument array, never a shell
+  string built from values. IPC handlers check the sender and validate every
+  argument (`src/main/ipcValidation.ts`); specs come from the bundled library
+  by ID. RPC ports are published on 127.0.0.1 only
+  (`src/main/podman/networkPolicy.ts`).
 
 ## Commits and pull requests
 

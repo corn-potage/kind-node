@@ -9,6 +9,7 @@ import { sendMessageOnDownloadProgress } from '../messageFrontEnd';
 import { startOnWindows } from '../start';
 
 import iconv from 'iconv-lite';
+import { getPodmanReleaseSha256 } from './installerIntegrity';
 
 /**
  * Download podman.msi, install podman, handle reboot, and start podman
@@ -29,17 +30,24 @@ const installOnWindows = async (version: string): Promise<any> => {
       };
     }
     logger.info(`Downloading Podman from url ${downloadUrl}`);
+    // Checked against the checksum Podman publishes with the release.
+    const sha256 = await getPodmanReleaseSha256(
+      version,
+      `podman-v${version}.msi`,
+    );
     const podmanMsiFilePath = await downloadFile(
       downloadUrl,
       getNNDirPath(),
       sendMessageOnDownloadProgress,
+      { sha256 },
     );
 
     const { stdout, stderr } = await execAwait(
-      `msiexec /i ${podmanMsiFilePath} /qn /lv ${path.join(
+      // Windows paths cannot contain double quotes, so quoting keeps spaces safe.
+      `msiexec /i "${podmanMsiFilePath}" /qn /lv "${path.join(
         getNNDirPath(),
         'podman-install-log.txt',
-      )}`,
+      )}"`,
       { log: true, sudo: true },
     );
     // todo: report logs if fails?

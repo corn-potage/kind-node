@@ -32,7 +32,7 @@ import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import {
-  createRunCommand,
+  createRunCommandForDisplay,
   sendLogsToUI as dockerSendLogsToUI,
   stopSendingLogsToUI as dockerStopSendingLogsToUI,
   getContainerDetails,
@@ -127,7 +127,7 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
       const dockerNode = node;
       console.log('creating node start command');
       // startPodmanNode(dockerNode);
-      const startCommand = `podman ${createRunCommand(dockerNode)}`;
+      const startCommand = createRunCommandForDisplay(dockerNode);
       console.log('created node start command', startCommand);
 
       return startCommand;

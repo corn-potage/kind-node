@@ -1,9 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { rm, stat } from 'node:fs/promises';
-import path from 'node:path';
 import { app } from 'electron';
 import semver from 'semver';
-import { downloadFile } from '../downloadFile';
+import { quoteForPosixShell } from '../../common/commandArgs';
+import { downloadFile, normalizeSha256, sha256OfFile } from '../downloadFile';
 import { getNNDirPath } from '../files';
 import logger from '../logger';
 import { setFullQuitForNextQuit } from '../main';
@@ -18,8 +17,15 @@ import type { AppUpdaterEvents } from './main';
 const repo = 'corn-potage/kind-node';
 
 let latestDownloadFilePath = '';
+let latestDownloadSha256 = '';
 
-type GithubAsset = { name: string; size: number; browser_download_url: string };
+type GithubAsset = {
+  name: string;
+  size: number;
+  browser_download_url: string;
+  /** e.g. "sha256:…", computed by GitHub for uploaded release assets */
+  digest?: string | null;
+};
 type GithubRelease = {
   tag_name: string;
   body: string;
@@ -54,14 +60,22 @@ const findAsset = (assets: GithubAsset[], packageType: PackageType) => {
   );
 };
 
-// downloadFile reuses a file that exists, so remove one left by an interrupted download
-const removePartialDownload = async (asset: GithubAsset) => {
-  const filePath = path.join(getNNDirPath(), asset.name);
-  const fileStats = await stat(filePath).catch((): null => null);
-  if (fileStats && fileStats.size !== asset.size) {
-    logger.info(`Removing incomplete download: ${filePath}`);
-    await rm(filePath);
+const RELEASE_DOWNLOAD_PREFIX = `https://github.com/${repo}/releases/download/`;
+
+/**
+ * The SHA-256 GitHub reports for the asset. The release metadata comes
+ * from api.github.com over HTTPS, so a file swapped on the way (or a broken
+ * download) fails the check. Assets without a digest are not installed.
+ */
+const getAssetSha256 = (asset: GithubAsset) => {
+  const sha256 = normalizeSha256(asset.digest ?? undefined);
+  if (!sha256 || !asset.digest?.toLowerCase().startsWith('sha256:')) {
+    throw new Error(`The release file ${asset.name} has no SHA-256 digest.`);
   }
+  if (!asset.browser_download_url.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
+    throw new Error(`The release file ${asset.name} is not hosted on GitHub.`);
+  }
+  return sha256;
 };
 
 let localPackageType: PackageType | null = null;
@@ -105,11 +119,14 @@ export const checkForUpdates = async (
     }
     logger.info(`Found release package: ${asset.name}`);
 
-    await removePartialDownload(asset);
+    const sha256 = getAssetSha256(asset);
     latestDownloadFilePath = await downloadFile(
       asset.browser_download_url,
       getNNDirPath(),
+      undefined,
+      { sha256, size: asset.size },
     );
+    latestDownloadSha256 = sha256;
     logger.info(`latestDownloadFilePath: ${latestDownloadFilePath}`);
     // same arguments as Electron's native autoUpdater event
     emit(
@@ -125,41 +142,104 @@ export const checkForUpdates = async (
   }
 };
 
-const wrapSudo = () => {
-  const installComment = `"${app.name} would like to update"`;
-  const sudo = spawnSyncLog(
-    'which gksudo || which kdesudo || which pkexec || which beesu',
-  );
-  const command = [sudo];
-  if (/kdesudo/i.test(sudo)) {
-    command.push('--comment', installComment);
-    command.push('-c');
-  } else if (/gksudo/i.test(sudo)) {
-    command.push('--message', installComment);
-  } else if (/pkexec/i.test(sudo)) {
-    command.push('--disable-internal-agent');
+const SUDO_TOOLS = ['gksudo', 'kdesudo', 'pkexec', 'beesu'];
+
+const findSudoTool = () => {
+  for (const tool of SUDO_TOOLS) {
+    const response = spawnSync('which', [tool], { encoding: 'utf-8' });
+    const toolPath = response.stdout?.trim();
+    if (response.status === 0 && toolPath) return toolPath;
   }
-  return command.join(' ');
+  return undefined;
 };
 
-const spawnSyncLog = (cmd: string, args: string[] = [], env = {}): string => {
-  logger.info(`Executing: ${cmd} with args: ${args}`);
-  const response = spawnSync(cmd, args, {
-    env: { ...process.env, ...env },
-    encoding: 'utf-8',
-    shell: true,
-  });
-  return response.stdout.trim();
+/** One shell step per array: [command, ...args], quoted for /bin/bash. */
+const toScript = (steps: string[][], separator: string) =>
+  steps
+    .map((step) => step.map((arg) => quoteForPosixShell(arg)).join(' '))
+    .join(separator);
+
+/** Builds the install script for the local package manager. */
+export const buildInstallScript = (
+  packageManager: PackageManager,
+  packageType: PackageType | null,
+  packagePath: string,
+  appName: string,
+): string => {
+  if (packageManager === 'dpkg') {
+    return toScript(
+      [
+        ['dpkg', '-i', packagePath],
+        ['apt-get', 'install', '-f', '-y'],
+      ],
+      ' || ',
+    );
+  }
+  if (packageType === 'rpm') {
+    if (packageManager === 'dnf' || packageManager === 'yum') {
+      return toScript(
+        [
+          [packageManager, '-y', 'remove', appName],
+          [packageManager, '-y', 'install', packagePath],
+        ],
+        '; ',
+      );
+    }
+    // zypper
+    return toScript(
+      [
+        [packageManager, 'remove', '-y', appName],
+        [packageManager, 'clean', '--all'],
+        [
+          packageManager,
+          '--no-refresh',
+          'install',
+          '--allow-unsigned-rpm',
+          '-y',
+          '-f',
+          packagePath,
+        ],
+      ],
+      '; ',
+    );
+  }
+  throw new Error(`Updating with ${packageManager} is not supported.`);
+};
+
+/** Arguments for the graphical sudo tool that runs `script` as root. */
+export const buildSudoArgs = (
+  sudoTool: string,
+  script: string,
+  appName: string,
+) => {
+  const message = `${appName} would like to update`;
+  const bashCommand = ['/bin/bash', '-c', script];
+  if (/kdesudo/i.test(sudoTool)) {
+    return ['--comment', message, '-c', toScript([bashCommand], '')];
+  }
+  if (/gksudo/i.test(sudoTool)) {
+    return ['--message', message, toScript([bashCommand], '')];
+  }
+  if (/pkexec/i.test(sudoTool)) {
+    return ['--disable-internal-agent', ...bashCommand];
+  }
+  return bashCommand;
 };
 
 export const quitAndInstall = async () => {
   logger.info('quitAndInstall called');
-  // add quit handler, call quit, install in quitHandler
-
-  // sudo dpkg -i /latestDownloadFilePath
-  const sudo = wrapSudo();
-  logger.info(`sudo cmd  ${sudo}`);
-  const wrapper = /pkexec/i.test(sudo) ? '' : `"`;
+  if (!latestDownloadFilePath || !latestDownloadSha256) {
+    throw new Error('No verified update has been downloaded.');
+  }
+  // The download folder belongs to the user, so check the file again
+  // right before installing it as root.
+  if ((await sha256OfFile(latestDownloadFilePath)) !== latestDownloadSha256) {
+    throw new Error('The downloaded update changed and was not installed.');
+  }
+  const sudoTool = findSudoTool();
+  if (!sudoTool) {
+    throw new Error('No graphical sudo tool (pkexec or similar) was found.');
+  }
   if (localPackageManager === null) {
     localPackageManager = await findPackageManager();
     if (localPackageManager === null) {
@@ -169,66 +249,29 @@ export const quitAndInstall = async () => {
     }
   }
   logger.info(`Using release package manager : ${localPackageManager}`);
-  let cmd = null;
-  if (localPackageManager === 'dpkg') {
-    cmd = [
-      'dpkg',
-      '-i',
-      latestDownloadFilePath,
-      '||',
-      'apt-get',
-      'install',
-      '-f',
-      '-y',
-    ];
-  } else if (localPackageType === 'rpm') {
-    if (localPackageManager === 'dnf' || localPackageManager === 'yum') {
-      cmd = [
-        localPackageManager,
-        '-y',
-        'remove',
-        `'${app.name}'`,
-        ';',
-        localPackageManager,
-        '-y',
-        'install',
-        latestDownloadFilePath,
-      ];
-    } else {
-      // zypper
-      cmd = [
-        localPackageManager,
-        'remove',
-        '-y',
-        `'${app.name}'`,
-        ';',
-        localPackageManager,
-        'clean',
-        '--all',
-        ';',
-        localPackageManager,
-        '--no-refresh',
-        'install',
-        '--allow-unsigned-rpm',
-        '-y',
-        '-f',
-        latestDownloadFilePath,
-      ];
-    }
+  const script = buildInstallScript(
+    localPackageManager,
+    localPackageType,
+    latestDownloadFilePath,
+    app.name,
+  );
+  logger.info(`quitAndInstall script: ${script}`);
+  const result = spawnSync(
+    sudoTool,
+    buildSudoArgs(sudoTool, script, app.name),
+    {
+      encoding: 'utf-8',
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `The update was not installed: ${result.stderr?.trim() || result.error?.message || `exit ${result.status}`}`,
+    );
   }
-  logger.info(`quitAndInstall cmd: ${cmd.join(' ')}`);
-  spawnSyncLog(sudo, [
-    `${wrapper}/bin/bash`,
-    '-c',
-    `'${cmd.join(' ')}'${wrapper}`,
-  ]);
-  //if (options.isForceRunAfter) {
   logger.info('quitAndInstall install done. relaunching ');
   setFullQuitForNextQuit(true);
   app.relaunch();
   app.quit();
-  //}
-  // app.restart();
 };
 
 console.log('CACHE DIR (sessionData): ', app.getPath('sessionData'));

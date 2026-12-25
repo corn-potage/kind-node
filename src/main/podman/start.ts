@@ -1,4 +1,4 @@
-import { execAwait } from '../execHelper';
+import os from 'node:os';
 import logger from '../logger';
 import * as platform from '../platform';
 import { delay } from '../util/delay';
@@ -17,15 +17,12 @@ export const startOnMac = async (): Promise<any> => {
   logger.info('Podman startOnMac...');
   try {
     // Get computer cpu count and total memory size
-    const { stdout } = await execAwait('sysctl -n hw.ncpu hw.memsize', {
-      log: true,
-    });
-    const output = stdout.split('\n'); // get the first line of output
-    let cpuCount = Number.parseInt(output[0], 10); // get the first line of output
+    // Same values as `sysctl -n hw.ncpu hw.memsize`, without running a shell
+    let cpuCount = os.cpus().length;
     // qemu requires extra properties if cpu > 8
     // https://github.com/utmapp/UTM/commit/a358d5c62dccded2e471a67e750e03b3c40fcc43
     cpuCount = cpuCount < 8 ? cpuCount : 8;
-    const memoryBytes = Number.parseInt(output[1], 10); // get the first line of output
+    const memoryBytes = os.totalmem();
     let memoryMBs = Math.floor(memoryBytes / (1024 * 1024));
     // cap vm memory at 60GB, seems there is a qemu limitation around 64GB
     if (memoryMBs > 60000) {
@@ -43,9 +40,30 @@ export const startOnMac = async (): Promise<any> => {
     if (!isKindNodeMachineCreated) {
       // Set disk size to 1.5TB for now (ok even though system disk is smaller)
       const diskSize = 1500;
-      const command = `machine init --rootful -v $HOME:$HOME -v /Volumes:/Volumes -v /private:/private -v /var/folders:/var/folders --cpus ${cpuCount} --memory ${memoryMBs} --disk-size ${diskSize} --now ${KINDNODE_MACHINE_NAME}`;
+      const home = os.homedir();
       // On macOS, external drives are mounted to /Volumes by default. Other volumes are Podman defaults.
-      logger.info(`Podman startOnMac command: ${command}`);
+      const command = [
+        'machine',
+        'init',
+        '--rootful',
+        '-v',
+        `${home}:${home}`,
+        '-v',
+        '/Volumes:/Volumes',
+        '-v',
+        '/private:/private',
+        '-v',
+        '/var/folders:/var/folders',
+        '--cpus',
+        String(cpuCount),
+        '--memory',
+        String(memoryMBs),
+        '--disk-size',
+        String(diskSize),
+        '--now',
+        KINDNODE_MACHINE_NAME,
+      ];
+      logger.info(`Podman startOnMac command: ${command.join(' ')}`);
       const machineInitOutput = await runPodmanCommand(command, true);
       logger.info(`Start podman (machine init) output: ${machineInitOutput}`);
       // todoo: validate machine started properly
@@ -73,9 +91,13 @@ export const startOnWindows = async (): Promise<any> => {
 
       // Can't set podman machine hardware resources on Windows. WSL2 scales automatically.
       // (optionally, we could change a wslconfig file)
-      const machineInitOutput = await runPodmanCommand(
-        `machine init --rootful --now ${KINDNODE_MACHINE_NAME}`,
-      );
+      const machineInitOutput = await runPodmanCommand([
+        'machine',
+        'init',
+        '--rootful',
+        '--now',
+        KINDNODE_MACHINE_NAME,
+      ]);
       logger.info(`Start podman (machine init) output: ${machineInitOutput}`);
     }
 

@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { quoteForPosixShell } from '../../../common/commandArgs';
 import { execAwait } from '../../execHelper';
 import logger from '../../logger';
 
@@ -9,7 +10,8 @@ const uninstallOnMac = async (): Promise<boolean | { error: string }> => {
   logger.info('Uninstalling podman...');
   try {
     // Returns /Users/<user> (Ex. /Users/johns)
-    const userHome = app.getPath('home');
+    // Quoted for the shell; the globs after it stay outside the quotes.
+    const userHome = quoteForPosixShell(app.getPath('home'));
 
     const foldersToDelete = [
       '/opt/podman',

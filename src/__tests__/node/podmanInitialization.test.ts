@@ -39,15 +39,20 @@ vi.mock('../../main/podman/start', () => ({
 }));
 vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
   execPromise: vi.fn(),
+  getPodmanCli: (): string => 'podman',
 }));
 vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
-  escapeVolumePath: (value: string) => value,
-  getManagedStorageUserNamespace: () => '',
+  assertVolumePath: (value: string) => value,
+  getManagedStorageUserNamespace: (): string[] => [],
 }));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
 }));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackageByServiceNodeId: vi.fn(),
+}));
 vi.mock('../../main/state/nodes', () => ({
+  getNode: vi.fn(),
   updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
 }));
 
@@ -82,7 +87,8 @@ const INIT_RUN = / run -q --name /;
 const MAIN_RUN = / run -q -d /;
 const commands: string[] = [];
 const mockPodman = (failures: RegExp[] = []) =>
-  vi.mocked(execPromise).mockImplementation(async (command: string) => {
+  vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
+    const command = ` ${args.join(' ')}`;
     commands.push(command);
     if (failures.some((failure) => failure.test(command))) {
       throw new Error(`failed: ${command}`);

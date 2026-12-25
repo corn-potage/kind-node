@@ -113,7 +113,8 @@ export function execPromise(
   }
 
   let shellValue: boolean | string = true;
-  if (options?.shell) {
+  if (options?.shell !== undefined) {
+    // false runs the executable directly with the argument array (no shell)
     shellValue = options.shell;
   } else if (isWindows()) {
     // see https://stackoverflow.com/a/61219838 for example/background

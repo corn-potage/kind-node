@@ -1,0 +1,346 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import gethSpec from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import lighthouseSpec from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
+import {
+  appendValueToPrefix,
+  formatCommandForDisplay,
+  splitTrustedArgs,
+  unwrapShellQuotes,
+} from '../../common/commandArgs';
+import type Node from '../../common/node';
+import { type NodePackage, NodeStatus, createNode } from '../../common/node';
+import type { NodeSpecification } from '../../common/nodeSpec';
+import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
+import {
+  createInitArgs,
+  createRunArgs,
+  createRunCommandForDisplay,
+} from '../../main/podman/podman';
+
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+vi.mock('node:readline', () => ({ createInterface: vi.fn() }));
+vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/logger', () => ({
+  default: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
+vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
+vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
+vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
+vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/podman/podman-env-path', () => ({
+  getPodmanEnvWithPath: vi.fn(),
+}));
+vi.mock('../../main/podman/start', () => ({
+  default: vi.fn(),
+  onStartUp: vi.fn(),
+}));
+vi.mock('../../main/ports', () => ({ assignPortsToNode: vi.fn() }));
+vi.mock('../../main/state/nodes', () => ({
+  updateNode: vi.fn(),
+  getNode: vi.fn(),
+}));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackageByServiceNodeId: vi.fn(),
+}));
+
+const nodeFromSpec = (
+  spec: unknown,
+  dataDir: string,
+  config: Record<string, string> = {},
+): Node => {
+  const node = createNode({
+    id: 'node-1',
+    spec: structuredClone(spec) as NodeSpecification,
+    runtime: {
+      dataDir,
+      usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+    },
+    initialConfigFromUser: config,
+  });
+  node.status = NodeStatus.stopped;
+  return node;
+};
+
+const valueAfter = (args: string[], flag: string) =>
+  args[args.indexOf(flag) + 1];
+
+describe('trusted spec arguments', () => {
+  it('splits flags and keeps quoted values together', () => {
+    expect(
+      splitTrustedArgs(
+        ' --data-path="/var/lib/besu" --name \'a b\' --x "say \\"hi\\""',
+      ),
+    ).toEqual([
+      '--data-path=/var/lib/besu',
+      '--name',
+      'a b',
+      '--x',
+      'say "hi"',
+    ]);
+  });
+
+  it.each(['--x $(id -u)', '--x `id`', 'a; rm -rf /', 'a | b', 'a > b'])(
+    'refuses shell syntax: %s',
+    (input) => {
+      expect(() => splitTrustedArgs(input)).toThrow('shell syntax');
+    },
+  );
+
+  it('joins or separates values by the prefix', () => {
+    expect(appendValueToPrefix('--datadir ', '/a b')).toEqual([
+      '--datadir',
+      '/a b',
+    ]);
+    expect(appendValueToPrefix('--datadir=', '/a b')).toEqual([
+      '--datadir=/a b',
+    ]);
+    expect(
+      appendValueToPrefix('--rollup.config /root/.ethereum/', 'my file.json'),
+    ).toEqual(['--rollup.config', '/root/.ethereum/my file.json']);
+  });
+
+  it('removes shell quoting kept in stored values', () => {
+    expect(unwrapShellQuotes('"*"')).toBe('*');
+    expect(unwrapShellQuotes('a"b')).toBe('a"b');
+  });
+
+  it('quotes a display command so it can be pasted into a shell', () => {
+    expect(
+      formatCommandForDisplay('podman', ['run', '-v', "/a b/it's:/data"]),
+    ).toBe(`podman run -v '/a b/it'\\''s:/data'`);
+  });
+
+  it('every bundled spec builds its arguments', () => {
+    const specsDir = path.join(__dirname, '../../common/NodeSpecs');
+    const files = readdirSync(specsDir, { recursive: true })
+      .map(String)
+      .filter((file) => file.endsWith('.json'));
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const spec = JSON.parse(readFileSync(path.join(specsDir, file), 'utf8'));
+      if (spec.execution?.executionTypes?.includes('nodePackage')) continue;
+      if (!spec.execution?.imageName) continue;
+      const node = nodeFromSpec(spec, '/storage/node');
+      expect(() => createRunArgs(node), file).not.toThrow();
+      if (spec.execution.input?.docker?.initNodeCommand) {
+        expect(() => createInitArgs(node), file).not.toThrow();
+      }
+    }
+  });
+});
+
+describe('podman run arguments', () => {
+  const awkwardPath = `/Users/me/My Nodes/$HOME/"quoted"/\`id\``;
+
+  it('passes a storage path with spaces and shell characters as one mount', () => {
+    const args = createRunArgs(nodeFromSpec(gethSpec, awkwardPath));
+    const mount = valueAfter(args, '-v');
+    expect(mount.startsWith(`${awkwardPath}:/root/.ethereum`)).toBe(true);
+    expect(args.filter((arg) => arg === '-v')).toHaveLength(1);
+  });
+
+  it('keeps user text as a single argument', () => {
+    const endpoint = 'http://host.containers.internal:8551; touch /tmp/pwned';
+    const args = createRunArgs(
+      nodeFromSpec(lighthouseSpec, '/storage/lh', {
+        executionEndpoint: endpoint,
+      }),
+    );
+    expect(valueAfter(args, '--execution-endpoint')).toBe(endpoint);
+  });
+
+  it('splits select options from the bundled spec into flags', () => {
+    const args = createRunArgs(nodeFromSpec(lighthouseSpec, '/storage/lh'));
+    expect(args).toContain('--checkpoint-sync-url');
+    expect(valueAfter(args, '--network')).toBe('mainnet');
+  });
+
+  it('turns the env input list into separate -e arguments', () => {
+    const args = createRunArgs(
+      nodeFromSpec(gethSpec, '/storage/geth', { envInput: 'A=1, B=two words' }),
+    );
+    expect(args).toEqual(
+      expect.arrayContaining(['-e', 'A=1', '-e', 'B=two words']),
+    );
+  });
+
+  it('shows the same command as a quoted string', () => {
+    const node = nodeFromSpec(gethSpec, '/a b');
+    expect(createRunCommandForDisplay(node)).toContain(`'/a b:/root/.ethereum`);
+  });
+});
+
+describe('network exposure', () => {
+  const packageOf = (execution: Node, consensus: Node) =>
+    ({
+      id: 'pkg-1',
+      services: [
+        { serviceId: 'executionClient', node: execution },
+        { serviceId: 'consensusClient', node: consensus },
+      ],
+    }) as unknown as NodePackage;
+
+  const ethereumPackage = () => {
+    const geth = nodeFromSpec(gethSpec, '/storage/geth');
+    geth.id = 'geth-node';
+    const lighthouse = nodeFromSpec(lighthouseSpec, '/storage/lh', {
+      executionEndpoint: 'http://host.containers.internal:8551',
+    });
+    lighthouse.id = 'lh-node';
+    const nodePackage = packageOf(geth, lighthouse);
+    const byId = (id: string) => [geth, lighthouse].find((n) => n.id === id);
+    return {
+      geth,
+      lighthouse,
+      gethNetwork: getPrivateNetworkForNode(geth, nodePackage, byId),
+      lighthouseNetwork: getPrivateNetworkForNode(
+        lighthouse,
+        nodePackage,
+        byId,
+      ),
+    };
+  };
+
+  const published = (args: string[]) =>
+    args.flatMap((arg, i) => (args[i - 1] === '-p' ? [arg] : []));
+
+  it('publishes peer ports publicly and RPC ports on this computer only', () => {
+    const args = createRunArgs(nodeFromSpec(gethSpec, '/storage/geth'));
+    expect(published(args)).toEqual([
+      '30303:30303/tcp',
+      '30303:30303/udp',
+      '127.0.0.1:8545:8545',
+      '127.0.0.1:8546:8546',
+      '127.0.0.1:8551:8551',
+    ]);
+  });
+
+  it('joins a package private network and stops publishing the Engine API', () => {
+    const { geth, gethNetwork } = ethereumPackage();
+    expect(gethNetwork).toMatchObject({
+      name: 'kindnode-pkg-1',
+      role: 'execution',
+    });
+    const args = createRunArgs(geth, gethNetwork);
+    expect(published(args)).not.toContain('127.0.0.1:8551:8551');
+    expect(published(args)).toContain('30303:30303/tcp');
+    expect(valueAfter(args, '--network')).toBe('kindnode-pkg-1');
+    expect(valueAfter(args, '--network-alias')).toBe('execution');
+    expect(valueAfter(args, '--authrpc.vhosts')).toBe(
+      'localhost,host.containers.internal,execution',
+    );
+    // The stored config is unchanged.
+    expect(geth.config.configValuesMap.authVirtualHosts).toBe(
+      'localhost,host.containers.internal',
+    );
+  });
+
+  it('points the consensus client at the execution client on that network', () => {
+    const { lighthouse, lighthouseNetwork } = ethereumPackage();
+    const args = createRunArgs(lighthouse, lighthouseNetwork);
+    expect(valueAfter(args, '--network')).toBe('kindnode-pkg-1');
+    expect(args).not.toContain('--network-alias');
+    expect(valueAfter(args, '--execution-endpoint')).toBe(
+      'http://execution:8551',
+    );
+    expect(published(args)).toContain('127.0.0.1:5052:5052');
+  });
+
+  it('keeps an execution endpoint the user pointed elsewhere', () => {
+    const { lighthouse, lighthouseNetwork } = ethereumPackage();
+    lighthouse.config.configValuesMap.executionEndpoint =
+      'http://192.168.1.20:8551';
+    const args = createRunArgs(lighthouse, lighthouseNetwork);
+    expect(valueAfter(args, '--execution-endpoint')).toBe(
+      'http://192.168.1.20:8551',
+    );
+  });
+
+  it('adds the engine port when a stored endpoint has none', () => {
+    const { lighthouse, lighthouseNetwork } = ethereumPackage();
+    lighthouse.config.configValuesMap.executionEndpoint =
+      '"http://host.containers.internal"';
+    expect(
+      valueAfter(
+        createRunArgs(lighthouse, lighthouseNetwork),
+        '--execution-endpoint',
+      ),
+    ).toBe('http://execution:8551');
+  });
+});
+
+describe('every Ethereum client pair', () => {
+  const specsDir = path.join(__dirname, '../../common/NodeSpecs');
+  const loadSpec = (specId: string) => {
+    const file = readdirSync(specsDir, { recursive: true })
+      .map(String)
+      .find((entry) => {
+        if (!entry.endsWith('.json')) return false;
+        const spec = JSON.parse(
+          readFileSync(path.join(specsDir, entry), 'utf8'),
+        );
+        return spec.specId === specId;
+      });
+    if (!file) throw new Error(`No spec ${specId}`);
+    return JSON.parse(readFileSync(path.join(specsDir, file), 'utf8'));
+  };
+  const services = (
+    JSON.parse(
+      readFileSync(
+        path.join(specsDir, 'ethereum/ethereum-v1.0.0.json'),
+        'utf8',
+      ),
+    ) as { execution: { services: { nodeOptions: string[] }[] } }
+  ).execution.services;
+  const pairs = services[0].nodeOptions.flatMap((execution) =>
+    services[1].nodeOptions.map((consensus) => [execution, consensus]),
+  );
+
+  it.each(pairs)(
+    '%s with %s uses the private network',
+    (executionId, consensusId) => {
+      const execution = nodeFromSpec(loadSpec(executionId), '/storage/el');
+      execution.id = 'el';
+      const consensus = nodeFromSpec(loadSpec(consensusId), '/storage/cl');
+      consensus.id = 'cl';
+      const nodePackage = {
+        id: 'pkg',
+        services: [
+          { serviceId: 'executionClient', node: execution },
+          { serviceId: 'consensusClient', node: consensus },
+        ],
+      } as unknown as NodePackage;
+      const byId = (id: string) =>
+        [execution, consensus].find((n) => n.id === id);
+      const elArgs = createRunArgs(
+        execution,
+        getPrivateNetworkForNode(execution, nodePackage, byId),
+      );
+      const clArgs = createRunArgs(
+        consensus,
+        getPrivateNetworkForNode(consensus, nodePackage, byId),
+      );
+      const enginePort =
+        execution.config.configValuesMap.enginePort ||
+        execution.spec.configTranslation?.enginePort?.defaultValue;
+      const elPublished = elArgs.filter((_, i) => elArgs[i - 1] === '-p');
+      expect(elPublished.some((p) => p.endsWith(`:${enginePort}`))).toBe(false);
+      for (const p of [
+        ...elPublished,
+        ...clArgs.filter((_, i) => clArgs[i - 1] === '-p'),
+      ]) {
+        // Anything that isn't a peer port is bound to 127.0.0.1.
+        if (!p.startsWith('127.0.0.1:')) {
+          expect(p, `${executionId}/${consensusId}`).toMatch(
+            /^(\d+):\1(\/(tcp|udp))?$/,
+          );
+        }
+      }
+      expect(clArgs.join(' ')).toContain(`http://execution:${enginePort}`);
+      expect(clArgs.join(' ')).not.toContain('host.containers.internal');
+    },
+  );
+});

@@ -188,6 +188,8 @@ podman_up() {   # setup
     done
   fi
   if ! pod "$setup" machine inspect --format '{{.State}}' "$name" 2>/dev/null | grep running >/dev/null; then
+    # Apply KB_CPUS / KB_MEM to a VM made by an earlier run (only possible while it is stopped).
+    pod "$setup" machine set --cpus "$KB_CPUS" --memory "$KB_MEM" "$name" >/dev/null 2>&1 || true
     log "starting Podman VM $name"
     pod "$setup" machine start "$name" >/dev/null
   fi

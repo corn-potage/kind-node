@@ -139,6 +139,12 @@ export const ClientCard = (props: ClientProps) => {
       return progress * 100;
     };
 
+    // A running client that hasn't reported sync progress yet, for example
+    // a consensus client waiting for its execution client.
+    if (statusKeys.length === 0 && !showSyncProgress && status.running) {
+      return <Label type="gray" label={g('Running')} />;
+    }
+
     return (
       <>
         {statusKeys.length > 0 && (

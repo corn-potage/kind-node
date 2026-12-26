@@ -70,5 +70,6 @@ describe('ClientCard', () => {
   it('shows no sync progress before a running client reports any', () => {
     renderCard(NodeStatus.running);
     expect(screen.queryByText('InitialSyncInProgress')).toBeNull();
+    expect(screen.getByText('Running')).toBeTruthy();
   });
 });

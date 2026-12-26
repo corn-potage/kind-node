@@ -71,6 +71,13 @@ export const refreshNodePackageStatusForService = (serviceNodeId: NodeId) => {
     nodePackage.status = status;
     if (status === NodeStatus.running || status === NodeStatus.stopped) {
       nodePackage.lastError = undefined;
+    } else {
+      const service = nodePackage.services.find(
+        ({ node }) => nodeStore.getNode(node.id)?.status === status,
+      );
+      const error = service && nodeStore.getNode(service.node.id)?.lastError;
+      if (error)
+        nodePackage.lastError = { ...error, serviceId: service.serviceId };
     }
     nodePackageStore.updateNodePackage(nodePackage);
   } catch (error) {

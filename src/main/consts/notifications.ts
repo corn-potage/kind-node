@@ -83,6 +83,12 @@ export const NOTIFICATIONS = Object.freeze({
       status: STATUS.WARNING,
       limit: 0,
     },
+    NODE_RUN_ERROR: {
+      title: 'NodeRunErrorTitle',
+      description: 'NodeRunErrorDescription',
+      status: STATUS.WARNING,
+      limit: 0,
+    },
     NODE_STOP_ERROR: {
       title: 'NodeStopErrorTitle',
       description: 'NodeStopErrorDescription',

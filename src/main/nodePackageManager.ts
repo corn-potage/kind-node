@@ -39,6 +39,7 @@ import {
   deriveNodePackageStatus,
   getServiceStatuses,
 } from './nodePackageStatus';
+import { getContainerDetails } from './podman/podman';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
@@ -295,6 +296,33 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
       throw error;
     }
   }
+
+  // A detached run can succeed even if the client exits immediately. Inspect
+  // each client after all starts, including clients reused from an earlier try.
+  await Promise.all(
+    nodePackage.services.map(async ({ node: serviceNode }) => {
+      const node = nodeStore.getNode(serviceNode.id);
+      if (node?.status !== NodeStatus.running) return;
+
+      try {
+        const containerIds = node.runtime.processIds ?? [];
+        const details =
+          containerIds.length > 0
+            ? await getContainerDetails(containerIds)
+            : undefined;
+        if (details?.State?.Running) return;
+        throw new Error(
+          'The container is no longer running. Check the node logs.',
+        );
+      } catch (error) {
+        const current = nodeStore.getNode(serviceNode.id);
+        if (current?.status !== NodeStatus.running) return;
+        current.status = NodeStatus.errorRunning;
+        current.lastError = createOperationError('run', error);
+        nodeStore.updateNode(current);
+      }
+    }),
+  );
 
   const statuses = getServiceStatuses(nodePackage);
   if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {

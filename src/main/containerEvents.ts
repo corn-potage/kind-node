@@ -1,9 +1,11 @@
 import type Node from '../common/node';
 import { NodeStatus, isDockerNode } from '../common/node';
+import { NOTIFICATIONS } from './consts/notifications';
 import logger from './logger';
 import { isNodeOperationPending } from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import * as nodeStore from './state/nodes';
+import { addNotification } from './state/notifications';
 
 const findNodeByContainerId = (containerId: string): Node | undefined =>
   nodeStore
@@ -17,8 +19,8 @@ const findNodeByContainerId = (containerId: string): Node | undefined =>
 
 /**
  * Applies a container start or exit reported by Podman outside of KindNode's
- * own operations. Events for a node with a pending operation are ignored: the
- * operation removes and replaces containers and records the outcome itself.
+ * own operations. A running client can exit while a package operation is
+ * starting another client. Record that exit even while the package is busy.
  */
 export const onContainerEvent = (
   containerId: string,
@@ -30,10 +32,11 @@ export const onContainerEvent = (
     logger.info(`No node found with containerId ${containerId}`);
     return;
   }
-  if (isNodeOperationPending(node.id)) return;
-
+  const hasPendingOperation = isNodeOperationPending(node.id);
   if (event === 'start') {
+    if (hasPendingOperation) return;
     node.status = NodeStatus.running;
+    node.lastError = undefined;
   } else if (node.status === NodeStatus.running) {
     // Nothing asked the container to stop, so treat this as a failure.
     node.status = NodeStatus.errorRunning;
@@ -42,9 +45,16 @@ export const onContainerEvent = (
       message: 'The container stopped unexpectedly. Check the node logs.',
       timestampMs: Date.now(),
     };
-  } else if (node.status !== NodeStatus.errorRunning) {
-    node.status = NodeStatus.stopped;
+  } else {
+    // A stop or replacement records its own outcome.
+    return;
   }
   nodeStore.updateNode(node);
   refreshNodePackageStatusForService(node.id);
+  if (event === 'died' && !hasPendingOperation) {
+    addNotification(
+      NOTIFICATIONS.WARNING.NODE_RUN_ERROR,
+      node.spec.displayName,
+    );
+  }
 };

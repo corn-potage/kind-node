@@ -119,26 +119,6 @@
                 }
               ]
             }
-          },
-          {
-            "value": "Holesky",
-            "config": "unused in nodespec",
-            "serviceConfigs": {
-              "services": [
-                {
-                  "serviceId": "executionClient",
-                  "configValues": {
-                    "network": "Holesky"
-                  }
-                },
-                {
-                  "serviceId": "consensusClient",
-                  "configValues": {
-                    "network": "Holesky"
-                  }
-                }
-              ]
-            }
           }
         ]
       },

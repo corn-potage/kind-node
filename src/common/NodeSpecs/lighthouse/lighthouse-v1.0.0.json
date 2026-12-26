@@ -79,10 +79,6 @@
             "config": "mainnet --checkpoint-sync-url https://mainnet.checkpoint.sigp.io"
           },
           {
-            "value": "Holesky",
-            "config": "holesky"
-          },
-          {
             "value": "Sepolia",
             "config": "sepolia"
           }

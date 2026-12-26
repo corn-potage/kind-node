@@ -67,10 +67,6 @@
             "config": "--mainnet --checkpoint-sync-url=https://beaconstate.ethstaker.cc"
           },
           {
-            "value": "Holesky",
-            "config": "--holesky"
-          },
-          {
             "value": "Sepolia",
             "config": "--sepolia"
           }

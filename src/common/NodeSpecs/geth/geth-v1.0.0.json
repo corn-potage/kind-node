@@ -86,10 +86,6 @@
             "config": "--mainnet"
           },
           {
-            "value": "Holesky",
-            "config": "--holesky"
-          },
-          {
             "value": "Sepolia",
             "config": "--sepolia"
           }

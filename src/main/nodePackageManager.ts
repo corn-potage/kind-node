@@ -542,16 +542,36 @@ const logRejected = (
   }
 };
 
-/** Stops running packages, continuing past packages that fail to stop. */
+/** Stops packages that may still have running services, even after a failure. */
 export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
-  const nodePackages = nodePackageStore
-    .getNodePackages()
-    .filter(
-      ({ status }) =>
-        status === NodeStatus.running || status === NodeStatus.errorRunning,
-    );
   const results = await Promise.allSettled(
-    nodePackages.map(({ id }) => stopNodePackage(id, stoppedBy)),
+    nodePackageStore.getNodePackages().map(({ id }) =>
+      withNodeOperations(getPackageOperationIds(id), async () => {
+        // A queued start or stop may have changed the package and its services.
+        const nodePackage = nodePackageStore.getNodePackage(id);
+        if (!nodePackage) return;
+        const statuses = getServiceStatuses(nodePackage);
+        if (
+          nodePackage.status !== NodeStatus.running &&
+          nodePackage.status !== NodeStatus.errorRunning &&
+          !statuses.includes(NodeStatus.running) &&
+          !statuses.includes(NodeStatus.errorStopping)
+        ) {
+          return;
+        }
+        try {
+          await stopNodePackageUnlocked(
+            id,
+            nodePackage.stoppedBy === NodeStoppedBy.user
+              ? NodeStoppedBy.user
+              : stoppedBy,
+          );
+        } catch (error) {
+          notifyOperationFailed('stop', nodePackage.spec.displayName);
+          throw error;
+        }
+      }),
+    ),
   );
   logRejected('stopAllNodePackages', results);
 };
@@ -559,8 +579,7 @@ export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
 // Stop all running nodes to prevent unclean shutdowns
 //  and mark them as stopped by a shutdown
 export const onShutDown = () => {
-  // do not block and await, limited shutdown time given
-  stopAllNodePackages(NodeStoppedBy.shutdown);
+  return stopAllNodePackages(NodeStoppedBy.shutdown);
 };
 
 export const restartNodePackagesNotStoppedByUser = async () => {
@@ -569,7 +588,14 @@ export const restartNodePackagesNotStoppedByUser = async () => {
     .filter(
       (node) =>
         node.stoppedBy !== NodeStoppedBy.user &&
-        node.status !== NodeStatus.running,
+        node.status !== NodeStatus.running &&
+        !(
+          node.services.length > 0 &&
+          node.services.every(
+            ({ node: service }) =>
+              nodeStore.getNode(service.id)?.stoppedBy === NodeStoppedBy.user,
+          )
+        ),
     );
   if (nodesToRestart.length > 0) {
     logger.info(

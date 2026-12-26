@@ -1,3 +1,4 @@
+import { powerMonitor } from 'electron';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
@@ -31,6 +32,7 @@ import {
   stopPodmanNode,
 } from '../../main/podman/podman';
 import { removePodmanNodeForStorage } from '../../main/podman/removal';
+import { initialize as initializePower } from '../../main/power';
 import { addNotification } from '../../main/state/notifications';
 
 const { nodes, packages } = vi.hoisted(() => ({
@@ -81,7 +83,16 @@ vi.mock('../../main/state/nodePackages', () => ({
     return nodePackage;
   },
 }));
-vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('electron', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    app: { getPath: vi.fn() },
+    powerMonitor: Object.assign(new EventEmitter(), {
+      isOnBatteryPower: () => false,
+      onBatteryPower: false,
+    }),
+  };
+});
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -423,6 +434,17 @@ test('starting a failed client on its own updates its package', async () => {
   });
 });
 
+test('stopping one client marks the package as degraded until the client is restarted', async () => {
+  createPackage(NodeStatus.running);
+  await stopNode('geth', NodeStoppedBy.user);
+
+  expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.running);
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+
+  await startNode('geth');
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+});
+
 describe('stopping a node package', () => {
   test('records a failed service and keeps stopping the others', async () => {
     createPackage(NodeStatus.running);
@@ -449,6 +471,28 @@ describe('stopping a node package', () => {
     ).resolves.toBeUndefined();
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStopping);
   });
+
+  test.each(['during', 'after'])(
+    'shutdown stops a running client %s a partial start',
+    async (timing) => {
+      createPackage();
+      vi.mocked(startPodmanNode)
+        .mockResolvedValueOnce(['geth-container'])
+        .mockRejectedValueOnce(new Error('bad flag'));
+
+      const startFailed = expect(startNodePackage('ethereum')).rejects.toThrow(
+        'bad flag',
+      );
+      if (timing === 'after') await startFailed;
+      await stopAllNodePackages(NodeStoppedBy.shutdown);
+      await startFailed;
+
+      expect(nodes.get('geth')).toMatchObject({
+        status: NodeStatus.stopped,
+        stoppedBy: NodeStoppedBy.shutdown,
+      });
+    },
+  );
 });
 
 describe('container events', () => {
@@ -559,6 +603,19 @@ describe('launch', () => {
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.stopped);
   });
 
+  test('keeps a package stopped when the user stopped all clients individually', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    await stopNode('lighthouse', NodeStoppedBy.user);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    runningContainers([]);
+
+    await reconcileAndRestartNodes();
+
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.stopped);
+  });
+
   test('marks state unknown and restarts nothing when Podman is not ready', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(prepareContainerRuntime).mockResolvedValue(false);
@@ -603,6 +660,28 @@ describe('launch', () => {
     expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
     expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.stopped);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+  });
+});
+
+test('a powerMonitor resume waits for suspend to finish before restarting clients', async () => {
+  createPackage(NodeStatus.running);
+  const stop = deferred<true>();
+  vi.mocked(stopPodmanNode).mockReturnValue(stop.promise);
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails)
+    .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } });
+  initializePower();
+
+  powerMonitor.emit('suspend');
+  powerMonitor.emit('resume');
+  await vi.waitFor(() => expect(stopPodmanNode).toHaveBeenCalledTimes(2));
+  expect(prepareContainerRuntime).not.toHaveBeenCalled();
+
+  stop.resolve(true);
+  await vi.waitFor(() => {
+    expect(startPodmanNode).toHaveBeenCalledTimes(2);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
   });
 });
 

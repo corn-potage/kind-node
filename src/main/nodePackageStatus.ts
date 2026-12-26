@@ -26,8 +26,8 @@ const ERROR_PRIORITY = [
 /**
  * A node package is only as ready as its services: any failed service makes
  * the package failed, and it only counts as running when every service runs.
- * Returns undefined while services are in a mixed or transitional state, so
- * the package keeps the status its last operation recorded.
+ * A settled mix of running and stopped services is a degraded package.
+ * Returns undefined for transitional states.
  *
  * This is container state only. Sync health is judged separately from RPC
  * data, and user intent is kept in `stoppedBy`.
@@ -47,6 +47,14 @@ export const deriveNodePackageStatus = (
   }
   if (serviceStatuses.every((status) => status === NodeStatus.stopped)) {
     return NodeStatus.stopped;
+  }
+  if (
+    serviceStatuses.every(
+      (status) =>
+        status === NodeStatus.running || status === NodeStatus.stopped,
+    )
+  ) {
+    return NodeStatus.errorRunning;
   }
   return undefined;
 };
@@ -76,8 +84,10 @@ export const refreshNodePackageStatusForService = (serviceNodeId: NodeId) => {
         ({ node }) => nodeStore.getNode(node.id)?.status === status,
       );
       const error = service && nodeStore.getNode(service.node.id)?.lastError;
-      if (error)
-        nodePackage.lastError = { ...error, serviceId: service.serviceId };
+      nodePackage.lastError =
+        service && error
+          ? { ...error, serviceId: service.serviceId }
+          : undefined;
     }
     nodePackageStore.updateNodePackage(nodePackage);
   } catch (error) {
@@ -95,11 +105,13 @@ export const reconcileNodePackages = () => {
     try {
       const statuses = getServiceStatuses(nodePackage);
       let status = deriveNodePackageStatus(statuses);
-      if (status === undefined && statuses.includes(NodeStatus.running)) {
-        status =
-          nodePackage.stoppedBy === NodeStoppedBy.user
-            ? NodeStatus.errorStopping
-            : NodeStatus.errorRunning;
+      if (
+        status === NodeStatus.errorRunning &&
+        nodePackage.stoppedBy === NodeStoppedBy.user &&
+        statuses.includes(NodeStatus.running) &&
+        statuses.includes(NodeStatus.stopped)
+      ) {
+        status = NodeStatus.errorStopping;
       }
       if (status === undefined && TRANSITIONAL.has(nodePackage.status)) {
         // An operation was interrupted when the app last closed.

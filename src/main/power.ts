@@ -6,6 +6,7 @@ import logger from './logger';
 import { onShutDown as shutdownNodes } from './nodePackageManager';
 
 let id: number | undefined;
+let suspendShutdown: Promise<void> | undefined;
 export const dontSuspendSystem = () => {
   // "Block the system from entering low-power (sleep) mode."
   if (id === undefined) {
@@ -22,18 +23,16 @@ export const allowSuspendSystem = () => {
 
 export const onShutdown = () => {
   logger.info("powerMonitor.on('shutdown'). Shutting down nodes.");
-  shutdownNodes();
+  void shutdownNodes();
 };
 export const onSuspend = () => {
   logger.info("powerMonitor.on('suspend'). Shutting down nodes.");
-  shutdownNodes();
+  suspendShutdown = shutdownNodes();
 };
-// Not used on('resume') because this logic is called everytime the app is opened
-//  This is we already do this elsewhere more frequently, so it would be redundant
-//  and possibly cause issues if we call these multiple times. Only used for dev testing
-//  in the menu bar.
 export const onResume = async () => {
   logger.info('onResume: Starting Podman and previously running nodes.');
+  // A quick wake can arrive while the suspend handler is still stopping nodes.
+  await suspendShutdown;
   await reconcileAndRestartNodes();
 };
 
@@ -50,6 +49,11 @@ export const initialize = () => {
   });
   powerMonitor.on('suspend', () => {
     onSuspend();
+  });
+  powerMonitor.on('resume', () => {
+    void onResume().catch((error) =>
+      logger.error('Unable to restart nodes after resume.', error),
+    );
   });
   powerMonitor.on('on-battery', () => {
     logger.info('PowerChange: On battery!');

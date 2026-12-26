@@ -18,3 +18,70 @@ it('no bundled node spec offers a retired network', async () => {
   }
   expect(offenders).toEqual([]);
 });
+
+const readSpec = async (name: string) =>
+  JSON.parse(
+    await readFile(path.join(SPECS_DIR, name, `${name}-v1.0.0.json`), 'utf8'),
+  );
+
+const networkConfigs = (spec: {
+  configTranslation: {
+    network: {
+      uiControl: { controlTranslations: { value: string; config: string }[] };
+    };
+  };
+}) =>
+  Object.fromEntries(
+    spec.configTranslation.network.uiControl.controlTranslations.map(
+      ({ value, config }) => [value, config],
+    ),
+  );
+
+it.each([
+  'ethereum',
+  'geth',
+  'nethermind',
+  'besu',
+  'reth',
+  'erigon',
+  'lighthouse',
+  'prysm',
+  'teku',
+  'nimbus',
+  'lodestar',
+])('%s offers Mainnet, Sepolia and Hoodi', async (name) => {
+  expect(Object.keys(networkConfigs(await readSpec(name))).sort()).toEqual([
+    'Hoodi',
+    'Mainnet',
+    'Sepolia',
+  ]);
+});
+
+it.each(['lighthouse', 'prysm', 'teku', 'lodestar'])(
+  '%s uses a checkpoint sync URL for the chosen network',
+  async (name) => {
+    const spec = await readSpec(name);
+    const configs = networkConfigs(spec);
+    for (const [network, config] of Object.entries(configs)) {
+      const url = config.match(/https:\/\/\S+/)?.[0];
+      expect(url, network).toBeDefined();
+      for (const other of Object.keys(configs)) {
+        if (other !== network && other !== 'Mainnet') {
+          expect(url?.toLowerCase(), network).not.toContain(
+            other.toLowerCase(),
+          );
+        }
+      }
+      if (network !== 'Mainnet') {
+        expect(url?.toLowerCase(), network).toContain(network.toLowerCase());
+      }
+    }
+    // No fixed URL that would apply to every network.
+    expect(
+      spec.configTranslation.checkpointSyncUrl.defaultValue,
+    ).toBeUndefined();
+    expect(
+      spec.execution.input?.defaultConfig?.checkpointSyncUrl,
+    ).toBeUndefined();
+  },
+);

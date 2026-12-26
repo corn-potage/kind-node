@@ -68,7 +68,11 @@
           },
           {
             "value": "Sepolia",
-            "config": "sepolia"
+            "config": "sepolia --checkpointSyncUrl https://beaconstate-sepolia.chainsafe.io"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi --checkpointSyncUrl https://beaconstate-hoodi.chainsafe.io"
           }
         ]
       }

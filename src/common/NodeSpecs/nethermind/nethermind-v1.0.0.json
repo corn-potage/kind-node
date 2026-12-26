@@ -80,6 +80,10 @@
           {
             "value": "Sepolia",
             "config": "sepolia"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi"
           }
         ]
       },
@@ -99,6 +103,10 @@
           {
             "value": "11155111",
             "config": "sepolia"
+          },
+          {
+            "value": "560048",
+            "config": "hoodi"
           },
           {
             "value": "10",

@@ -14,7 +14,6 @@
         "httpHostAddress": "0.0.0.0",
         "httpCorsDomains": "\"http://localhost\"",
         "executionEndpoint": "http://host.containers.internal",
-        "checkpointSyncUrl": "https://beaconstate.ethstaker.cc",
         "network": "Mainnet"
       },
       "docker": {
@@ -67,11 +66,15 @@
         "controlTranslations": [
           {
             "value": "Mainnet",
-            "config": "mainnet"
+            "config": "mainnet --checkpoint-sync-url=https://beaconstate.ethstaker.cc"
           },
           {
             "value": "Sepolia",
-            "config": "sepolia"
+            "config": "sepolia --checkpoint-sync-url=https://checkpoint-sync.sepolia.ethpandaops.io"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi --checkpoint-sync-url=https://hoodi.beaconstate.ethstaker.cc"
           }
         ]
       }
@@ -82,7 +85,6 @@
       "uiControl": {
         "type": "text"
       },
-      "defaultValue": "https://beaconstate.ethstaker.cc",
       "hideFromUserAfterStart": true,
       "addNodeFlow": "advanced",
       "documentation": "https://docs.teku.consensys.io/get-started/checkpoint-start"

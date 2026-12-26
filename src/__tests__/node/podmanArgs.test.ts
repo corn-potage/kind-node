@@ -209,6 +209,7 @@ describe('network exposure', () => {
 
   it('publishes peer ports publicly and RPC ports on this computer only', () => {
     const args = createRunArgs(nodeFromSpec(gethSpec, '/storage/geth'));
+    expect(args).toContain('io.kindnode.network-policy=1');
     expect(published(args)).toEqual([
       '30303:30303/tcp',
       '30303:30303/udp',

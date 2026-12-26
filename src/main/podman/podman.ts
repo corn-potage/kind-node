@@ -41,6 +41,8 @@ import {
 import * as metricsPolling from './metricsPolling';
 import {
   LOCAL_BIND_ADDRESS,
+  NETWORK_POLICY_LABEL,
+  NETWORK_POLICY_VERSION,
   type PrivateNetwork,
   applyPrivateNetworkConfig,
   getNetworkArgs,
@@ -672,6 +674,8 @@ export const createRunArgs = (
     getContainerName(node),
     ...getNetworkArgs(network),
     ...containerInputArgs,
+    '--label',
+    `${NETWORK_POLICY_LABEL}=${NETWORK_POLICY_VERSION}`,
     getImageNameWithTag(node),
     ...nodeArgs,
   ];
@@ -782,44 +786,58 @@ const runOneTimeSetup = (node: Node): Node => {
   return updatedNode;
 };
 
-/**
- * Creates the package's private network if it doesn't exist yet. Labelled
- * so it can be told apart from networks the user created.
- */
-export const ensurePrivateNetwork = async (network: PrivateNetwork) => {
-  try {
-    await runCommand(['network', 'exists', network.name]);
-    return;
-  } catch {
-    // `network exists` exits 1 when there is no such network
+const PACKAGE_NETWORK_LABEL = 'io.kindnode.package';
+
+type ListedNetwork = {
+  id: string;
+  name: string;
+  labels?: Record<string, string>;
+};
+
+const getOwnedPrivateNetwork = async (packageId: string) => {
+  const name = getPrivateNetworkName(packageId);
+  const result: unknown = JSON.parse(
+    await runCommand(['network', 'ls', '--format', 'json']),
+  );
+  if (!Array.isArray(result)) {
+    throw new Error('Could not read Podman’s networks.');
   }
+  const network: ListedNetwork | undefined = result.find(
+    (candidate) => candidate?.name === name,
+  );
+  if (
+    network &&
+    (!network.id || network.labels?.[PACKAGE_NETWORK_LABEL] !== packageId)
+  ) {
+    throw new Error(
+      `Podman network "${name}" is not owned by this node package.`,
+    );
+  }
+  return network;
+};
+
+/** Creates a labelled network, or reuses one owned by this package. */
+export const ensurePrivateNetwork = async (network: PrivateNetwork) => {
+  if (await getOwnedPrivateNetwork(network.packageId)) return;
+
   try {
     await runCommand([
       'network',
       'create',
       '--label',
-      `io.kindnode.package=${network.packageId}`,
+      `${PACKAGE_NETWORK_LABEL}=${network.packageId}`,
       network.name,
     ]);
-  } catch (err) {
+  } catch (error) {
     // Another start may have created it in the meantime.
-    try {
-      await runCommand(['network', 'exists', network.name]);
-    } catch {
-      throw err;
-    }
+    if (!(await getOwnedPrivateNetwork(network.packageId))) throw error;
   }
 };
 
-/** Removes a package's private network; ignores one that is already gone. */
+/** Removes only the network that still has this package's ownership label. */
 export const removePrivateNetwork = async (packageId: string) => {
-  const name = getPrivateNetworkName(packageId);
-  try {
-    await runCommand(['network', 'exists', name]);
-  } catch {
-    return;
-  }
-  await runCommand(['network', 'rm', name]);
+  const network = await getOwnedPrivateNetwork(packageId);
+  if (network) await runCommand(['network', 'rm', network.id]);
 };
 
 /**

@@ -20,6 +20,10 @@ import type { DockerExecution } from '../../common/nodeSpec';
 
 export const LOCAL_BIND_ADDRESS = '127.0.0.1';
 
+/** An unlabelled container predates the loopback and private-network policy. */
+export const NETWORK_POLICY_LABEL = 'io.kindnode.network-policy';
+export const NETWORK_POLICY_VERSION = '1';
+
 /** Peer-to-peer ports that must stay reachable from the internet. */
 export const PUBLIC_PORT_KEYS = [
   'p2pPorts',

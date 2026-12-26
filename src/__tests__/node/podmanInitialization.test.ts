@@ -6,7 +6,9 @@ import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
+  ensurePrivateNetwork,
   onExit,
+  removePrivateNetwork,
   startMonitoring,
   startPodmanNode,
 } from '../../main/podman/podman';
@@ -183,4 +185,53 @@ test('nodes initialized by earlier versions skip setup', async () => {
   await startPodmanNode(createNode({ initialized: true }));
   expect(commands.some((c) => INIT_RUN.test(c))).toBe(false);
   expect(assignPortsToNode).not.toHaveBeenCalled();
+});
+
+test('refuses to adopt or remove a network with another owner', async () => {
+  vi.mocked(execPromise).mockResolvedValue(
+    JSON.stringify([
+      {
+        name: 'kindnode-app-package',
+        id: 'existing-network',
+        labels: { 'io.kindnode.package': 'other-package' },
+      },
+    ]),
+  );
+
+  await expect(
+    ensurePrivateNetwork({
+      name: 'kindnode-app-package',
+      packageId: 'app-package',
+      role: 'execution',
+      executionNode: createNode(),
+    }),
+  ).rejects.toThrow('is not owned by this node package');
+  await expect(removePrivateNetwork('app-package')).rejects.toThrow(
+    'is not owned by this node package',
+  );
+  expect(vi.mocked(execPromise).mock.calls.map(([, args]) => args)).toEqual([
+    ['network', 'ls', '--format', 'json'],
+    ['network', 'ls', '--format', 'json'],
+  ]);
+});
+
+test('removes an owned network using the inspected ID', async () => {
+  vi.mocked(execPromise)
+    .mockResolvedValueOnce(
+      JSON.stringify([
+        {
+          name: 'kindnode-app-package',
+          id: 'owned-network',
+          labels: { 'io.kindnode.package': 'app-package' },
+        },
+      ]),
+    )
+    .mockResolvedValueOnce('');
+
+  await removePrivateNetwork('app-package');
+  expect(execPromise).toHaveBeenLastCalledWith(
+    'podman',
+    ['network', 'rm', 'owned-network'],
+    { shell: false },
+  );
 });

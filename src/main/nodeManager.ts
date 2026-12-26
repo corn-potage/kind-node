@@ -32,10 +32,16 @@ import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import {
+  NETWORK_POLICY_LABEL,
+  NETWORK_POLICY_VERSION,
+} from './podman/networkPolicy';
+import {
   createRunCommandForDisplay,
   sendLogsToUI as dockerSendLogsToUI,
   stopSendingLogsToUI as dockerStopSendingLogsToUI,
+  ensurePrivateNetwork,
   getContainerDetails,
+  getNodePrivateNetwork,
   onExit as onExitDocker,
   startPodmanNode,
   stopPodmanNode,
@@ -46,7 +52,10 @@ import {
 } from './podman/removal';
 import { checkNodePortsAndNotify } from './ports';
 import { getNodeLibrary } from './state/nodeLibrary';
-import { getNodePackages } from './state/nodePackages';
+import {
+  getNodePackageByServiceNodeId,
+  getNodePackages,
+} from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
@@ -613,6 +622,82 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   }
 
   return true;
+};
+
+/**
+ * Removes legacy containers for a live node or package, keeping its storage.
+ * The caller must hold the locks for the affected nodes and package.
+ */
+export const removeLegacyRunningContainers = async (nodes: Node[]) => {
+  const running = nodes.filter(
+    (node) => node.status === NodeStatus.running && isDockerNode(node),
+  );
+  const containers = await Promise.all(
+    running.map(async (node) => {
+      const ids = node.runtime.processIds ?? [];
+      if (ids.length === 0) {
+        throw new Error(
+          `Could not identify the running container for ${node.spec.displayName}.`,
+        );
+      }
+      const details = await getContainerDetails(ids);
+      return {
+        node,
+        hasCurrentPolicy:
+          details?.Config?.Labels?.[NETWORK_POLICY_LABEL] ===
+          NETWORK_POLICY_VERSION,
+      };
+    }),
+  );
+  if (containers.every(({ hasCurrentPolicy }) => hasCurrentPolicy))
+    return false;
+
+  // Check ownership before interrupting either client.
+  const network = getNodePrivateNetwork(running[0]);
+  if (network) await ensurePrivateNetwork(network);
+
+  // Stop the consensus client before interrupting its execution endpoint.
+  for (const node of running.toReversed()) {
+    node.status = NodeStatus.stopping;
+    nodeStore.updateNode(node);
+    try {
+      await removePodmanNodeForStorage(node);
+    } catch (error) {
+      node.status = NodeStatus.errorStopping;
+      node.lastError = createOperationError('stop', error);
+      nodeStore.updateNode(node);
+      throw error;
+    }
+    node.status = NodeStatus.stopped;
+    node.runtime.processIds = undefined;
+    nodeStore.updateNode(node);
+  }
+  return true;
+};
+
+export const migrateRunningStandaloneNodes = async () => {
+  for (const { id } of nodeStore.getNodes().filter(Boolean)) {
+    try {
+      await withNodeOperations([id], async () => {
+        const node = nodeStore.getNode(id);
+        if (
+          node?.status !== NodeStatus.running ||
+          node.stoppedBy === NodeStoppedBy.user ||
+          getNodePackageByServiceNodeId(id)
+        ) {
+          return;
+        }
+        if (await removeLegacyRunningContainers([node]))
+          await startNodeUnlocked(id);
+      });
+    } catch (error) {
+      logger.error(
+        `Unable to migrate the running node ${id} to the current network policy.`,
+        error,
+      );
+      notifyOperationFailed('start', nodeStore.getNode(id)?.spec.displayName);
+    }
+  }
 };
 
 const TRANSITIONAL_STATUSES = new Set<NodeStatus>([

@@ -31,6 +31,7 @@ import {
   getErrorMessage,
   notifyOperationFailed,
   prepareNodeForRemoval,
+  removeLegacyRunningContainers,
   startNodeUnlocked,
   stopNodeUnlocked,
 } from './nodeManager';
@@ -258,10 +259,13 @@ const recordPackageFailure = (
  * the package or its services. The package only reports running when all of
  * its services run; otherwise the failure is recorded and the promise rejects.
  */
-export const startNodePackage = async (packageId: NodeId) => {
+export const startNodePackage = async (
+  packageId: NodeId,
+  resumeOnLaunch = false,
+) => {
   try {
     return await withNodeOperations(getPackageOperationIds(packageId), () =>
-      startNodePackageUnlocked(packageId),
+      startNodePackageUnlocked(packageId, resumeOnLaunch),
     );
   } catch (error) {
     notifyOperationFailed(
@@ -272,10 +276,42 @@ export const startNodePackage = async (packageId: NodeId) => {
   }
 };
 
-const startNodePackageUnlocked = async (packageId: NodeId) => {
+const startNodePackageUnlocked = async (
+  packageId: NodeId,
+  resumeOnLaunch: boolean,
+) => {
   const nodePackage = nodePackageStore.getNodePackage(packageId);
   if (!nodePackage)
     throw new Error(`Unable to start node package ${packageId}. Not found.`);
+
+  if (resumeOnLaunch && nodePackage.stoppedBy === NodeStoppedBy.user) {
+    return nodePackage;
+  }
+
+  const services = getServicesInStartOrder(nodePackage);
+  const serviceNodes = services.flatMap(({ node }) => {
+    const current = nodeStore.getNode(node.id);
+    return current ? [current] : [];
+  });
+  let migrated: boolean;
+  try {
+    migrated = await removeLegacyRunningContainers(serviceNodes);
+  } catch (error) {
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStarting,
+      createOperationError('start', error),
+    );
+    throw error;
+  }
+  if (
+    resumeOnLaunch &&
+    !migrated &&
+    deriveNodePackageStatus(getServiceStatuses(nodePackage)) ===
+      NodeStatus.running
+  ) {
+    return nodePackage;
+  }
 
   logger.info(`Starting node package ${JSON.stringify(nodePackage)}`);
   nodePackage.status = NodeStatus.starting;
@@ -283,7 +319,7 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
   nodePackage.stoppedBy = undefined;
   nodePackageStore.updateNodePackage(nodePackage);
 
-  for (const service of getServicesInStartOrder(nodePackage)) {
+  for (const service of services) {
     try {
       await startNodeUnlocked(service.node.id);
     } catch (error) {
@@ -571,20 +607,9 @@ export const onShutDown = () => {
 export const restartNodePackagesNotStoppedByUser = async () => {
   const nodesToRestart = nodePackageStore
     .getNodePackages()
-    .filter(
-      (node) =>
-        node.stoppedBy !== NodeStoppedBy.user &&
-        node.status !== NodeStatus.running,
-    );
-  if (nodesToRestart.length > 0) {
-    logger.info(
-      `restartNodes: ${nodesToRestart
-        .map((node) => node.spec.displayName)
-        .join(', ')}`,
-    );
-  }
+    .filter((node) => node.stoppedBy !== NodeStoppedBy.user);
   const results = await Promise.allSettled(
-    nodesToRestart.map(({ id }) => startNodePackage(id)),
+    nodesToRestart.map(({ id }) => startNodePackage(id, true)),
   );
   logRejected('restartNodePackagesNotStoppedByUser', results);
 };

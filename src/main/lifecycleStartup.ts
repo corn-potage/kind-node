@@ -1,6 +1,6 @@
 import logger from './logger';
 import { initialize as initNodeLibrary } from './nodeLibraryManager';
-import { reconcileNodes } from './nodeManager';
+import { migrateRunningStandaloneNodes, reconcileNodes } from './nodeManager';
 import { restartNodePackagesNotStoppedByUser } from './nodePackageManager';
 import { reconcileNodePackages } from './nodePackageStatus';
 import { prepareContainerRuntime, startMonitoring } from './podman/podman';
@@ -18,6 +18,7 @@ export const reconcileAndRestartNodes = async () => {
   startMonitoring(isRuntimeReady);
   if (isRuntimeReady) {
     await restartNodePackagesNotStoppedByUser();
+    await migrateRunningStandaloneNodes();
   } else {
     logger.info('Podman is not ready. Not restarting nodes.');
   }

@@ -1,8 +1,15 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
-import { startPodmanNode } from '../../main/podman/podman';
+import * as metricsPolling from '../../main/podman/metricsPolling';
+import {
+  onExit,
+  startMonitoring,
+  startPodmanNode,
+} from '../../main/podman/podman';
 import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
 import { assignPortsToNode } from '../../main/ports';
 
@@ -10,12 +17,12 @@ const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
 
 vi.mock('node:child_process', () => ({
   // podman events watcher
-  spawn: () => ({
-    killed: false,
-    stdout: {},
-    stderr: { on: vi.fn() },
-    on: vi.fn(),
-  }),
+  spawn: vi.fn(() =>
+    Object.assign(new EventEmitter(), {
+      stdout: {},
+      stderr: { on: vi.fn() },
+    }),
+  ),
 }));
 vi.mock('node:readline', () => ({
   createInterface: () => ({ on: vi.fn(), close: vi.fn() }),
@@ -29,7 +36,10 @@ vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
 vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/podman/metricsPolling', () => ({
+  initialize: vi.fn(),
+  onExit: vi.fn(),
+}));
 vi.mock('../../main/podman/podman-env-path', () => ({
   getPodmanEnvWithPath: vi.fn(),
 }));
@@ -100,6 +110,30 @@ beforeEach(() => {
   nodes.clear();
   commands.length = 0;
   vi.clearAllMocks();
+});
+
+test('starts one watcher when Podman is ready, reconnects, and cancels retry on quit', async () => {
+  vi.useFakeTimers();
+  try {
+    startMonitoring(false);
+    expect(spawn).not.toHaveBeenCalled();
+
+    startMonitoring(true);
+    startMonitoring(true);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(metricsPolling.initialize).toHaveBeenCalledTimes(1);
+
+    vi.mocked(spawn).mock.results[0].value.emit('close', 1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+
+    vi.mocked(spawn).mock.results[1].value.emit('close', 0);
+    onExit();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('a failed init command fails the start and runs again next time', async () => {

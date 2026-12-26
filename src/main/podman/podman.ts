@@ -54,7 +54,26 @@ import {
 import { getPodmanEnvWithPath } from './podman-env-path';
 import startPodman, { onStartUp } from './start';
 
-let podmanWatchProcess: ChildProcess;
+const EVENT_WATCH_RETRY_MS = 5000;
+let podmanWatchProcess: ChildProcess | undefined;
+let eventWatchRetry: ReturnType<typeof setTimeout> | undefined;
+let isShuttingDown = false;
+let isPollingMetrics = false;
+
+const retryPodmanEventWatch = () => {
+  if (isShuttingDown || eventWatchRetry) return;
+  eventWatchRetry = setTimeout(() => {
+    eventWatchRetry = undefined;
+    ensurePodmanEventWatch();
+  }, EVENT_WATCH_RETRY_MS);
+};
+
+const ensurePodmanEventWatch = () => {
+  watchPodmanEvents().catch((error) => {
+    logger.error(error);
+    retryPodmanEventWatch();
+  });
+};
 
 /**
  * Runs podman with an argument array and no shell, so paths and values are
@@ -83,17 +102,10 @@ export const runCommand = async (args: string[], log?: boolean) => {
 const watchPodmanEvents = async () => {
   logger.info('Starting podmanWatchProcess');
 
-  // A watcher that exited on its own (for example when the Podman VM
-  // restarted) is not "killed", so check that it is still running.
-  if (
-    podmanWatchProcess &&
-    !podmanWatchProcess.killed &&
-    podmanWatchProcess.exitCode === null &&
-    podmanWatchProcess.signalCode === null
-  ) {
-    logger.debug('podmanWatchProcess process already running');
-    return;
-  }
+  // Keep the process registered until close so two streams cannot overlap.
+  if (isShuttingDown || podmanWatchProcess) return;
+  clearTimeout(eventWatchRetry);
+  eventWatchRetry = undefined;
   const spawnOptions: SpawnOptions = {
     stdio: [null, 'pipe', 'pipe'],
     detached: false,
@@ -170,11 +182,12 @@ const watchPodmanEvents = async () => {
   podmanWatchProcess.on('disconnect', () => {
     logger.info('podmanWatchProcess::disconnect::');
   });
-  // todo: restart?
   podmanWatchProcess.on('close', (code) => {
     // code == 0, clean exit
     // code == 1, crash
     rl.close();
+    podmanWatchProcess = undefined;
+    retryPodmanEventWatch();
     logger.info(`podmanWatchProcess::close:: ${code}`);
     if (code !== 0) {
       logger.error(
@@ -356,10 +369,11 @@ export const prepareContainerRuntime = async (): Promise<boolean> => {
 
 /** Watches container events and polls container metrics. */
 export const startMonitoring = (isRuntimeReady: boolean) => {
-  if (isRuntimeReady) {
-    watchPodmanEvents().catch((err) => logger.error(err));
+  if (isRuntimeReady) ensurePodmanEventWatch();
+  if (!isPollingMetrics) {
+    isPollingMetrics = true;
+    metricsPolling.initialize();
   }
-  metricsPolling.initialize();
 };
 
 export const stopPodmanNode = async (node: Node) => {
@@ -817,7 +831,7 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
   // Ensure a podman machine is running (Mac and Win)
   await startPodman();
   // Ensure podman events are being watched
-  watchPodmanEvents();
+  ensurePodmanEventWatch();
 
   // Node status is starting.. Set node as updating here
   node.status = NodeStatus.updating;
@@ -909,6 +923,8 @@ export const openPodmanModal = async () => {
 // }, 5000);
 
 export const onExit = () => {
+  isShuttingDown = true;
+  clearTimeout(eventWatchRetry);
   metricsPolling.onExit();
   if (podmanWatchProcess) {
     killChildProcess(podmanWatchProcess);

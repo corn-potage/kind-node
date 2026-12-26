@@ -5,8 +5,6 @@ import { restartNodePackagesNotStoppedByUser } from './nodePackageManager';
 import { reconcileNodePackages } from './nodePackageStatus';
 import { prepareContainerRuntime, startMonitoring } from './podman/podman';
 
-let isMonitoring = false;
-
 /**
  * Brings stored node state in line with the containers and restarts the
  * packages that were running before, in this order: runtime readiness,
@@ -17,10 +15,7 @@ export const reconcileAndRestartNodes = async () => {
   const isRuntimeReady = await prepareContainerRuntime();
   await reconcileNodes(isRuntimeReady);
   reconcileNodePackages();
-  if (!isMonitoring) {
-    isMonitoring = true;
-    startMonitoring(isRuntimeReady);
-  }
+  startMonitoring(isRuntimeReady);
   if (isRuntimeReady) {
     await restartNodePackagesNotStoppedByUser();
   } else {

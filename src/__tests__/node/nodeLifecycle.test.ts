@@ -182,6 +182,9 @@ beforeEach(() => {
     `${node.id}-container`,
   ]);
   vi.mocked(stopPodmanNode).mockResolvedValue(true);
+  vi.mocked(getContainerDetails).mockResolvedValue({
+    State: { Running: true },
+  });
 });
 
 describe('operations on the same node', () => {
@@ -348,6 +351,44 @@ describe('starting a node package', () => {
     );
   });
 
+  test('records an execution exit while consensus is starting', async () => {
+    createPackage();
+    const consensus = deferred<string[]>();
+    vi.mocked(startPodmanNode).mockImplementation(async (node) =>
+      node.id === 'geth' ? ['geth-container'] : consensus.promise,
+    );
+    const starting = startNodePackage('ethereum');
+    await vi.waitFor(() => {
+      expect(startPodmanNode).toHaveBeenCalledTimes(2);
+    });
+
+    onContainerEvent('geth-container', 'died');
+    consensus.resolve(['lighthouse-container']);
+
+    await expect(starting).rejects.toThrow('Execution Client stopped');
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.errorRunning);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.errorStarting,
+      lastError: { serviceId: 'executionClient' },
+    });
+  });
+
+  test('detects a container that exits before the watcher can associate it with a client', async () => {
+    createPackage();
+    vi.mocked(getContainerDetails).mockImplementation(async ([id]) => ({
+      State: { Running: id !== 'geth-container' },
+    }));
+
+    await expect(startNodePackage('ethereum')).rejects.toThrow(
+      'Execution Client stopped',
+    );
+    expect(nodes.get('geth')).toMatchObject({
+      status: NodeStatus.errorRunning,
+      lastError: { operation: 'run' },
+    });
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+  });
+
   test('only restarts the failed service on retry', async () => {
     createPackage();
     vi.mocked(startPodmanNode).mockImplementationOnce(async () => [
@@ -416,14 +457,21 @@ describe('container events', () => {
       status: NodeStatus.errorRunning,
       lastError: { operation: 'run' },
     });
-    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.errorRunning,
+      lastError: { serviceId: 'consensusClient', operation: 'run' },
+    });
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'NodeRunErrorTitle' }),
+      'lighthouse',
+    );
 
     onContainerEvent('lighthouse-container', 'start');
     expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.running);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
   });
 
-  test('are ignored while an operation on the node is pending', async () => {
+  test('recognize an exit during an intentional stop', async () => {
     createPackage(NodeStatus.running);
     const stop = deferred<true>();
     vi.mocked(stopPodmanNode).mockReturnValueOnce(stop.promise);
@@ -470,7 +518,10 @@ describe('launch', () => {
   test('restarts a package after reconciling, only starting stopped clients', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
-    runningContainers(['geth-container']);
+    runningContainers(['geth-container', 'lighthouse-container']);
+    vi.mocked(getContainerDetails)
+      .mockResolvedValueOnce({ State: { Running: true } })
+      .mockResolvedValueOnce({ State: { Running: false } });
     await reconcileAndRestartNodes();
     expect(vi.mocked(startPodmanNode).mock.calls.map(([n]) => n.id)).toEqual([
       'lighthouse',
@@ -498,6 +549,20 @@ describe('launch', () => {
     expect(startPodmanNode).not.toHaveBeenCalled();
     expect(nodes.get('geth')?.status).toBe(NodeStatus.unknown);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.unknown);
+  });
+
+  test('enables monitoring after Podman becomes ready, even if no node starts', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    runningContainers(['geth-container', 'lighthouse-container']);
+
+    await reconcileAndRestartNodes();
+    await reconcileAndRestartNodes();
+
+    expect(vi.mocked(startMonitoring).mock.calls).toEqual([[false], [true]]);
+    expect(startPodmanNode).not.toHaveBeenCalled();
   });
 
   test('handles missing containers and container IDs per node', async () => {

@@ -5,6 +5,8 @@
   "ClientUpdateErrorDescription": "An error occurred while updating {{variable}}",
   "NodeStartErrorTitle": "Node didn't start",
   "NodeStartErrorDescription": "{{variable}} couldn't start. Open the node and check its logs, then try again.",
+  "NodeRunErrorTitle": "Node stopped unexpectedly",
+  "NodeRunErrorDescription": "{{variable}} stopped unexpectedly. Open the node and check its logs.",
   "NodeStopErrorTitle": "Node didn't stop",
   "NodeStopErrorDescription": "{{variable}} couldn't be stopped. Check that Podman is running, then try again.",
   "LowDiskSpaceTitle": "Low disk space",

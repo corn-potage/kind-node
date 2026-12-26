@@ -13,9 +13,10 @@ import {
   createNodePackage,
 } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
-import type {
-  NodePackageSpecification,
-  NodeSpecification,
+import {
+  type NodePackageSpecification,
+  type NodeSpecification,
+  isErigonNetworkUnsupported,
 } from '../common/nodeSpec';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
@@ -38,7 +39,7 @@ import {
   deriveNodePackageStatus,
   getServiceStatuses,
 } from './nodePackageStatus';
-import { removePrivateNetwork } from './podman/podman';
+import { getContainerDetails, removePrivateNetwork } from './podman/podman';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
@@ -83,6 +84,25 @@ const createNodePackageWithStorage = async (
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
+  const erigon = services.find(({ spec }) => spec.specId === 'erigon');
+  if (erigon) {
+    const packageNetwork = settings.configValues?.network;
+    const clientNetwork =
+      erigon.initialConfigValues?.network ??
+      erigon.spec.execution.input?.defaultConfig?.network;
+    if (
+      isErigonNetworkUnsupported(erigon.spec, packageNetwork) ||
+      isErigonNetworkUnsupported(erigon.spec, clientNetwork)
+    ) {
+      throw new Error('The selected network is not supported by Erigon.');
+    }
+    if (
+      typeof packageNetwork === 'string' &&
+      packageNetwork !== clientNetwork
+    ) {
+      throw new Error('Erigon must use the Ethereum package network.');
+    }
+  }
   const createdPackages: CreatedRecord[] = [];
   const createdNodes: CreatedRecord[] = [];
   try {
@@ -276,6 +296,33 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
       throw error;
     }
   }
+
+  // A detached run can succeed even if the client exits immediately. Inspect
+  // each client after all starts, including clients reused from an earlier try.
+  await Promise.all(
+    nodePackage.services.map(async ({ node: serviceNode }) => {
+      const node = nodeStore.getNode(serviceNode.id);
+      if (node?.status !== NodeStatus.running) return;
+
+      try {
+        const containerIds = node.runtime.processIds ?? [];
+        const details =
+          containerIds.length > 0
+            ? await getContainerDetails(containerIds)
+            : undefined;
+        if (details?.State?.Running) return;
+        throw new Error(
+          'The container is no longer running. Check the node logs.',
+        );
+      } catch (error) {
+        const current = nodeStore.getNode(serviceNode.id);
+        if (current?.status !== NodeStatus.running) return;
+        current.status = NodeStatus.errorRunning;
+        current.lastError = createOperationError('run', error);
+        nodeStore.updateNode(current);
+      }
+    }),
+  );
 
   const statuses = getServiceStatuses(nodePackage);
   if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {

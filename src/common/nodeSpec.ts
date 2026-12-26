@@ -1,7 +1,11 @@
 import type { LabelValuesSectionItemsProps } from '../renderer/Generics/redesign/LabelValues/LabelValuesSection';
 import type { SystemRequirements } from './systemRequirements';
 
-import type { ConfigTranslationMap, ConfigValuesMap } from './nodeConfig';
+import type {
+  ConfigTranslationMap,
+  ConfigValue,
+  ConfigValuesMap,
+} from './nodeConfig';
 import type { KindNodeRpcTranslation } from './rpcTranslation';
 
 export type ExecutionTypes = 'docker' | 'binary' | 'nodePackage';
@@ -155,4 +159,16 @@ export type NodePackageSpecification = {
   addNodeDescription?: string;
   description?: string;
   resources?: LabelValuesSectionItemsProps[];
+};
+
+export const isErigonNetworkUnsupported = (
+  spec: NodeSpecification | undefined,
+  network: ConfigValue,
+): boolean => {
+  if (spec?.specId !== 'erigon' || typeof network !== 'string') return false;
+  const control = spec.configTranslation?.network?.uiControl;
+  return (
+    control?.type === 'select/single' &&
+    !control.controlTranslations.some(({ value }) => value === network)
+  );
 };

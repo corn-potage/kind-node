@@ -9,6 +9,7 @@ import type {
   NodeSpecification,
 } from '../../common/nodeSpec';
 import { addNodePackage } from '../../main/nodePackageManager';
+import * as nodeStore from '../../main/state/nodes';
 import { createJwtSecretAtDirs } from '../../main/util/jwtSecrets';
 import { test } from './fixtures/backend';
 
@@ -38,7 +39,10 @@ vi.mock('../../main/state/nodes', () => ({
   getNode: (id: string) => nodes.get(id),
   getNodes: () => [...nodes.values()],
   getNodeBySpecId: (): Node | undefined => undefined,
-  addNode: (node: Node) => nodes.set(node.id, node),
+  addNode: vi.fn((node: Node) => {
+    nodes.set(node.id, node);
+    return node;
+  }),
   updateNode: (node: Node) => nodes.set(node.id, node),
   removeNode: (id: string) => {
     const node = nodes.get(id);
@@ -153,4 +157,30 @@ test('rolls back the first service when a later one cannot be added', async ({
   expect(packages.size).toBe(0);
   expect(nodes.size).toBe(0);
   expect(await readdir(storage.selectedStorage)).toEqual([]);
+});
+
+test('rolls back service storage when saving the node fails', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const unrelated = path.join(storage.selectedStorage, 'existing chain data');
+  await mkdir(unrelated);
+  await writeFile(path.join(unrelated, 'chain.db'), 'keep me');
+  vi.mocked(nodeStore.addNode).mockImplementationOnce((node) => {
+    nodes.set(node.id, node);
+    throw new Error('node store write failed');
+  });
+
+  await expect(
+    addNodePackage(packageSpec, services, {
+      storageLocation: storage.selectedStorage,
+    }),
+  ).rejects.toThrow('node store write failed');
+
+  expect(packages.size).toBe(0);
+  expect(nodes.size).toBe(0);
+  expect(await readdir(storage.selectedStorage)).toEqual([
+    'existing chain data',
+  ]);
+  expect(await readdir(unrelated)).toEqual(['chain.db']);
 });

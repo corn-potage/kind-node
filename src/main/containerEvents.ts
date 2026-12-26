@@ -58,3 +58,29 @@ export const onContainerEvent = (
     );
   }
 };
+
+/** Checks for exits missed between Podman event streams. */
+export const catchUpContainerEvents = async (
+  isContainerRunning: (containerId: string) => Promise<boolean>,
+) => {
+  const ids = nodeStore
+    .getNodes()
+    .flatMap((node) =>
+      node?.status === NodeStatus.running && isDockerNode(node)
+        ? (node.runtime.processIds ?? [])
+        : [],
+    );
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        if (!(await isContainerRunning(id))) onContainerEvent(id, 'died');
+      } catch (error) {
+        // An unavailable runtime does not establish that a client exited.
+        logger.info(
+          `Unable to check container ${id} after reconnecting.`,
+          error,
+        );
+      }
+    }),
+  );
+};

@@ -76,42 +76,40 @@ export const addNode = async (
   const id = randomUUID();
   const storage = await createNodeStorage(id, storageLocation);
   const { dataDir } = storage;
+  const nodeRuntime: NodeRuntime = {
+    ...storage,
+    usage: structuredClone(EMPTY_USAGE),
+  };
+  let node: Node;
   try {
-    // We really do not want to have conditionals for specific nodes, however,
-    //  this is justified as we iterate quickly for funding and prove NN works
+    // Hubble stores its databases in two separate bind mounts.
     if (nodeSpec.specId === 'hubble') {
       await checkAndOrCreateDir(path.join(dataDir, 'hub'));
       await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
     }
-  } catch (error) {
-    // Remove the folder this attempt just created before giving up.
-    await deleteOwnedStorage({
+    node = createNode({
       id,
-      runtime: { ...storage, usage: EMPTY_USAGE },
-    }).catch((cleanupError) => logger.error(cleanupError));
+      spec: nodeSpec,
+      runtime: nodeRuntime,
+      initialConfigFromUser,
+    });
+    nodeStore.addNode(node);
+  } catch (error) {
+    try {
+      // A store change listener may throw after the record was written.
+      if (nodeStore.getNode(id)?.runtime.dataDir === dataDir) {
+        nodeStore.removeNode(id);
+      }
+      await deleteOwnedStorage({ id, runtime: nodeRuntime });
+    } catch (cleanupError) {
+      logger.error(cleanupError);
+      throw new Error(
+        `${getErrorMessage(error)} Could not roll back node storage at ${dataDir}: ${getErrorMessage(cleanupError)}`,
+        { cause: error },
+      );
+    }
     throw error;
   }
-  console.log('adding node with dataDir: ', dataDir);
-  console.log(
-    'adding node with initialConfigFromUser: ',
-    initialConfigFromUser,
-  );
-  const nodeRuntime: NodeRuntime = {
-    ...storage,
-    usage: {
-      diskGBs: [],
-      memoryBytes: [],
-      cpuPercent: [],
-      syncedBlock: 0,
-    },
-  };
-  const node: Node = createNode({
-    id,
-    spec: nodeSpec,
-    runtime: nodeRuntime,
-    initialConfigFromUser,
-  });
-  nodeStore.addNode(node);
 
   setTimeout(() => {
     const runningNode = nodeStore.getNodeBySpecId(node.spec.specId);

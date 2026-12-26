@@ -5,7 +5,10 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
-import { onContainerEvent } from '../../main/containerEvents';
+import {
+  catchUpContainerEvents,
+  onContainerEvent,
+} from '../../main/containerEvents';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import {
   startNode,
@@ -497,6 +500,22 @@ describe('container events', () => {
     stop.resolve(true);
     await stopping;
     expect(nodes.get('geth')?.status).toBe(NodeStatus.stopped);
+  });
+
+  test('catches an exit between streams without touching a replaced container', async () => {
+    createPackage(NodeStatus.running);
+    const previousExecutionState = deferred<boolean>();
+    const catchUp = catchUpContainerEvents(async (id) => {
+      return id === 'geth-container' ? previousExecutionState.promise : false;
+    });
+    const geth = nodes.get('geth') as Node;
+    geth.runtime.processIds = ['replacement-geth-container'];
+    previousExecutionState.resolve(false);
+    await catchUp;
+
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.errorRunning);
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
   });
 
   test('ignore containers KindNode does not manage', () => {

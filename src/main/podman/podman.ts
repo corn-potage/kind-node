@@ -27,7 +27,7 @@ import {
   buildCliArgs,
   buildEnvArgs,
 } from '../../common/nodeConfig';
-import { onContainerEvent } from '../containerEvents';
+import { catchUpContainerEvents, onContainerEvent } from '../containerEvents';
 import { CHANNELS, send } from '../messenger.js';
 import { isLinux } from '../platform';
 import { killChildProcess } from '../processExit';
@@ -61,6 +61,7 @@ let podmanWatchProcess: ChildProcess | undefined;
 let eventWatchRetry: ReturnType<typeof setTimeout> | undefined;
 let isShuttingDown = false;
 let isPollingMetrics = false;
+let shouldCatchUpEvents = false;
 
 const retryPodmanEventWatch = () => {
   if (isShuttingDown || eventWatchRetry) return;
@@ -184,11 +185,24 @@ const watchPodmanEvents = async () => {
   podmanWatchProcess.on('disconnect', () => {
     logger.info('podmanWatchProcess::disconnect::');
   });
+  if (shouldCatchUpEvents) {
+    shouldCatchUpEvents = false;
+    childProcess.once('spawn', () => {
+      catchUpContainerEvents(async (id) => {
+        const details = await getContainerDetails([id]);
+        if (typeof details?.State?.Running !== 'boolean') {
+          throw new Error('Podman did not report a container state.');
+        }
+        return details.State.Running;
+      }).catch((error) => logger.error(error));
+    });
+  }
   podmanWatchProcess.on('close', (code) => {
     // code == 0, clean exit
     // code == 1, crash
     rl.close();
     podmanWatchProcess = undefined;
+    shouldCatchUpEvents = true;
     retryPodmanEventWatch();
     logger.info(`podmanWatchProcess::close:: ${code}`);
     if (code !== 0) {

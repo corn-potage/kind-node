@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
+import { catchUpContainerEvents } from '../../main/containerEvents';
 import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
   ensurePrivateNetwork,
@@ -35,7 +36,10 @@ vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
-vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
+vi.mock('../../main/containerEvents', () => ({
+  catchUpContainerEvents: vi.fn(async () => {}),
+  onContainerEvent: vi.fn(),
+}));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
 vi.mock('../../main/podman/metricsPolling', () => ({
@@ -128,6 +132,8 @@ test('starts one watcher when Podman is ready, reconnects, and cancels retry on 
     vi.mocked(spawn).mock.results[0].value.emit('close', 1);
     await vi.advanceTimersByTimeAsync(5000);
     expect(spawn).toHaveBeenCalledTimes(2);
+    vi.mocked(spawn).mock.results[1].value.emit('spawn');
+    expect(catchUpContainerEvents).toHaveBeenCalledOnce();
 
     vi.mocked(spawn).mock.results[1].value.emit('close', 0);
     onExit();

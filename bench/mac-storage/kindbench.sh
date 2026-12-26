@@ -189,11 +189,13 @@ podman_up() {   # setup
   fi
   if ! pod "$setup" machine inspect --format '{{.State}}' "$name" 2>/dev/null | grep running >/dev/null; then
     # Apply KB_CPUS / KB_MEM to a VM made by an earlier run (only possible while it is stopped).
-    pod "$setup" machine set --cpus "$KB_CPUS" --memory "$KB_MEM" "$name" >/dev/null 2>&1 || true
+    pod "$setup" machine set --cpus "$KB_CPUS" --memory "$KB_MEM" "$name" >/dev/null \
+      || warn "could not resize $name to ${KB_MEM} MiB; it keeps its old size"
     log "starting Podman VM $name"
     pod "$setup" machine start "$name" >/dev/null
   fi
   pod "$setup" info --format '{{.Version.Version}}' >/dev/null || die "Podman VM $name is not answering"
+  log "Podman VM $name: $(pod "$setup" machine inspect --format '{{.Resources.CPUs}} CPU, {{.Resources.Memory}} MiB' "$name" 2>/dev/null)"
 }
 
 podman_down() {

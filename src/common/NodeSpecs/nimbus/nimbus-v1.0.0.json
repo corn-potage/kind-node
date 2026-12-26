@@ -72,6 +72,10 @@
           {
             "value": "Sepolia",
             "config": "sepolia"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi"
           }
         ]
       }

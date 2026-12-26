@@ -119,6 +119,26 @@
                 }
               ]
             }
+          },
+          {
+            "value": "Hoodi",
+            "config": "unused in nodespec",
+            "serviceConfigs": {
+              "services": [
+                {
+                  "serviceId": "executionClient",
+                  "configValues": {
+                    "network": "Hoodi"
+                  }
+                },
+                {
+                  "serviceId": "consensusClient",
+                  "configValues": {
+                    "network": "Hoodi"
+                  }
+                }
+              ]
+            }
           }
         ]
       },

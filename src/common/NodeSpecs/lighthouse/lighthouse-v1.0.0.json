@@ -80,7 +80,11 @@
           },
           {
             "value": "Sepolia",
-            "config": "sepolia"
+            "config": "sepolia --checkpoint-sync-url https://checkpoint-sync.sepolia.ethpandaops.io"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi --checkpoint-sync-url https://hoodi.checkpoint.sigp.io"
           }
         ]
       }

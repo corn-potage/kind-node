@@ -289,12 +289,13 @@ const startNodePackageUnlocked = async (
   }
 
   const services = getServicesInStartOrder(nodePackage);
-  const serviceNodes = services.flatMap(({ node }) => {
-    const current = nodeStore.getNode(node.id);
-    return current ? [current] : [];
-  });
   let preparedImages: Map<NodeId, string> | undefined;
   try {
+    const serviceNodes = services.map(({ node, serviceName }) => {
+      const current = nodeStore.getNode(node.id);
+      if (!current) throw new Error(`The ${serviceName} record is missing.`);
+      return current;
+    });
     preparedImages = await removeLegacyRunningContainers(serviceNodes);
   } catch (error) {
     recordPackageFailure(

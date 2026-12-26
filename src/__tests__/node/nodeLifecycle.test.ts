@@ -627,6 +627,27 @@ describe('launch', () => {
     expect(startPodmanNode).toHaveBeenCalledTimes(2);
   });
 
+  test('leaves a healthy legacy client in place if its sibling record is missing', async () => {
+    createPackage(NodeStatus.running);
+    nodes.delete('lighthouse');
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue(
+      containerDetails(true, false),
+    );
+
+    await reconcileAndRestartNodes();
+
+    expect(verifyPodmanContainerOwnership).not.toHaveBeenCalled();
+    expect(preparePodmanStart).not.toHaveBeenCalled();
+    expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+    expect(packages.get('ethereum')).toMatchObject({
+      status: NodeStatus.errorStarting,
+      lastError: { message: 'The Consensus Client record is missing.' },
+    });
+  });
+
   test('keeps both clients running if any replacement image cannot be prepared', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(prepareContainerRuntime).mockResolvedValue(true);

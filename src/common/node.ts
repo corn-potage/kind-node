@@ -80,6 +80,7 @@ export type NodeRuntime = {
   /** One-time setup stages, each recorded only after it succeeds. */
   initCommandCompleted?: boolean;
   portsAssigned?: boolean;
+  networkPolicyRestartPending?: boolean;
   usage: {
     diskGBs: MetricData[] | [];
     memoryBytes: MetricData[] | [];

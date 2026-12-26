@@ -54,6 +54,7 @@ import {
   execPromise as podmanExecPromise,
 } from './podman-desktop/podman-cli';
 import { getPodmanEnvWithPath } from './podman-env-path';
+import { removePodmanNodeForStorage } from './removal';
 import startPodman, { onStartUp } from './start';
 
 const EVENT_WATCH_RETRY_MS = 5000;
@@ -425,49 +426,6 @@ export const stopPodmanNode = async (node: Node) => {
   return containerIds;
 };
 
-export const removePodmanNode = async (node: Node) => {
-  const containerName = getContainerName(node);
-  logger.info(`removePodmanNode node ${containerName}`);
-  let isRemoved = false;
-  // (stop &) remove possible previous podman container for this node
-  try {
-    await stopPodmanNode(node);
-  } catch (err) {
-    logger.error(err);
-    logger.info('Error in stopping podman node. Continuing remove node.');
-  }
-  try {
-    await runCommand(['container', 'rm', containerName]);
-    logger.info(`removePodmanNode container removed by name ${containerName}`);
-    isRemoved = true;
-  } catch (err) {
-    // todo: returns an error when the container is running
-    logger.info('No containers to remove by name.');
-  }
-  if (isRemoved) {
-    return true;
-  }
-  // If the container can't be stopped by name, try to stop it by
-  // the containerId. Should only occur if the user alters name in a terminal.
-  if (
-    Array.isArray(node.runtime.processIds) &&
-    node.runtime.processIds.length > 0
-  ) {
-    const containerIds = node.runtime.processIds;
-    await runCommand([
-      'container',
-      'rm',
-      assertContainerReference(containerIds[0]),
-    ]);
-    logger.info(`removePodmanNode container removed ${containerIds[0]}`);
-    isRemoved = true;
-  } else {
-    logger.info('Unable to remove podman containers. No containerIds found.');
-  }
-
-  return isRemoved;
-};
-
 /**
  * Port publishing follows the network policy in ./networkPolicy: peer ports
  * on all interfaces, application ports on 127.0.0.1, and no Engine API port
@@ -744,20 +702,22 @@ export const createInitArgs = (node: Node): string[] => {
 export const createRunCommandForDisplay = (node: Node): string =>
   formatCommandForDisplay('podman', createRunArgs(node));
 
+const needsInitCommand = (node: Node) => {
+  const { input } = node.spec.execution as PodmanExecution;
+  return Boolean(
+    input?.docker?.initNodeCommand &&
+      node.runtime.initialized !== true &&
+      node.runtime.initCommandCompleted !== true,
+  );
+};
+
 /**
  * Runs the spec's one-time init command if it hasn't completed yet. The stage
  * is only recorded after the command succeeds, so a failed or interrupted
  * initialization runs again on the next start instead of being skipped.
  */
 const runInitCommandStage = async (node: Node): Promise<Node> => {
-  const { input } = node.spec.execution as PodmanExecution;
-  if (
-    !input?.docker?.initNodeCommand ||
-    node.runtime?.initialized === true ||
-    node.runtime?.initCommandCompleted === true
-  ) {
-    return node;
-  }
+  if (!needsInitCommand(node)) return node;
   try {
     const initData = await runCommand(createInitArgs(node));
     logger.info(`Init node command results: ${initData}`);
@@ -770,7 +730,7 @@ const runInitCommandStage = async (node: Node): Promise<Node> => {
   } finally {
     logger.info('Removing container used for init node command');
     try {
-      await removePodmanNode(node);
+      await removePodmanNodeForStorage(node);
     } catch (err) {
       logger.info('Continuing start node.');
     }
@@ -855,48 +815,47 @@ export const removePrivateNetwork = async (packageId: string) => {
 };
 
 /**
- * Sets the node.status to updating if there is a new container
- * @param node
- * @returns the processIds to run the node (ex. containerId)
+ * Validates arguments and makes the image available before a running
+ * container is interrupted. An available local image also works offline.
  */
-export const startPodmanNode = async (node: Node): Promise<string[]> => {
-  // Ensure a podman machine is running (Mac and Win)
+export const preparePodmanStart = async (node: Node) => {
+  createRunArgs(node);
+  if (needsInitCommand(node)) createInitArgs(node);
+  const image = getImageNameWithTag(node);
+  try {
+    await runCommand(['image', 'exists', image]);
+  } catch {
+    await runCommand(['pull', image]);
+  }
+  return image;
+};
+
+export const startPodmanNode = async (
+  node: Node,
+  preparedImage?: string,
+): Promise<string[]> => {
   await startPodman();
-  // Ensure podman events are being watched
   ensurePodmanEventWatch();
 
-  // Node status is starting.. Set node as updating here
-  node.status = NodeStatus.updating;
-  storeUpdateNode(node);
+  const image = getImageNameWithTag(node);
+  if (preparedImage !== image) {
+    node.status = NodeStatus.updating;
+    storeUpdateNode(node);
+    await runCommand(['pull', image]);
+  }
 
-  // We must include the version tag for container registries without 'latest' tag
-  const imageNameWithTag = getImageNameWithTag(node);
-
-  // todo: only set as updating if there is a new image, otherwise updating
-  // will "flash" to the user quickly here
-  await runCommand(['pull', imageNameWithTag]);
-
-  // Set node as starting here
   node.status = NodeStatus.starting;
   storeUpdateNode(node);
 
-  // todo: custom setup: ex. use network specific data directory?
-  // todo: check if there is a stopped container?
-
-  // (stop &) remove possible previous podman container for this node
-  try {
-    await removePodmanNode(node);
-  } catch (err) {
-    logger.info('Continuing start node.');
-  }
+  const network = getNodePrivateNetwork(node);
+  if (network) await ensurePrivateNetwork(network);
+  // Start and retry must apply the same ownership checks as the migration.
+  await removePodmanNodeForStorage(node);
 
   const updatedNode = runOneTimeSetup(await runInitCommandStage(node));
-
-  const network = getNodePrivateNetwork(updatedNode);
-  if (network) await ensurePrivateNetwork(network);
-  const runData = await runCommand(createRunArgs(updatedNode, network));
-  // todoo: get containerId by container name?
-  const containerId = runData;
+  const containerId = await runCommand(
+    createRunArgs(updatedNode, getNodePrivateNetwork(updatedNode)),
+  );
   return [containerId];
 };
 

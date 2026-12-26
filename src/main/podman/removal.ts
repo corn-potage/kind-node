@@ -71,6 +71,10 @@ const getMatchingContainerIds = async (node: Node) => {
   return [byName.id];
 };
 
+export const verifyPodmanContainerOwnership = async (node: Node) => {
+  await getMatchingContainerIds(node);
+};
+
 /** A successful runtime query is required even if the node has no saved ID. */
 export const removePodmanNodeForStorage = async (node: Node) => {
   const containerIds = await getMatchingContainerIds(node);

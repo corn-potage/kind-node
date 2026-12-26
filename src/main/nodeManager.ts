@@ -43,12 +43,14 @@ import {
   getContainerDetails,
   getNodePrivateNetwork,
   onExit as onExitDocker,
+  preparePodmanStart,
   startPodmanNode,
   stopPodmanNode,
 } from './podman/podman';
 import {
   assertPodmanStorageUnused,
   removePodmanNodeForStorage,
+  verifyPodmanContainerOwnership,
 } from './podman/removal';
 import { checkNodePortsAndNotify } from './ports';
 import { getNodeLibrary } from './state/nodeLibrary';
@@ -178,7 +180,10 @@ export const startNode = async (nodeId: NodeId) => {
 };
 
 /** Caller must hold this node's operation lock. */
-export const startNodeUnlocked = async (nodeId: NodeId): Promise<Node> => {
+export const startNodeUnlocked = async (
+  nodeId: NodeId,
+  preparedImage?: string,
+): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
   if (node.status === NodeStatus.running) {
@@ -200,11 +205,12 @@ export const startNodeUnlocked = async (nodeId: NodeId): Promise<Node> => {
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only start nodes that run in Podman.');
     }
-    const containerIds = await startPodmanNode(node);
+    const containerIds = await startPodmanNode(node, preparedImage);
     // startPodmanNode persists initialization progress, so continue from the
     // stored record rather than the copy read before starting.
     const startedNode = nodeStore.getNode(nodeId) ?? node;
     startedNode.runtime.processIds = containerIds;
+    startedNode.runtime.networkPolicyRestartPending = undefined;
     startedNode.status = NodeStatus.running;
     startedNode.stoppedBy = undefined;
     startedNode.lastError = undefined;
@@ -623,39 +629,64 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
 };
 
 /**
- * Removes legacy containers for a live node or package, keeping its storage.
- * The caller must hold the locks for the affected nodes and package.
+ * Prepares replacements for live legacy containers and removes only their
+ * containers. The caller holds the locks for the affected nodes and package.
  */
-export const removeLegacyRunningContainers = async (nodes: Node[]) => {
-  const running = nodes.filter(
-    (node) => node.status === NodeStatus.running && isDockerNode(node),
-  );
+export const removeLegacyRunningContainers = async (
+  nodes: Node[],
+  preserveRestartIntent = false,
+): Promise<Map<NodeId, string> | undefined> => {
+  const candidates = nodes.filter(isDockerNode);
   const containers = await Promise.all(
-    running.map(async (node) => {
-      const ids = node.runtime.processIds ?? [];
-      if (ids.length === 0) {
-        throw new Error(
-          `Could not identify the running container for ${node.spec.displayName}.`,
-        );
-      }
-      const details = await getContainerDetails(ids);
-      return {
-        node,
-        hasCurrentPolicy:
-          details?.Config?.Labels?.[NETWORK_POLICY_LABEL] ===
-          NETWORK_POLICY_VERSION,
-      };
-    }),
+    candidates
+      .filter(({ status }) => status === NodeStatus.running)
+      .map(async (node) => {
+        const ids = node.runtime.processIds ?? [];
+        if (ids.length === 0) {
+          throw new Error(
+            `Could not identify the running container for ${node.spec.displayName}.`,
+          );
+        }
+        const details = await getContainerDetails(ids);
+        if (typeof details?.State?.Running !== 'boolean') {
+          throw new Error(
+            `Podman did not report the container state for ${node.spec.displayName}.`,
+          );
+        }
+        const current = nodeStore.getNode(node.id);
+        if (current?.status !== NodeStatus.running) return undefined;
+        if (!details.State.Running) {
+          current.status = NodeStatus.stopped;
+          nodeStore.updateNode(current);
+          return undefined;
+        }
+        return {
+          node: current,
+          isLegacy:
+            details.Config?.Labels?.[NETWORK_POLICY_LABEL] !==
+            NETWORK_POLICY_VERSION,
+        };
+      }),
   );
-  if (containers.every(({ hasCurrentPolicy }) => hasCurrentPolicy))
-    return false;
+  const legacy = containers.find((container) => container?.isLegacy);
+  if (!legacy) return undefined;
+
+  for (const node of candidates) await verifyPodmanContainerOwnership(node);
+
+  const preparedImages = new Map<NodeId, string>();
+  for (const node of candidates) {
+    preparedImages.set(node.id, await preparePodmanStart(node));
+  }
 
   // Check ownership before interrupting either client.
-  const network = getNodePrivateNetwork(running[0]);
+  const network = getNodePrivateNetwork(legacy.node);
   if (network) await ensurePrivateNetwork(network);
 
   // Stop the consensus client before interrupting its execution endpoint.
-  for (const node of running.toReversed()) {
+  for (const container of containers.toReversed()) {
+    if (!container) continue;
+    const { node } = container;
+    if (preserveRestartIntent) node.runtime.networkPolicyRestartPending = true;
     node.status = NodeStatus.stopping;
     nodeStore.updateNode(node);
     try {
@@ -670,7 +701,7 @@ export const removeLegacyRunningContainers = async (nodes: Node[]) => {
     node.runtime.processIds = undefined;
     nodeStore.updateNode(node);
   }
-  return true;
+  return preparedImages;
 };
 
 export const migrateRunningStandaloneNodes = async () => {
@@ -679,14 +710,23 @@ export const migrateRunningStandaloneNodes = async () => {
       await withNodeOperations([id], async () => {
         const node = nodeStore.getNode(id);
         if (
-          node?.status !== NodeStatus.running ||
+          !node ||
+          !isDockerNode(node) ||
           node.stoppedBy === NodeStoppedBy.user ||
           getNodePackageByServiceNodeId(id)
         ) {
           return;
         }
-        if (await removeLegacyRunningContainers([node]))
-          await startNodeUnlocked(id);
+        if (node.status === NodeStatus.running) {
+          const preparedImages = await removeLegacyRunningContainers(
+            [node],
+            true,
+          );
+          if (preparedImages)
+            await startNodeUnlocked(id, preparedImages.get(id));
+        } else if (node.runtime.networkPolicyRestartPending) {
+          await startNodeUnlocked(id, await preparePodmanStart(node));
+        }
       });
     } catch (error) {
       logger.error(

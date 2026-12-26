@@ -9,11 +9,13 @@ import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
   ensurePrivateNetwork,
   onExit,
+  preparePodmanStart,
   removePrivateNetwork,
   startMonitoring,
   startPodmanNode,
 } from '../../main/podman/podman';
 import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
+import { removePodmanNodeForStorage } from '../../main/podman/removal';
 import { assignPortsToNode } from '../../main/ports';
 
 const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
@@ -60,6 +62,9 @@ vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
 vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
   assertVolumePath: (value: string) => value,
   getManagedStorageUserNamespace: (): string[] => [],
+}));
+vi.mock('../../main/podman/removal', () => ({
+  removePodmanNodeForStorage: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
@@ -155,7 +160,7 @@ test('a failed init command fails the start and runs again next time', async () 
   expect(nodes.get('hub')?.runtime.initCommandCompleted).toBeUndefined();
   expect(assignPortsToNode).not.toHaveBeenCalled();
   // The init container is cleaned up even though it failed.
-  expect(commands.some((c) => c.includes('container rm'))).toBe(true);
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
 
   commands.length = 0;
   mockPodman();
@@ -240,4 +245,38 @@ test('removes an owned network using the inspected ID', async () => {
     ['network', 'rm', 'owned-network'],
     { shell: false },
   );
+});
+
+test('normal start and retry both refuse a container with unverified ownership', async () => {
+  mockPodman();
+  vi.mocked(removePodmanNodeForStorage)
+    .mockRejectedValueOnce(
+      new Error('Podman name now refers to a different container'),
+    )
+    .mockRejectedValueOnce(
+      new Error('Podman name now refers to a different container'),
+    );
+  const node = createNode({ initialized: true });
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await expect(startPodmanNode(node)).rejects.toThrow(
+      'Podman name now refers to a different container',
+    );
+  }
+
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
+  expect(
+    commands.some((command) => / (stop|container rm|run) /.test(command)),
+  ).toBe(false);
+});
+
+test('reuses an image that preflight found locally without pulling it again', async () => {
+  mockPodman();
+  const node = createNode({ initialized: true });
+
+  const image = await preparePodmanStart(node);
+  await startPodmanNode(node, image);
+
+  expect(commands).toContain(` image exists ${image}`);
+  expect(commands.some((command) => command.includes(' pull '))).toBe(false);
 });

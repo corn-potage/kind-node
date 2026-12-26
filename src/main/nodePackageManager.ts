@@ -293,9 +293,9 @@ const startNodePackageUnlocked = async (
     const current = nodeStore.getNode(node.id);
     return current ? [current] : [];
   });
-  let migrated: boolean;
+  let preparedImages: Map<NodeId, string> | undefined;
   try {
-    migrated = await removeLegacyRunningContainers(serviceNodes);
+    preparedImages = await removeLegacyRunningContainers(serviceNodes);
   } catch (error) {
     recordPackageFailure(
       nodePackage,
@@ -306,7 +306,7 @@ const startNodePackageUnlocked = async (
   }
   if (
     resumeOnLaunch &&
-    !migrated &&
+    !preparedImages &&
     deriveNodePackageStatus(getServiceStatuses(nodePackage)) ===
       NodeStatus.running
   ) {
@@ -321,7 +321,10 @@ const startNodePackageUnlocked = async (
 
   for (const service of services) {
     try {
-      await startNodeUnlocked(service.node.id);
+      await startNodeUnlocked(
+        service.node.id,
+        preparedImages?.get(service.node.id),
+      );
     } catch (error) {
       logger.error(`Unable to start node service: ${service.serviceId}`);
       recordPackageFailure(

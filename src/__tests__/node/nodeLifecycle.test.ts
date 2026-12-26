@@ -32,11 +32,15 @@ import {
   getContainerDetails,
   getNodePrivateNetwork,
   prepareContainerRuntime,
+  preparePodmanStart,
   startMonitoring,
   startPodmanNode,
   stopPodmanNode,
 } from '../../main/podman/podman';
-import { removePodmanNodeForStorage } from '../../main/podman/removal';
+import {
+  removePodmanNodeForStorage,
+  verifyPodmanContainerOwnership,
+} from '../../main/podman/removal';
 import { addNotification } from '../../main/state/notifications';
 
 const { nodes, packages } = vi.hoisted(() => ({
@@ -102,12 +106,14 @@ vi.mock('../../main/podman/podman', () => ({
   stopPodmanNode: vi.fn(),
   getContainerDetails: vi.fn(),
   prepareContainerRuntime: vi.fn(),
+  preparePodmanStart: vi.fn(),
   startMonitoring: vi.fn(),
   removePrivateNetwork: vi.fn(async () => {}),
 }));
 vi.mock('../../main/podman/removal', () => ({
   assertPodmanStorageUnused: vi.fn(),
   removePodmanNodeForStorage: vi.fn(),
+  verifyPodmanContainerOwnership: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
@@ -202,6 +208,9 @@ beforeEach(() => {
     `${node.id}-container`,
   ]);
   vi.mocked(stopPodmanNode).mockResolvedValue(true);
+  vi.mocked(preparePodmanStart).mockImplementation(
+    async ({ id }) => `${id}-image`,
+  );
   vi.mocked(getContainerDetails).mockResolvedValue(containerDetails(true));
 });
 
@@ -618,6 +627,70 @@ describe('launch', () => {
     expect(startPodmanNode).toHaveBeenCalledTimes(2);
   });
 
+  test('keeps both clients running if any replacement image cannot be prepared', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue(
+      containerDetails(true, false),
+    );
+    vi.mocked(preparePodmanStart)
+      .mockResolvedValueOnce('geth-image')
+      .mockRejectedValueOnce(new Error('consensus image unavailable offline'));
+
+    await reconcileAndRestartNodes();
+
+    expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+    expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.running);
+    expect(packages.get('ethereum')?.lastError?.message).toBe(
+      'consensus image unavailable offline',
+    );
+  });
+
+  test('repairs a current-policy client that exits after initial reconciliation', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails)
+      .mockResolvedValueOnce(containerDetails(true))
+      .mockResolvedValueOnce(containerDetails(true))
+      .mockResolvedValueOnce(containerDetails(true))
+      .mockResolvedValueOnce(containerDetails(false));
+
+    await reconcileAndRestartNodes();
+
+    expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(startPodmanNode).mock.calls.map(([node]) => node.id),
+    ).toEqual(['lighthouse']);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+
+  test('leaves both clients alone when a candidate fails ownership checks across retries', async () => {
+    createPackage(NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue(
+      containerDetails(true, false),
+    );
+    vi.mocked(verifyPodmanContainerOwnership).mockImplementation(
+      async ({ id }) => {
+        if (id === 'lighthouse')
+          throw new Error('Container name refers to another container');
+      },
+    );
+
+    await reconcileAndRestartNodes();
+    await expect(startNodePackage('ethereum')).rejects.toThrow(
+      'Container name refers to another container',
+    );
+
+    expect(verifyPodmanContainerOwnership).toHaveBeenCalledTimes(4);
+    expect(preparePodmanStart).not.toHaveBeenCalled();
+    expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.running);
+  });
+
   test('does not interrupt clients when their private network cannot be adopted', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
@@ -669,8 +742,37 @@ describe('launch', () => {
         id: 'standalone',
         runtime: expect.objectContaining({ dataDir: '/data/standalone' }),
       }),
+      'standalone-image',
     );
     expect(nodes.get('user-stopped')?.status).toBe(NodeStatus.stopped);
+  });
+
+  test('retries an interrupted standalone migration after relaunch', async () => {
+    createNode('standalone', NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue(
+      containerDetails(true, false),
+    );
+    vi.mocked(startPodmanNode).mockRejectedValueOnce(
+      new Error('replacement failed'),
+    );
+
+    await reconcileAndRestartNodes();
+
+    expect(removePodmanNodeForStorage).toHaveBeenCalledOnce();
+    expect(nodes.get('standalone')).toMatchObject({
+      status: NodeStatus.errorStarting,
+      runtime: { networkPolicyRestartPending: true },
+    });
+
+    await reconcileAndRestartNodes();
+
+    expect(removePodmanNodeForStorage).toHaveBeenCalledOnce();
+    expect(startPodmanNode).toHaveBeenCalledTimes(2);
+    expect(nodes.get('standalone')).toMatchObject({
+      status: NodeStatus.running,
+      runtime: { networkPolicyRestartPending: undefined },
+    });
   });
 
   test('marks state unknown and restarts nothing when Podman is not ready', async () => {

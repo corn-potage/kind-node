@@ -79,12 +79,12 @@
             "config": "mainnet --checkpoint-sync-url https://mainnet.checkpoint.sigp.io"
           },
           {
-            "value": "Holesky",
-            "config": "holesky"
+            "value": "Sepolia",
+            "config": "sepolia --checkpoint-sync-url https://checkpoint-sync.sepolia.ethpandaops.io"
           },
           {
-            "value": "Sepolia",
-            "config": "sepolia"
+            "value": "Hoodi",
+            "config": "hoodi --checkpoint-sync-url https://hoodi.checkpoint.sigp.io"
           }
         ]
       }

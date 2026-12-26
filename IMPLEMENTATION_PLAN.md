@@ -37,7 +37,7 @@ changing code.
 | Phase | Work | Priority | Status |
 | --- | --- | --- | --- |
 | 0 | Development baseline and CI | Foundation | Verified locally |
-| 1 | Storage safety | P0 | Pending |
+| 1 | Storage safety | P0 | Implemented, runtime verification pending |
 | 2 | Node lifecycle correctness | P0 | Pending |
 | 3 | Security hardening | P0 | Pending |
 | 4 | Ethereum sync and health monitoring | P1 | Pending |
@@ -93,23 +93,49 @@ place. CI reports regressions without concealing existing errors.
 Relevant areas include `src/main/files.ts`, `dialog.ts`,
 `nodeManager.ts`, `nodePackageManager.ts` and `util/jwtSecrets.ts`.
 
-- [ ] Correct directory existence checks and avoid blanket permission
+- [x] Correct directory existence checks and avoid blanket permission
   changes to existing directories, including Linux autostart.
 - [ ] Create new managed directories with appropriate private defaults and
   verify container UID/GID compatibility. Secure JWT files and shared secrets.
-- [ ] Allocate unique storage identifiers and create dedicated managed
+  Private directory and JWT modes are covered by fixtures. Live Podman
+  verification remains pending on Linux and macOS.
+- [x] Allocate unique storage identifiers and create dedicated managed
   subdirectories within user-selected locations.
-- [ ] Record explicit storage ownership. Verify canonical paths and ownership
+- [x] Record explicit storage ownership. Verify canonical paths and ownership
   before deleting data, with safeguards for roots, home directories, shared
   parents and symlink escapes.
-- [ ] Protect unmarked legacy storage until its ownership is established.
+- [x] Protect unmarked legacy storage until its ownership is established.
   Test upgrade and migration behavior without moving or deleting live data.
-- [ ] Require confirmed shutdown before storage deletion. Retain failed
+- [x] Require confirmed shutdown before storage deletion. Retain failed
   records and expose actionable retry errors. Show the exact deletion path.
 
 **Exit criteria** — Tests cover roots, unrelated folders, symlinks, legacy
 storage, permission handling, collisions and failed shutdown/removal. All
 tests use isolated temporary data. No existing blockchain data is lost.
+
+### Phase 1 verification
+
+- New nodes and packages each receive a private directory under the selected
+  storage location. A sibling ownership marker stays outside container bind
+  mounts and remains available if deletion is interrupted. Removal validates
+  the recorded paths and filesystem identities, checks for references from
+  other nodes and Podman containers, and refuses mounted descendants.
+- Existing installations keep their storage paths and modes. The upgrade
+  performs no storage migration and creates no ownership markers for older
+  nodes. Settings displays the recorded path and the removal dialog lets
+  users keep unmarked data when removing a node. Bulk deletion stops before
+  removing packages if any selected path is unmarked.
+- Isolated tests cover custom and default storage, ownership and permission
+  checks, symlink escapes, legacy state, collisions, interrupted removal,
+  path confirmation and Podman shutdown failures. Mocked commands exercise
+  removal without launching or modifying a Podman VM.
+- Linux rootless namespace settings for the bundled Pathfinder and Minecraft
+  specs have fixture coverage. The bundled Ethereum images retain their
+  existing container user settings. Live UID/GID checks with the supported
+  images on Linux and macOS remain pending, including the macOS VM bind
+  mounts. Alternate image tags can use different IDs and are unverified.
+  See [Podman user namespaces](https://docs.podman.io/en/stable/markdown/podman-run.1.html)
+  and [Pathfinder image metadata](https://hub.docker.com/layers/eqlabs/pathfinder/latest/images/sha256-ee819bacafef753df81e6e347a1738945dd83b60b5c6dae2fd5eec37a196b789).
 
 ## Phase 2 — Node lifecycle correctness
 
@@ -311,3 +337,4 @@ real hardware qualification in progress notes.
 | --- | --- | --- |
 | Initial engineering review, main `86b9898` | 36 unit tests passed, one lint warning, 124 TypeScript diagnostics | Reproduce baseline, then begin phase 1 |
 | Phase 0 development baseline | 40 unit tests passed, one existing lint warning, 116 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |
+| Phase 1 storage safety | Temporary filesystem tests and mocked Podman commands | Verify Linux and macOS container UID/GID access with isolated runtime resources |

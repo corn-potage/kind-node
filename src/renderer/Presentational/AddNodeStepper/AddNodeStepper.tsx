@@ -312,7 +312,10 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
       <Stepper
         step={sStep}
         onChange={onStep}
-        disabledSaveButton={sDisabledSaveButton}
+        disabledSaveButton={
+          (sStep === 1 && sNodeClientsAndSettings?.isNetworkUnsupported) ||
+          (sStep === 3 && sDisabledSaveButton)
+        }
       />
     </div>
   );

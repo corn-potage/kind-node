@@ -20,7 +20,6 @@ export interface ModalConfig {
   selectedNodePackage?: NodePackage;
   isDeleteStorage?: boolean;
   settingsConfig?: object;
-  newDataDir?: string;
   nodeLibrary?: NodeLibrary;
   nodePackageLibrary?: NodePackageLibrary;
 

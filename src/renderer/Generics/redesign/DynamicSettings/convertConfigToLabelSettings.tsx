@@ -1,6 +1,7 @@
-import type {
-  ConfigTranslation,
-  ConfigValuesMap,
+import {
+  type ConfigTranslation,
+  type ConfigValuesMap,
+  FilePathControlType,
 } from '../../../../common/nodeConfig';
 import type { SettingChangeHandler } from '../../../Presentational/NodeSettings/NodeSettingsWrapper';
 import type {
@@ -48,10 +49,11 @@ const convertConfigToLabelSettings = ({
             configValuesMap?.[configKey];
 
           const keyDisabled =
-            (configKey === 'syncMode' || configKey === 'dataStorageFormat') &&
-            flow === 'nodeSettings'
-              ? true
-              : isDisabled;
+            isDisabled ||
+            (flow === 'nodeSettings' &&
+              (configKey === 'syncMode' ||
+                configKey === 'dataStorageFormat' ||
+                configTranslation.uiControl.type === FilePathControlType));
 
           const settingItem: LabelSettingsItem = {
             key: configKey,

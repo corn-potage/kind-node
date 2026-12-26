@@ -5,8 +5,8 @@
   "execution": {
     "executionTypes": ["docker"],
     "defaultExecutionType": "docker",
-    "imageName": "docker.io/thorax/erigon",
-    "defaultImageTag": "2.59.3",
+    "imageName": "docker.io/erigontech/erigon",
+    "defaultImageTag": "v3.9.0",
     "input": {
       "defaultConfig": {
         "http": "Enabled",
@@ -30,14 +30,14 @@
         ]
       },
       "docker": {
-        "containerVolumePath": "/root/.local/share/erigon",
-        "raw": "",
-        "forcedRawNodeInput": "--authrpc.addr 0.0.0.0 --datadir /root/.local/share/erigon --authrpc.jwtsecret /root/.local/share/erigon/jwtsecret"
+        "containerVolumePath": "/home/erigon",
+        "raw": " --user 0",
+        "forcedRawNodeInput": "--externalcl --authrpc.addr 0.0.0.0 --datadir /home/erigon --authrpc.jwtsecret /home/erigon/jwtsecret"
       }
     }
   },
   "systemRequirements": {
-    "documentationUrl": "https://erigon.gitbook.io/erigon/basic-usage/getting-started#hardware-requirements",
+    "documentationUrl": "https://docs.erigon.tech/get-started/installation",
     "cpu": {
       "cores": 4
     },
@@ -70,16 +70,16 @@
             "config": "mainnet"
           },
           {
-            "value": "Holesky",
-            "config": "holesky"
-          },
-          {
             "value": "Sepolia",
             "config": "sepolia"
+          },
+          {
+            "value": "Hoodi",
+            "config": "hoodi"
           }
         ]
       },
-      "documentation": "https://docs.nethermind.io/fundamentals/configuration#basic-options"
+      "documentation": "https://docs.erigon.tech/fundamentals/configuring-erigon"
     },
     "http": {
       "displayName": "RPC HTTP connections",
@@ -91,7 +91,8 @@
             "config": "--http"
           },
           {
-            "value": "Disabled"
+            "value": "Disabled",
+            "config": "--http.enabled=false"
           }
         ]
       },
@@ -219,15 +220,6 @@
       "infoDescription": "The port (TCP) on which WebSocket JSON-RPC listens. The default is 8546. You must expose ports appropriately.",
       "documentation": "https://geth.ethereum.org/docs/rpc/server#websocket-server"
     },
-    "webSocketAllowedOrigins": {
-      "displayName": "WebSocket-RPC allowed origins",
-      "defaultValue": "http://localhost",
-      "cliConfigPrefix": "--ws.origins ",
-      "uiControl": {
-        "type": "text"
-      },
-      "infoDescription": "Change where the node accepts web socket connections (use comma separated urls) or \"*\" for all"
-    },
     "p2pPorts": {
       "displayName": "P2P port (UDP and TCP)",
       "cliConfigPrefix": "--port ",
@@ -272,34 +264,32 @@
         "controlTranslations": [
           {
             "value": "full",
-            "config": "--prune=hrtc",
-            "info": "~2TB / ~2d"
+            "config": "--prune.mode=full"
           },
           {
             "value": "archive",
-            "config": "",
-            "info": "~3.5TB"
+            "config": "--prune.mode=archive"
           }
         ]
       },
       "addNodeFlow": "required",
       "defaultValue": "full",
       "hideFromUserAfterStart": true,
-      "documentation": "https://geth.ethereum.org/docs/faq#how-does-ethereum-syncing-work"
+      "documentation": "https://docs.erigon.tech/fundamentals/pruning-modes"
     }
   },
   "category": "L1/ExecutionClient",
   "rpcTranslation": "eth-l1",
   "documentation": {
     "default": "https://erigon.tech/",
-    "releaseNotesUrl": "https://github.com/ledgerwatch/erigon/releases"
+    "releaseNotesUrl": "https://github.com/erigontech/erigon/releases"
   },
   "iconUrl": "https://clientdiversity.org/assets/img/execution-clients/erigon-text-logo.png",
   "resources": [
     {
       "label": "Configuration documentation",
-      "value": "erigon.gitbook.io",
-      "link": "https://erigon.gitbook.io/erigon/advanced-usage/options"
+      "value": "docs.erigon.tech",
+      "link": "https://docs.erigon.tech/fundamentals/configuring-erigon"
     },
     {
       "label": "Erigon Website",

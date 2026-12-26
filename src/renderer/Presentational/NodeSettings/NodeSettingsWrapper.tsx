@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type Node from '../../../common/node';
 import type { NodeId } from '../../../common/node';
 import {
@@ -30,6 +31,7 @@ const NodeSettingsWrapper = ({
   modalOnChangeConfig,
   disableSaveButton,
 }: NodeSettingsWrapperProps) => {
+  const { t } = useTranslation();
   const [sIsConfigDisabled, setIsConfigDisabled] = useState<boolean>(true);
   const [sConfigTranslationMap, setConfigTranslationMap] =
     useState<ConfigTranslationMap>();
@@ -153,7 +155,13 @@ const NodeSettingsWrapper = ({
           !configTranslation.hideFromUserAfterStart &&
           !configTranslation.initCommandConfig
         ) {
-          categoryMap[category][configKey] = configTranslation;
+          categoryMap[category][configKey] =
+            configTranslation.uiControl.type === FilePathControlType
+              ? {
+                  ...configTranslation,
+                  infoDescription: t('ExistingNodeDataLocation'),
+                }
+              : configTranslation;
         }
       });
     }
@@ -177,77 +185,43 @@ const NodeSettingsWrapper = ({
     });
 
     setCategoryConfigs(arr);
-  }, [sConfigTranslationMap]);
+  }, [sConfigTranslationMap, t]);
 
   /**
    * Sent from the individual setting input component
    * @param configKey
    * @param newValue
    */
-  const onNodeConfigChange: SettingChangeHandler = async (
+  const onNodeConfigChange: SettingChangeHandler = (
     configKey: string,
     newValue: ConfigValue,
   ) => {
     // updateNode
     console.log('updating node with newValue: ', newValue);
     if (selectedNode?.config && updatedConfig) {
-      // If the configChange is for a folder location, open electron
-      const currentValue = updatedConfig[configKey];
       const { configTranslation } = selectedNode.spec;
       if (
-        configTranslation &&
-        configTranslation[configKey]?.uiControl.type === FilePathControlType
-      ) {
-        const newDataDir = await electron.openDialogForNodeDataDir(
-          selectedNode.id,
-        );
-        console.log(
-          'openDialogForNodeDataDir before, and res:',
-          currentValue,
-          newDataDir,
-        );
+        configTranslation?.[configKey]?.uiControl.type === FilePathControlType
+      )
+        return;
 
-        const newRuntime = {
-          ...selectedNode.runtime,
-          dataDir: newDataDir,
-        };
-
-        const newConfig = {
-          ...selectedNode.config,
-          configValuesMap: {
-            ...updatedConfig,
-            dataDir: newDataDir,
-          },
-        };
-
-        const newNode = {
-          ...selectedNode,
-          config: newConfig,
-          runtime: newRuntime,
-        };
-
-        setSelectedNode(newNode);
-        modalOnChangeConfig({ newDataDir, selectedNode });
-      } else {
-        const newConfig = {
-          ...selectedNode.config,
-          configValuesMap: {
-            ...updatedConfig,
-            [configKey]: newValue,
-          },
-        };
-        console.log('updating node with newConfig: ', newConfig);
-        const newNode = {
-          ...selectedNode,
-          config: newConfig,
-        };
-        setSelectedNode(newNode as Node);
-        modalOnChangeConfig({
-          settingsConfig: newConfig,
-          selectedNode,
-        });
-      }
-      // todo: show the user it was successful or not
+      const newConfig = {
+        ...selectedNode.config,
+        configValuesMap: {
+          ...updatedConfig,
+          [configKey]: newValue,
+        },
+      };
+      console.log('updating node with newConfig: ', newConfig);
+      const newNode = {
+        ...selectedNode,
+        config: newConfig,
+      };
+      setSelectedNode(newNode as Node);
+      modalOnChangeConfig({
+        settingsConfig: newConfig,
+        selectedNode,
+      });
     } else {
       console.error('No selectedNode detected. Unable to change settings');
     }
@@ -267,7 +241,12 @@ const NodeSettingsWrapper = ({
   return (
     <NodeSettings
       categoryConfigs={sCategoryConfigs}
-      configValuesMap={selectedNode?.config.configValuesMap}
+      configValuesMap={
+        selectedNode && {
+          ...selectedNode.config.configValuesMap,
+          dataDir: selectedNode.runtime.dataDir,
+        }
+      }
       httpCorsConfigTranslation={sHttpCorsConfigTranslation}
       isWalletSettingsEnabled={sIsWalletSettingsEnabled}
       isDisabled={sIsConfigDisabled}

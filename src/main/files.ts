@@ -1,11 +1,17 @@
-import { access, chmod, mkdir, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import url from 'node:url';
 import checkDiskSpace from 'check-disk-space';
 
 import { app } from 'electron';
+import type { NodeId, NodeRuntime } from '../common/node';
 
 import logger from './logger';
+import {
+  createManagedStorage,
+  inspectManagedStorage,
+  removeManagedStorage,
+} from './managedStorage';
 
 import du from 'du';
 
@@ -31,21 +37,9 @@ export const getNodesDirPath = (): string => {
 };
 
 export const checkAndOrCreateDir = async (dirPath: string) => {
-  try {
-    // Without the extra double quotes, Windows doesn't distinguish
-    //  between a dir and a zip file with the same name
-    await access(`"${dirPath}"`);
-    logger.info(`checkAndOrCreateDir dirPath ${dirPath} exists`);
-  } catch {
-    logger.info(`checkAndOrCreateDir making dirPath ${dirPath}...`);
-    // make dir so any user can read and write
-    await mkdir(dirPath, { recursive: true, mode: 0o777 });
-    // A node (hubble) complains that the dir needs `chmod 777` even though
-    //  mkdir is called with 777 permissions.
-    await chmod(dirPath, 0o777);
-    logger.info(
-      `checkAndOrCreateDir made dirPath with 0o777 permissions ${dirPath}...`,
-    );
+  await mkdir(dirPath, { recursive: true, mode: 0o700 });
+  if (!(await stat(dirPath)).isDirectory()) {
+    throw new Error(`"${dirPath}" is not a directory.`);
   }
 };
 
@@ -62,20 +56,50 @@ export const doesFileOrDirExist = async (
   }
 };
 
-/**
- *
- * @returns checkOrMakeNodeDir at storageLocation + nodeDirName
- *  or getNodesDirPath() + nodeDirName
- * @throws error if it cannot make the directory
- */
-export const makeNodeDir = async (
-  nodeDirName: string,
+export const createNodeStorage = async (
+  ownerId: NodeId,
   storageLocation?: string,
-): Promise<string> => {
-  const nodeDir = path.join(storageLocation ?? getNodesDirPath(), nodeDirName);
-  await checkAndOrCreateDir(nodeDir);
-  return nodeDir;
+) => {
+  const parentPath = storageLocation ?? getNodesDirPath();
+  if (parentPath === getNodesDirPath()) {
+    await checkAndOrCreateDir(parentPath);
+  }
+  return createManagedStorage(ownerId, parentPath);
 };
+
+type NodeStorage = Pick<NodeRuntime, 'dataDir' | 'storageOwnership'>;
+
+const getProtectedStoragePaths = () => [
+  app.getPath('home'),
+  app.getPath('appData'),
+  getNNDirPath(),
+  getNodesDirPath(),
+];
+
+export const assertNodeStorageCanBeDeleted = async (
+  ownerId: NodeId,
+  runtime: NodeStorage,
+  otherStoragePaths: string[] = [],
+) => {
+  await inspectManagedStorage(
+    ownerId,
+    runtime,
+    getProtectedStoragePaths(),
+    otherStoragePaths,
+  );
+};
+
+export const deleteNodeStorageDirectory = (
+  ownerId: NodeId,
+  runtime: NodeStorage,
+  otherStoragePaths: string[] = [],
+) =>
+  removeManagedStorage(
+    ownerId,
+    runtime,
+    getProtectedStoragePaths(),
+    otherStoragePaths,
+  );
 
 export const gethDataDir = (): string => {
   return `${getNNDirPath()}/geth-mainnet`;
@@ -171,23 +195,6 @@ export const getGethErrorLogs = async () => {
     logger.error('getGethErrorLogs error:', err);
   }
   return undefined;
-};
-
-export const deleteDisk = async (fileOrDirPath: string) => {
-  try {
-    const diskBefore = await getUsedDiskSpace(fileOrDirPath);
-    logger.info(`---------  ${fileOrDirPath} ---------------`);
-    const rmResult = await rm(fileOrDirPath, { recursive: true, force: true });
-    logger.info(`---------  ${rmResult} ---------------`);
-    const diskAfter = await getUsedDiskSpace(fileOrDirPath);
-    logger.info(
-      `---------  after: ${diskAfter} before: ${diskBefore}---------------`,
-    );
-    return diskAfter === undefined;
-  } catch (err) {
-    logger.error(`deleteDisk for ${fileOrDirPath} error:`, err);
-  }
-  return false;
 };
 
 // // process.resourcesPath on Mac with npm start: /Users/johns/dev/kind-node/node_modules/electron/dist/Electron.app/Contents/Resources

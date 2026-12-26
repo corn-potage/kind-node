@@ -1,5 +1,4 @@
 import { app, ipcMain } from 'electron';
-import type Node from '../common/node';
 import { type NodeId, type NodePackage, NodeStoppedBy } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
 import type {
@@ -8,11 +7,7 @@ import type {
 } from '../common/nodeSpec';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
-import {
-  openDialogForNodeDataDir,
-  openDialogForStorageLocation,
-  updateNodeDataDir,
-} from './dialog';
+import { openDialogForStorageLocation } from './dialog';
 import {
   getGethErrorLogs,
   getGethLogs,
@@ -31,7 +26,6 @@ import {
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import {
   addNode,
-  deleteNodeStorage,
   getNodeStartCommand,
   removeNode,
   resetNodeConfig,
@@ -82,6 +76,31 @@ import { getSetIsDeveloperModeEnabled } from './state/settings.js';
 import store from './state/store';
 import { getSystemInfo } from './systemInfo';
 
+const getRemovalOptions = (options: unknown) => {
+  if (
+    typeof options !== 'object' ||
+    options === null ||
+    !('isDeleteStorage' in options) ||
+    typeof options.isDeleteStorage !== 'boolean'
+  ) {
+    throw new Error('Choose whether to keep node storage and try again.');
+  }
+  if (!options.isDeleteStorage) return { isDeleteStorage: false };
+
+  const paths =
+    'expectedStoragePaths' in options
+      ? options.expectedStoragePaths
+      : undefined;
+  if (
+    !Array.isArray(paths) ||
+    paths.length === 0 ||
+    !paths.every((entry) => typeof entry === 'string' && entry.length > 0)
+  ) {
+    throw new Error('Confirm the storage paths before trying again.');
+  }
+  return { isDeleteStorage: true, expectedStoragePaths: paths };
+};
+
 export const initialize = () => {
   ipcMain.handle(
     'updateNodeLastSyncedBlock',
@@ -102,10 +121,6 @@ export const initialize = () => {
     return value;
   });
 
-  ipcMain.handle('setStoreValue', (_event, key: string, value: any) => {
-    logger.info(`store.set(key, value): ${key},${value}`);
-    return store.set(key, value);
-  });
   ipcMain.handle('getGethLogs', getGethLogs);
   ipcMain.handle('getGethErrorLogs', getGethErrorLogs);
   ipcMain.handle('getMainProcessUsage', getMainProcessUsage);
@@ -136,8 +151,8 @@ export const initialize = () => {
   );
   ipcMain.handle(
     'removeNodePackage',
-    (_event, nodeId: NodeId, options: { isDeleteStorage: boolean }) => {
-      return removeNodePackage(nodeId, options);
+    (_event, nodeId: NodeId, options: unknown) => {
+      return removeNodePackage(nodeId, getRemovalOptions(options));
     },
   );
   ipcMain.handle('startNodePackage', (_event, nodeId: NodeId) => {
@@ -149,7 +164,17 @@ export const initialize = () => {
   ipcMain.handle(
     'updateNodePackage',
     (_event, nodeId: NodeId, propertiesToUpdate: any) => {
-      return updateNodePackageProperties(nodeId, propertiesToUpdate);
+      // Storage ownership and runtime paths are managed by the main process.
+      if (
+        !propertiesToUpdate ||
+        Object.keys(propertiesToUpdate).length !== 1 ||
+        !Object.hasOwn(propertiesToUpdate, 'initialSyncFinished')
+      ) {
+        throw new Error('Unsupported node update.');
+      }
+      return updateNodePackageProperties(nodeId, {
+        initialSyncFinished: propertiesToUpdate.initialSyncFinished,
+      });
     },
   );
   ipcMain.handle(
@@ -161,15 +186,22 @@ export const initialize = () => {
   ipcMain.handle(
     'updateNode',
     (_event, nodeId: NodeId, propertiesToUpdate: any) => {
-      return updateNodeProperties(nodeId, propertiesToUpdate);
+      // Storage ownership and runtime paths are managed by the main process.
+      if (
+        !propertiesToUpdate ||
+        Object.keys(propertiesToUpdate).length !== 1 ||
+        !Object.hasOwn(propertiesToUpdate, 'config')
+      ) {
+        throw new Error('Unsupported node update.');
+      }
+      return updateNodeProperties(nodeId, {
+        config: propertiesToUpdate.config,
+      });
     },
   );
-  ipcMain.handle(
-    'removeNode',
-    (_event, nodeId: NodeId, options: { isDeleteStorage: boolean }) => {
-      return removeNode(nodeId, options);
-    },
-  );
+  ipcMain.handle('removeNode', (_event, nodeId: NodeId, options: unknown) => {
+    return removeNode(nodeId, getRemovalOptions(options));
+  });
   ipcMain.handle('startNode', (_event, nodeId: NodeId) => {
     return startNode(nodeId);
   });
@@ -179,20 +211,8 @@ export const initialize = () => {
   ipcMain.handle('stopNode', (_event, nodeId: NodeId) => {
     return stopNode(nodeId, NodeStoppedBy.user);
   });
-  ipcMain.handle(
-    'updateNodeDataDir',
-    (_event, node: Node, newDataDir: string) => {
-      return updateNodeDataDir(node, newDataDir);
-    },
-  );
-  ipcMain.handle('openDialogForNodeDataDir', (_event, nodeId: NodeId) => {
-    return openDialogForNodeDataDir(nodeId);
-  });
   ipcMain.handle('openDialogForStorageLocation', () => {
     return openDialogForStorageLocation();
-  });
-  ipcMain.handle('deleteNodeStorage', (_event, nodeId: NodeId) => {
-    return deleteNodeStorage(nodeId);
   });
   ipcMain.handle('resetNodeConfig', (_event, nodeId: NodeId) => {
     return resetNodeConfig(nodeId);

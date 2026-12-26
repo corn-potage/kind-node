@@ -1,4 +1,7 @@
-import { removeAllNodePackages } from './nodePackageManager';
+import {
+  type BulkRemovalPlan,
+  removeAllNodePackages,
+} from './nodePackageManager';
 import uninstallPodman from './podman/uninstall/uninstall';
 
 /**
@@ -12,11 +15,14 @@ import uninstallPodman from './podman/uninstall/uninstall';
  * todo: (linux) remove source from package thingy?
  * todo: (windows) unregister fedora wsl2 distro?
  */
-const nuclearUninstall = async () => {
+const nuclearUninstall = async (plan: BulkRemovalPlan) => {
   // remove all node packages (removes each package's nodes/clients/services too)
-  await removeAllNodePackages();
+  await removeAllNodePackages(plan);
   // todo: delete nodes dir or other NN data (preferences?)
-  await uninstallPodman();
+  const result = await uninstallPodman();
+  if (typeof result === 'object') throw new Error(result.error);
+  if (!result)
+    throw new Error('Could not uninstall Podman. Check Podman and try again.');
 };
 
 export default nuclearUninstall;

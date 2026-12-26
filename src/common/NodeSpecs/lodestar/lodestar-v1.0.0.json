@@ -67,12 +67,12 @@
             "config": "mainnet --checkpointSyncUrl https://beaconstate-mainnet.chainsafe.io"
           },
           {
-            "value": "Holesky",
-            "config": "holesky"
+            "value": "Sepolia",
+            "config": "sepolia --checkpointSyncUrl https://beaconstate-sepolia.chainsafe.io"
           },
           {
-            "value": "Sepolia",
-            "config": "sepolia"
+            "value": "Hoodi",
+            "config": "hoodi --checkpointSyncUrl https://beaconstate-hoodi.chainsafe.io"
           }
         ]
       }

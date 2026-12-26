@@ -27,6 +27,10 @@ import { isLinux } from '../platform';
 import { killChildProcess } from '../processExit';
 import { parsePodmanLogMetadata } from '../util/nodeLogUtils';
 import { getKindNodeMachine } from './machine';
+import {
+  escapeVolumePath,
+  getManagedStorageUserNamespace,
+} from './managedStorageUserNamespace';
 import * as metricsPolling from './metricsPolling';
 import { execPromise as podmanExecPromise } from './podman-desktop/podman-cli';
 import { getPodmanEnvWithPath } from './podman-env-path';
@@ -505,6 +509,8 @@ export const createRunCommand = (node: Node): string => {
     finalPodmanInput = podmanPortInput + (input?.docker.raw ?? '');
 
     if (podmanVolumePath) {
+      finalPodmanInput += getManagedStorageUserNamespace(node);
+      const volumePath = escapeVolumePath(node.runtime.dataDir);
       let volumePostFix = '';
       if (isLinux()) {
         // SELinux fix: ":z" post-fix tells podman to mark the volume as shared
@@ -515,9 +521,9 @@ export const createRunCommand = (node: Node): string => {
       // We really do not want to have conditionals for specific nodes, however,
       //  this is justified as we iterate quickly for funding and prove NN work
       if (specId === 'hubble') {
-        finalPodmanInput = `-v "${node.runtime.dataDir}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${node.runtime.dataDir}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
+        finalPodmanInput = `-v "${volumePath}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${volumePath}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
       } else {
-        finalPodmanInput = `-v "${node.runtime.dataDir}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
+        finalPodmanInput = `-v "${volumePath}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
       }
     }
   }
@@ -604,6 +610,8 @@ export const createInitCommand = (node: Node): string => {
     finalPodmanInput = podmanPortInput + (input?.docker.raw ?? '');
 
     if (podmanVolumePath) {
+      finalPodmanInput += getManagedStorageUserNamespace(node);
+      const volumePath = escapeVolumePath(node.runtime.dataDir);
       let volumePostFix = '';
       if (isLinux()) {
         // SELinux fix: ":z" post-fix tells podman to mark the volume as shared
@@ -614,9 +622,9 @@ export const createInitCommand = (node: Node): string => {
       // We really do not want to have conditionals for specific nodes, however,
       //  this is justified as we iterate quickly for funding and prove NN works
       if (specId === 'hubble') {
-        finalPodmanInput = `-v "${node.runtime.dataDir}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${node.runtime.dataDir}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
+        finalPodmanInput = `-v "${volumePath}/hub":${podmanVolumePath}/.hub${volumePostFix} -v "${volumePath}/rocks":${podmanVolumePath}/.rocks${volumePostFix} ${finalPodmanInput}`;
       } else {
-        finalPodmanInput = `-v "${node.runtime.dataDir}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
+        finalPodmanInput = `-v "${volumePath}":${podmanVolumePath}${volumePostFix} ${finalPodmanInput}`;
       }
     }
   }

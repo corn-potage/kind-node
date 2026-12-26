@@ -1,0 +1,437 @@
+import { randomUUID } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { app } from 'electron';
+import { beforeEach, expect, vi } from 'vitest';
+import type Node from '../../common/node';
+import {
+  type NodePackage,
+  NodeStatus,
+  getContainerName,
+} from '../../common/node';
+import type {
+  NodePackageSpecification,
+  NodeSpecification,
+} from '../../common/nodeSpec';
+import { createNodeStorage } from '../../main/files';
+import { removeNode, startNode } from '../../main/nodeManager';
+import {
+  getBulkRemovalPlan,
+  removeAllNodePackages,
+  removeNodePackage,
+} from '../../main/nodePackageManager';
+import { startPodmanNode } from '../../main/podman/podman';
+import { test } from './fixtures/backend';
+
+const { nodes, packages, runPodman } = vi.hoisted(() => ({
+  nodes: new Map<string, Node>(),
+  packages: new Map<string, NodePackage>(),
+  runPodman: vi.fn<(argumentsList: string[]) => Promise<string>>(),
+}));
+
+vi.mock('node:child_process', () => ({
+  execFile: (
+    _file: string,
+    args: string[],
+    _options: unknown,
+    callback: (error: unknown, result?: { stdout: string }) => void,
+  ) => {
+    runPodman(args).then(
+      (stdout) => callback(null, { stdout }),
+      (error) => callback(error),
+    );
+  },
+}));
+vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/logger', () => ({
+  default: { info: vi.fn(), error: vi.fn() },
+}));
+vi.mock('../../main/node/setLastRunningTime', () => ({
+  setLastRunningTime: vi.fn(),
+}));
+vi.mock('../../main/nodeLibraryManager', () => ({}));
+vi.mock('../../main/podman/podman', () => ({ startPodmanNode: vi.fn() }));
+vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
+vi.mock('../../main/state/nodeLibrary', () => ({}));
+vi.mock('../../main/state/notifications', () => ({}));
+vi.mock('../../main/state/nodes', () => ({
+  getNode: (id: string) => nodes.get(id),
+  getNodes: () => [...nodes.values()],
+  updateNode: (node: Node) => nodes.set(node.id, node),
+  removeNode: (id: string) => {
+    const node = nodes.get(id);
+    nodes.delete(id);
+    return node;
+  },
+  getSetPortHasChanged: () => false,
+}));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackage: (id: string) => packages.get(id),
+  getNodePackages: () => [...packages.values()],
+  updateNodePackage: (nodePackage: NodePackage) =>
+    packages.set(nodePackage.id, nodePackage),
+  removeNodePackage: (id: string) => {
+    const nodePackage = packages.get(id);
+    packages.delete(id);
+    return nodePackage;
+  },
+}));
+
+const createServiceFixture = async (
+  parentPath: string,
+  specId: string,
+  containerId: string,
+): Promise<Node> => {
+  const id = randomUUID();
+  const storage = await createNodeStorage(id, parentPath);
+  const node: Node = {
+    id,
+    spec: {
+      specId,
+      displayName: specId,
+      execution: { defaultExecutionType: 'docker' },
+    } as NodeSpecification,
+    status: NodeStatus.running,
+    config: { configValuesMap: {} },
+    runtime: {
+      ...storage,
+      usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+      processIds: [containerId],
+    },
+    createdTimestampMs: 10,
+  };
+  nodes.set(id, node);
+  await writeFile(path.join(storage.dataDir, 'chain.db'), specId);
+  return node;
+};
+
+const seedPodman = (services: Node[]) => {
+  const containers = new Map(
+    services.map((node) => [
+      node.runtime.processIds[0],
+      getContainerName(node),
+    ]),
+  );
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'ps') {
+      return [...containers].map(([id, name]) => `${id} ${name}`).join('\n');
+    }
+    if (args[0] === 'stop') return '';
+    if (args[0] === 'container' && args[1] === 'rm') {
+      containers.delete(args[3]);
+      return '';
+    }
+    throw new Error(`Unexpected Podman operation ${args.join(' ')}`);
+  });
+};
+
+beforeEach(() => {
+  nodes.clear();
+  packages.clear();
+  vi.resetAllMocks();
+});
+
+test('requires the original path confirmation and a successful Podman query', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  await expect(
+    removeNode(node.id, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [storage.selectedStorage],
+    }),
+  ).rejects.toThrow('storage paths changed');
+  expect(runPodman).not.toHaveBeenCalled();
+
+  runPodman.mockRejectedValue(new Error('Podman is disconnected'));
+  const options = {
+    isDeleteStorage: true,
+    expectedStoragePaths: [node.runtime.dataDir],
+  };
+  await expect(removeNode(node.id, options)).rejects.toThrow(
+    'Podman is disconnected',
+  );
+  expect(nodes.get(node.id)?.status).toBe(NodeStatus.errorStopping);
+  expect(
+    await readFile(path.join(node.runtime.dataDir, 'chain.db'), 'utf8'),
+  ).toBe('geth');
+
+  seedPodman([node]);
+  await removeNode(node.id, options);
+  expect(nodes.has(node.id)).toBe(false);
+  await expect(stat(node.runtime.dataDir)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+});
+
+test('retains all package and service records and data when a required shutdown fails', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const ethereumId = randomUUID();
+  const packageStorage = await createNodeStorage(
+    ethereumId,
+    storage.selectedStorage,
+  );
+  const execution = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  const consensus = await createServiceFixture(
+    storage.selectedStorage,
+    'teku',
+    'b'.repeat(64),
+  );
+  const ethereum: NodePackage = {
+    id: ethereumId,
+    nodes: [],
+    spec: { specId: 'ethereum' } as NodePackageSpecification,
+    config: { configValuesMap: {} },
+    status: NodeStatus.running,
+    runtime: { ...execution.runtime, ...packageStorage },
+    services: [
+      { node: execution, serviceId: 'executionClient', serviceName: 'Geth' },
+      { node: consensus, serviceId: 'consensusClient', serviceName: 'Teku' },
+    ],
+    createdTimestampMs: 1,
+  };
+  packages.set(ethereumId, ethereum);
+  seedPodman([execution, consensus]);
+  const command = runPodman.getMockImplementation();
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'stop' && args[2] === consensus.runtime.processIds[0]) {
+      throw new Error('Failed to stop consensus');
+    }
+    return command(args);
+  });
+
+  const [{ storagePaths }] = await getBulkRemovalPlan();
+  expect(storagePaths).toContain(execution.runtime.dataDir);
+  expect(storagePaths).toContain(consensus.runtime.dataDir);
+  const options = { isDeleteStorage: true, expectedStoragePaths: storagePaths };
+  await expect(removeNodePackage(ethereumId, options)).rejects.toThrow(
+    'Failed to stop consensus',
+  );
+  expect(packages.get(ethereumId)?.status).toBe(NodeStatus.errorStopping);
+  expect(nodes.size).toBe(2);
+  for (const dataDir of storagePaths) {
+    expect((await stat(dataDir)).isDirectory()).toBe(true);
+  }
+
+  // A retry sees the execution container is already absent. A failed remove
+  // of the remaining container still protects all data and records.
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'container' && args[1] === 'rm') {
+      throw new Error('Podman could not remove the container');
+    }
+    return command(args);
+  });
+  await expect(removeNodePackage(ethereumId, options)).rejects.toThrow(
+    'could not remove the container',
+  );
+  expect(packages.has(ethereumId)).toBe(true);
+  expect(nodes.size).toBe(2);
+
+  runPodman.mockImplementation(command);
+  await removeNodePackage(ethereumId, options);
+  expect(packages.has(ethereumId)).toBe(false);
+  expect(nodes.size).toBe(0);
+  for (const dataDir of storagePaths) {
+    await expect(stat(dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+});
+
+test('blocks storage deletion required by an unrelated Podman mount', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'ps') return `${'b'.repeat(64)} other-service`;
+    if (args[1] === 'inspect') {
+      return JSON.stringify([
+        { Type: 'bind', Source: storage.selectedStorage },
+      ]);
+    }
+    throw new Error(`Unexpected Podman operation ${args.join(' ')}`);
+  });
+  await expect(
+    removeNode(node.id, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [node.runtime.dataDir],
+    }),
+  ).rejects.toThrow('other-service still mounts');
+  expect(nodes.has(node.id)).toBe(true);
+  expect(
+    await readFile(path.join(node.runtime.dataDir, 'chain.db'), 'utf8'),
+  ).toBe('geth');
+});
+
+test('retains the record when storage changes during shutdown', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  const command = runPodman.getMockImplementation();
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'stop') {
+      const other = await createServiceFixture(
+        storage.selectedStorage,
+        'other',
+        'c'.repeat(64),
+      );
+      other.runtime.dataDir = node.runtime.dataDir;
+    }
+    return command(args);
+  });
+  await expect(
+    removeNode(node.id, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [node.runtime.dataDir],
+    }),
+  ).rejects.toThrow('Could not delete storage');
+  expect(nodes.has(node.id)).toBe(true);
+  expect(
+    await readFile(path.join(node.runtime.dataDir, 'chain.db'), 'utf8'),
+  ).toBe('geth');
+});
+
+test('cannot delete a node while its start operation is pending', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  let finishStart: (containerIds: string[]) => void;
+  vi.mocked(startPodmanNode).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishStart = resolve;
+      }),
+  );
+  const start = startNode(node.id);
+  try {
+    await expect(
+      removeNode(node.id, {
+        isDeleteStorage: true,
+        expectedStoragePaths: [node.runtime.dataDir],
+      }),
+    ).rejects.toThrow('operation is in progress');
+    expect(runPodman).not.toHaveBeenCalled();
+    expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+  } finally {
+    finishStart(node.runtime.processIds);
+    await start;
+  }
+});
+
+test('never stops a renamed container and a different container using its old name', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const id = 'a'.repeat(64);
+  const node = await createServiceFixture(storage.selectedStorage, 'geth', id);
+  runPodman.mockResolvedValue(
+    [`${id} renamed`, `${'b'.repeat(64)} ${getContainerName(node)}`].join('\n'),
+  );
+  await expect(
+    removeNode(node.id, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [node.runtime.dataDir],
+    }),
+  ).rejects.toThrow('refers to a different container');
+  expect(runPodman.mock.calls.map(([args]) => args[0])).toEqual(['ps']);
+  expect(nodes.has(node.id)).toBe(true);
+});
+
+test('requires matching storage before removing a container by name alone', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  node.runtime.processIds = undefined;
+  runPodman
+    .mockResolvedValueOnce(`${'b'.repeat(64)} ${getContainerName(node)}`)
+    .mockResolvedValueOnce(
+      JSON.stringify([{ Type: 'bind', Source: storage.userData }]),
+    );
+  await expect(removeNode(node.id, { isDeleteStorage: false })).rejects.toThrow(
+    'Could not establish ownership',
+  );
+  expect(runPodman.mock.calls.map(([args]) => args[1])).toEqual([
+    '--all',
+    'inspect',
+  ]);
+  expect(nodes.has(node.id)).toBe(true);
+});
+
+test('refuses to remove a package service still referenced by another package', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  const firstId = randomUUID();
+  const secondId = randomUUID();
+  const firstStorage = await createNodeStorage(
+    firstId,
+    storage.selectedStorage,
+  );
+  const secondStorage = await createNodeStorage(
+    secondId,
+    storage.selectedStorage,
+  );
+  const first: NodePackage = {
+    id: firstId,
+    nodes: [],
+    spec: { specId: 'ethereum' } as NodePackageSpecification,
+    config: { configValuesMap: {} },
+    status: NodeStatus.running,
+    runtime: { ...node.runtime, ...firstStorage },
+    services: [{ node, serviceId: 'executionClient', serviceName: 'Geth' }],
+    createdTimestampMs: 1,
+  };
+  packages.set(firstId, first);
+  const confirmedPlan = await getBulkRemovalPlan();
+  packages.set(secondId, {
+    ...first,
+    id: secondId,
+    runtime: { ...node.runtime, ...secondStorage },
+  });
+  await expect(removeAllNodePackages(confirmedPlan)).rejects.toThrow(
+    'installed nodes changed',
+  );
+  for (const isDeleteStorage of [false, true]) {
+    await expect(
+      removeNodePackage(firstId, { isDeleteStorage }),
+    ).rejects.toThrow('Another node package references');
+  }
+  expect(runPodman).not.toHaveBeenCalled();
+  expect(packages.size).toBe(2);
+  expect(nodes.has(node.id)).toBe(true);
+});

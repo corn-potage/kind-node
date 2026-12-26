@@ -5,6 +5,7 @@ import {
   type MenuItemConstructorOptions,
   app,
   clipboard,
+  dialog,
   shell,
 } from 'electron';
 import {
@@ -18,7 +19,10 @@ import i18nMain from './i18nMain';
 import logger from './logger';
 import { getFailSystemRequirements } from './minSystemRequirement';
 import { updateLocalNodeAndPackageLibrary } from './nodeLibraryManager.js';
-import { removeAllNodePackages } from './nodePackageManager';
+import {
+  getBulkRemovalPlan,
+  removeAllNodePackages,
+} from './nodePackageManager';
 import nuclearUninstall from './nuclearUninstall';
 import uninstallPodman from './podman/uninstall/uninstall';
 import { checkForPodmanUpdate } from './podman/update';
@@ -71,6 +75,48 @@ export default class MenuBuilder {
 
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
+  }
+
+  private async confirmBulkRemoval(action: 'nodes' | 'podman' | 'both') {
+    try {
+      const plan = action === 'podman' ? [] : await getBulkRemovalPlan();
+      if (plan.length === 0 && action === 'nodes') return;
+      const message = {
+        nodes: t('ConfirmRemoveAllNodes'),
+        podman: t('UninstallPodman'),
+        both: t('ConfirmNuclearUninstall'),
+      }[action];
+      const details = plan.flatMap(({ storagePaths }) => storagePaths);
+      if (action !== 'nodes') details.unshift(t('PodmanDataWarning'));
+      const detail = details.join('\n');
+      const { response } = await dialog.showMessageBox(this.mainWindow, {
+        type: 'warning',
+        message,
+        detail,
+        buttons: [
+          t('CancelRemoval'),
+          action === 'podman' ? t('UninstallPodman') : t('ConfirmRemoval'),
+        ],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return;
+      if (action === 'podman') {
+        const result = await uninstallPodman();
+        if (typeof result === 'object') throw new Error(result.error);
+        if (!result) throw new Error(t('UninstallPodmanFailed'));
+      } else if (action === 'both') {
+        await nuclearUninstall(plan);
+      } else {
+        await removeAllNodePackages(plan);
+      }
+    } catch (error) {
+      await dialog.showMessageBox(this.mainWindow, {
+        type: 'error',
+        message: t('BulkRemovalFailed'),
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   buildMenu(): Menu {
@@ -273,20 +319,20 @@ export default class MenuBuilder {
         { type: 'separator' },
         {
           label: t('RemoveAllNodesAndData'),
-          click() {
-            removeAllNodePackages();
+          click: () => {
+            void this.confirmBulkRemoval('nodes');
           },
         },
         {
           label: t('UninstallPodman'),
-          click() {
-            uninstallPodman();
+          click: () => {
+            void this.confirmBulkRemoval('podman');
           },
         },
         {
           label: t('NuclearUninstall'),
-          click() {
-            nuclearUninstall();
+          click: () => {
+            void this.confirmBulkRemoval('both');
           },
         },
         { type: 'separator' },
@@ -419,20 +465,20 @@ export default class MenuBuilder {
           },
           {
             label: t('RemoveAllNodesAndData'),
-            click() {
-              removeAllNodePackages();
+            click: () => {
+              void this.confirmBulkRemoval('nodes');
             },
           },
           {
             label: t('UninstallPodman'),
-            click() {
-              uninstallPodman();
+            click: () => {
+              void this.confirmBulkRemoval('podman');
             },
           },
           {
             label: t('NuclearUninstall'),
-            click() {
-              nuclearUninstall();
+            click: () => {
+              void this.confirmBulkRemoval('both');
             },
           },
           {

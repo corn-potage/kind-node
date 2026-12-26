@@ -1,65 +1,94 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { RemovalOptions } from '../../../common/node';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
-import RemoveNodeWrapper from '../RemoveNodeModal/RemoveNodeWrapper';
-import { type ModalConfig, modalOnChangeConfig } from './modalUtils';
+import { useAppSelector } from '../../state/hooks';
+import { selectSelectedNodePackage, selectUserNodes } from '../../state/node';
+import RemoveNode from '../RemoveNodeModal/RemoveNode';
 
 type Props = {
   modalOnClose: () => void;
 };
 
 export const RemoveNodeModal = ({ modalOnClose }: Props) => {
-  const [modalConfig, setModalConfig] = useState<ModalConfig>({});
-  const [sIsRemoving, setIsRemoving] = useState<boolean>(false);
+  const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
+  const userNodes = useAppSelector(selectUserNodes);
+  const [keepData, setKeepData] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string>();
   const { t } = useTranslation();
-  const modalTitle = t('RemoveThisNode');
-  const buttonSaveLabel = t('RemoveNode');
-  const buttonRemovingLabel = t('RemovingNode');
-  const buttonSaveType = 'danger';
 
-  const modalOnSaveConfig = async (updatedConfig: ModalConfig | undefined) => {
-    const { selectedNodePackage, isDeleteStorage = true } =
-      updatedConfig || (modalConfig as ModalConfig);
+  // The package's embedded service records may be older than the node store.
+  const records = selectedNodePackage
+    ? [
+        selectedNodePackage,
+        ...selectedNodePackage.services.map(
+          ({ node }) => userNodes?.nodes[node.id],
+        ),
+      ]
+    : [];
+  const managedPaths = records.flatMap((record) => {
+    const runtime = record?.runtime;
+    return runtime?.storageOwnership && runtime.dataDir
+      ? [runtime.dataDir]
+      : [];
+  });
+  const storagePaths =
+    managedPaths.length > 0 && managedPaths.length === records.length
+      ? [...new Set(managedPaths)]
+      : undefined;
+
+  const close = () => {
+    if (!isRemoving) modalOnClose();
+  };
+
+  const removeNode = async () => {
+    if (!selectedNodePackage || isRemoving) return;
+
+    setErrorMessage(undefined);
+    setIsRemoving(true);
 
     try {
-      if (selectedNodePackage) {
-        setIsRemoving(true);
-        await electron.removeNodePackage(selectedNodePackage.id, {
-          isDeleteStorage,
-        });
-        console.log('removeNode package: ', selectedNodePackage);
-      }
+      const options: RemovalOptions =
+        storagePaths && !keepData
+          ? { isDeleteStorage: true, expectedStoragePaths: storagePaths }
+          : { isDeleteStorage: false };
+      await electron.removeNodePackage(selectedNodePackage.id, options);
+      modalOnClose();
     } catch (err) {
-      console.error(err);
-      throw new Error(
-        'There was an error removing the node. Try again and please report the error to the KindNode team in Discord.',
+      const message = err instanceof Error ? err.message : String(err);
+      setErrorMessage(
+        message.replace(
+          /^Error invoking remote method 'removeNodePackage': (?:Error: )?/,
+          '',
+        ),
       );
+    } finally {
+      setIsRemoving(false);
     }
-    modalOnClose();
   };
 
   return (
     <Modal
-      modalTitle={modalTitle}
+      modalTitle={t('RemoveThisNode')}
       modalType="alert"
-      buttonSaveLabel={sIsRemoving ? buttonRemovingLabel : buttonSaveLabel}
-      buttonSaveType={buttonSaveType}
-      isSaveButtonDisabled={sIsRemoving}
-      modalOnSaveConfig={modalOnSaveConfig}
-      modalOnClose={modalOnClose}
-      modalOnCancel={modalOnClose}
+      buttonSaveLabel={isRemoving ? t('RemovingNode') : t('RemoveNode')}
+      buttonSaveType="danger"
+      isSaveButtonDisabled={!selectedNodePackage || isRemoving}
+      modalOnSaveConfig={removeNode}
+      modalOnClose={close}
+      modalOnCancel={close}
     >
-      <RemoveNodeWrapper
-        modalOnChangeConfig={(config, save) => {
-          modalOnChangeConfig(
-            config,
-            modalConfig,
-            setModalConfig,
-            save,
-            modalOnSaveConfig,
-          );
-        }}
+      <RemoveNode
+        nodeStorageUsedGBs={
+          selectedNodePackage?.runtime?.usage?.diskGBs?.[0]?.y
+        }
+        storagePaths={storagePaths}
+        keepData={!storagePaths || keepData}
+        isRemoving={isRemoving}
+        errorMessage={errorMessage}
+        onKeepDataChange={setKeepData}
       />
     </Modal>
   );

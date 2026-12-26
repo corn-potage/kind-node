@@ -1,30 +1,71 @@
-import crypto from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import { link, lstat, open, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
-// import { getNNDirPath } from '../files';
+type PublishedSecret = {
+  filePath: string;
+  device: number;
+  inode: number;
+};
 
-// const JWT_SECRETS_DIR_NAME = 'jwtsecrets';
-// const jwtSecretsDirPath = path.join(getNNDirPath(), JWT_SECRETS_DIR_NAME);
-/**
- * Creates a jwt secret in input dir's, named as 'jwtsecret'
- * @returns the jwt secret file path
- */
+/** Installs the same secret in each directory without replacing existing files. */
 export const createJwtSecretAtDirs = async (
   dirPaths: string[],
-): Promise<boolean> => {
-  const jwtSecret = crypto.randomBytes(32).toString('hex');
-  // dirPaths.forEach(async (dirPath) => {
-  for (const dirPath of dirPaths) {
-    // open file for writing only, fails if the file exists
-    // this is not expected to fail so don't catch
-    const jwtSecretFilePath = path.join(dirPath, 'jwtsecret');
-    console.log(`jwtsecret: file path opening.. at ${jwtSecretFilePath}`);
-    const jwtSecretFileHandle = await open(jwtSecretFilePath, 'wx');
-    await jwtSecretFileHandle.writeFile(jwtSecret);
-    await jwtSecretFileHandle.close();
-  }
-  // );
+): Promise<void> => {
+  if (dirPaths.length === 0) return;
 
-  return true;
+  const jwtSecret = randomBytes(32).toString('hex');
+  const directories = new Set(
+    await Promise.all(dirPaths.map((directory) => realpath(directory))),
+  );
+  const published: PublishedSecret[] = [];
+  const temporaryPaths = new Set<string>();
+  try {
+    for (const directory of directories) {
+      const filePath = path.join(directory, 'jwtsecret');
+      const temporaryPath = path.join(directory, `.jwtsecret-${randomUUID()}`);
+      const file = await open(temporaryPath, 'wx', 0o600);
+      temporaryPaths.add(temporaryPath);
+      let identity: Stats;
+      try {
+        if (process.platform !== 'win32') {
+          await file.chmod(0o600);
+        }
+        identity = await file.stat();
+        if (process.platform !== 'win32' && (identity.mode & 0o777) !== 0o600) {
+          throw new Error(`Could not protect the JWT secret in ${directory}.`);
+        }
+        await file.writeFile(jwtSecret);
+      } finally {
+        await file.close();
+      }
+
+      // Publishing via a hard link is atomic and fails if the name is taken.
+      await link(temporaryPath, filePath);
+      published.push({ filePath, device: identity.dev, inode: identity.ino });
+      await unlink(temporaryPath);
+      temporaryPaths.delete(temporaryPath);
+    }
+  } catch (error) {
+    const cleanup = await Promise.allSettled([
+      ...[...temporaryPaths].map((temporaryPath) => unlink(temporaryPath)),
+      ...published.map(async ({ filePath, device, inode }) => {
+        const current = await lstat(filePath);
+        if (current.dev === device && current.ino === inode) {
+          await unlink(filePath);
+        }
+      }),
+    ]);
+    const cleanupErrors = cleanup.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    );
+    if (cleanupErrors.length > 0) {
+      throw new AggregateError(
+        [error, ...cleanupErrors],
+        'Could not create the shared JWT secret or clean up all new files.',
+      );
+    }
+    throw error;
+  }
 };

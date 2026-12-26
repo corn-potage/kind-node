@@ -12,9 +12,10 @@ import {
   createNodePackage,
 } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
-import type {
-  NodePackageSpecification,
-  NodeSpecification,
+import {
+  type NodePackageSpecification,
+  type NodeSpecification,
+  isErigonNetworkUnsupported,
 } from '../common/nodeSpec';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
@@ -66,6 +67,25 @@ const createNodePackageWithStorage = async (
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
+  const erigon = services.find(({ spec }) => spec.specId === 'erigon');
+  if (erigon) {
+    const packageNetwork = settings.configValues?.network;
+    const clientNetwork =
+      erigon.initialConfigValues?.network ??
+      erigon.spec.execution.input?.defaultConfig?.network;
+    if (
+      isErigonNetworkUnsupported(erigon.spec, packageNetwork) ||
+      isErigonNetworkUnsupported(erigon.spec, clientNetwork)
+    ) {
+      throw new Error('The selected network is not supported by Erigon.');
+    }
+    if (
+      typeof packageNetwork === 'string' &&
+      packageNetwork !== clientNetwork
+    ) {
+      throw new Error('Erigon must use the Ethereum package network.');
+    }
+  }
   const storage = await createNodeStorage(id, settings.storageLocation);
   console.log('adding node package with dataDir: ', storage.dataDir);
   const nodeRuntime: NodeRuntime = {

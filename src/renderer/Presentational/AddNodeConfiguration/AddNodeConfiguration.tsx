@@ -1,11 +1,12 @@
-import React, { useEffect, useReducer, useState } from 'react';
+import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { NodeId } from '../../../common/node';
-import type {
-  NodePackageNodeServiceSpec,
-  NodePackageSpecification,
-  NodeSpecification,
+import {
+  type NodePackageNodeServiceSpec,
+  type NodePackageSpecification,
+  type NodeSpecification,
+  isErigonNetworkUnsupported,
 } from '../../../common/nodeSpec';
 import type {
   NodeLibrary,
@@ -44,6 +45,7 @@ export type AddNodeConfigurationValues = {
   clientConfigValues?: ClientConfigValues;
   storageLocation?: string;
   nodePackageConfigValues?: ClientConfigValues;
+  isNetworkUnsupported?: boolean;
 };
 export interface AddNodeConfigurationProps {
   nodeId?: NodeId;
@@ -100,10 +102,16 @@ const AddNodeConfiguration = ({
   >([]);
   const [sClientConfigValues, dispatchClientConfigValues] = useReducer(
     mergeObjectReducer,
-    {},
+    tempConfigValues ?? {},
+    (values) =>
+      Object.fromEntries(
+        Object.entries(values).filter(([id]) => nodeLibrary?.[id]),
+      ),
   );
   const [sNodePackageConfigValues, dispatchNodePackageConfigValues] =
-    useReducer(mergeObjectReducer, {});
+    useReducer(mergeObjectReducer, tempConfigValues ?? {}, (values) =>
+      nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
+    );
 
   const onChangeClientConfigValues = (value: any) => {
     dispatchClientConfigValues(value);
@@ -138,6 +146,17 @@ const AddNodeConfiguration = ({
   const [advancedClientSpecs, setAdvancedClientSpecs] = useState<
     NodeSpecification[]
   >([]);
+
+  const selectedNetwork = (sNodePackageConfigValues as ClientConfigValues)
+    .ethereum?.network;
+  const isNetworkUnsupported = sClientNodeSpecifications.some((spec) =>
+    isErigonNetworkUnsupported(spec, selectedNetwork),
+  );
+  const updateDisabledSaveButton = useCallback(
+    (disabled: boolean) =>
+      disableSaveButton?.(disabled || isNetworkUnsupported),
+    [disableSaveButton, isNetworkUnsupported],
+  );
 
   useEffect(() => {
     // For Node Package Specs
@@ -220,17 +239,15 @@ const AddNodeConfiguration = ({
     setRequiredClientSpecs(requiredClientSpecs);
     setAdvancedClientSpecs(advancedClientSpecs);
 
-    if (disableSaveButton) {
-      // Perform the check for both Node Package Specs and Client Node Specs
-      const allNodePackageFieldsValid = checkRequiredFields(
-        requiredNodePackageSpecs,
-      );
-      const allClientFieldsValid = checkRequiredFields(requiredClientSpecs);
-
-      // Disable save button if any required field is empty
-      disableSaveButton(!(allNodePackageFieldsValid && allClientFieldsValid));
-    }
-  }, [sNodePackageSpecArr, sClientNodeSpecifications, disableSaveButton]);
+    updateDisabledSaveButton(
+      !checkRequiredFields(requiredNodePackageSpecs) ||
+        !checkRequiredFields(requiredClientSpecs),
+    );
+  }, [
+    sNodePackageSpecArr,
+    sClientNodeSpecifications,
+    updateDisabledSaveButton,
+  ]);
 
   useEffect(() => {
     if (nodePackageLibrary && nodeId && nodePackageLibrary[nodeId]) {
@@ -297,12 +314,6 @@ const AddNodeConfiguration = ({
         tempConfigValues?.storageLocation ||
           defaultNodesStorageDetails.folderPath,
       );
-      if (onChange) {
-        onChange({
-          clientSelections: sClientSelections,
-          storageLocation: defaultNodesStorageDetails.folderPath,
-        });
-      }
       setNodeStorageLocationFreeStorageGBs(
         defaultNodesStorageDetails.freeStorageGBs,
       );
@@ -339,6 +350,7 @@ const AddNodeConfiguration = ({
         clientConfigValues: sClientConfigValues,
         storageLocation: sNodeStorageLocation,
         nodePackageConfigValues: sNodePackageConfigValues,
+        isNetworkUnsupported,
       });
     }
     // todo: try useCallback in parent component
@@ -347,6 +359,7 @@ const AddNodeConfiguration = ({
     sNodeStorageLocation,
     sClientConfigValues,
     sNodePackageConfigValues,
+    isNetworkUnsupported,
   ]);
 
   if (!sNodePackageSpec) {
@@ -413,11 +426,6 @@ const AddNodeConfiguration = ({
               console.log('storageLocationDetails', storageLocationDetails);
               if (storageLocationDetails) {
                 setNodeStorageLocation(storageLocationDetails.folderPath);
-                if (onChange) {
-                  onChange({
-                    storageLocation: storageLocationDetails.folderPath,
-                  });
-                }
                 setTemporaryClientConfigValues({
                   payload: {
                     storageLocation: storageLocationDetails.folderPath,
@@ -443,9 +451,14 @@ const AddNodeConfiguration = ({
             tempConfigValues={tempConfigValues}
             clientSpecs={requiredNodePackageSpecs}
             required
-            disableSaveButton={disableSaveButton}
+            disableSaveButton={updateDisabledSaveButton}
             onChange={onChangeNodePackageConfigValues}
           />
+        )}
+        {isNetworkUnsupported && (
+          <p role="alert">
+            {t('ErigonNetworkUnsupported', { network: selectedNetwork })}
+          </p>
         )}
         {/* Initial client settings, required */}
         {requiredClientSpecs.length > 0 && (
@@ -453,7 +466,7 @@ const AddNodeConfiguration = ({
             tempConfigValues={tempConfigValues}
             clientSpecs={requiredClientSpecs}
             required
-            disableSaveButton={disableSaveButton}
+            disableSaveButton={updateDisabledSaveButton}
             onChange={onChangeClientConfigValues}
           />
         )}

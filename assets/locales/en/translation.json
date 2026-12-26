@@ -144,6 +144,7 @@
   "HideOtherNodeTypes": "Hide other node types",
   "SaveChanges": "Save changes",
   "Continue": "Continue",
+  "ErigonNetworkUnsupported": "Erigon does not support {{network}}. Choose another network or execution client.",
   "Back": "Back",
   "Cancel": "Cancel",
   "IdentifyingVersion": "Identifying version...",

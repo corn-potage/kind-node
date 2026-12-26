@@ -247,7 +247,10 @@ export const getContainerName = (node: Node): string => {
  * @param node a node that runs with a container
  * @returns imageTag set by user, spec, or latest if not set
  */
-export const getImageTag = (node: Node): string => {
+export const getImageTag = (
+  node: Node,
+  architecture = process.arch,
+): string => {
   const { execution } = node.spec;
   const { imageName, defaultImageTag } = execution as PodmanExecution;
 
@@ -267,13 +270,9 @@ export const getImageTag = (node: Node): string => {
     // defaultImageTag is set in node.spec.execution
     imageTag = defaultImageTag;
   }
-  // temp fix: see https://github.com/ledgerwatch/erigon/issues/10023
-  if (imageName.includes('erigon')) {
-    let archPostfix = '-arm64';
-    if (process.arch === 'x64') {
-      archPostfix = '-amd64';
-    }
-    imageTag = imageTag + archPostfix;
+  // Saved thorax specs predate Erigon's multi-architecture images.
+  if (imageTag && /(?:^|\/)thorax\/erigon$/u.test(imageName)) {
+    imageTag += architecture === 'x64' ? '-amd64' : '-arm64';
   }
   return imageTag;
 };

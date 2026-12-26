@@ -18,6 +18,7 @@
 import { spawn } from 'node:child_process';
 // import type { Logger } from '@tmpwip/extension-api';
 // import { configuration } from '@tmpwip/extension-api';
+import { getKindNodeConnectionEnv } from '../connection';
 import { isMac, isWindows } from './util';
 
 /**
@@ -108,6 +109,8 @@ export function execPromise(
   //   command = 'flatpak-spawn';
   // }
 
+  // KindNode: always use KindNode's own machine, not the user's default.
+  env = Object.assign(env, getKindNodeConnectionEnv());
   if (options?.env) {
     env = Object.assign(env, options.env);
   }

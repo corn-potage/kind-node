@@ -13,7 +13,6 @@ export interface StepperProps {
 
 const Stepper = ({ onChange, step, disabledSaveButton }: StepperProps) => {
   const { t: g } = useTranslation('genericComponents');
-  const buttonDisabled = step === 3 && disabledSaveButton;
 
   return (
     <div className={bottomBar}>
@@ -27,7 +26,7 @@ const Stepper = ({ onChange, step, disabledSaveButton }: StepperProps) => {
           id="stepperNextButton"
           label={g('NextStep')}
           type="primary"
-          disabled={buttonDisabled}
+          disabled={disabledSaveButton}
           onClick={() => onChange('next')}
         />
       </div>

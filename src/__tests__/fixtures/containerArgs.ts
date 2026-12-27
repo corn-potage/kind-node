@@ -24,7 +24,8 @@ const storedNetwork = (node: Node) =>
 export const createRunArgs = (
   node: Node,
   network: PrivateNetwork | undefined = storedNetwork(node),
-) => toPodmanRunArgs(buildRunSpec(node, network));
+  checkpointDirectory?: string,
+) => toPodmanRunArgs(buildRunSpec(node, network, checkpointDirectory));
 
 /** Arguments after `podman` for the node's init container. */
 export const createInitArgs = (node: Node) =>

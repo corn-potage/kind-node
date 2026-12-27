@@ -10,6 +10,7 @@ import {
   getContainerName,
 } from '../../common/node';
 import logger from '../logger';
+import { prepareTekuCheckpoint } from '../podman/tekuCheckpoint';
 import { assignPortsToNode } from '../ports';
 import { getNodePackageByServiceNodeId } from '../state/nodePackages';
 import {
@@ -318,38 +319,53 @@ export const startNodeContainer = async (
 
   const network = getNodeNetwork(node);
   // Reject malformed CLI input before removing the previous container.
-  buildRunSpec(node, network);
+  const spec = buildRunSpec(node, network);
   if (network) await ensurePackageNetwork(network);
-  // Start and retry must apply the same ownership checks as the migration.
-  await removeNodeContainers(node);
-  recordImageRun(node, image);
+  const checkpoint = await prepareTekuCheckpoint(
+    node,
+    spec.command,
+    runtime.recentLogs,
+  );
+  try {
+    // Start and retry must apply the same ownership checks as the migration.
+    await removeNodeContainers(node);
+    recordImageRun(node, image);
 
-  // A host process may take a port between the probe and the engine's bind,
-  // or the conflict may only be visible inside the VM. Retry once.
-  let candidate = node;
-  let conflict: number | undefined;
-  for (let attempt = 0; ; attempt++) {
-    if (node.spec.configTranslation || !candidate.runtime.initialized)
-      candidate = await assignPortsToNode(candidate, conflict);
-    try {
-      candidate = await runInitCommandStage(candidate);
-      if (!candidate.runtime.initialized) {
-        candidate.runtime.initialized = true;
-        candidate.runtime.portsAssigned = true;
-        storeUpdateNode(candidate);
+    // A host process may take a port between the probe and the engine's bind,
+    // or the conflict may only be visible inside the VM. Retry once.
+    let candidate = node;
+    let conflict: number | undefined;
+    for (let attempt = 0; ; attempt++) {
+      if (node.spec.configTranslation || !candidate.runtime.initialized)
+        candidate = await assignPortsToNode(candidate, conflict);
+      try {
+        candidate = await runInitCommandStage(candidate);
+        if (!candidate.runtime.initialized) {
+          candidate.runtime.initialized = true;
+          candidate.runtime.portsAssigned = true;
+          storeUpdateNode(candidate);
+        }
+        const containerId = await runtime.run(
+          buildRunSpec(
+            candidate,
+            getNodeNetwork(candidate),
+            checkpoint?.directory,
+          ),
+        );
+        checkpoint?.discardAfterStartup();
+        return [containerId];
+      } catch (error) {
+        const message = String(error);
+        if (attempt || !PORT_CONFLICT.test(message)) throw error;
+        conflict = portBindings(candidate, !network).find(({ port }) =>
+          message.match(/\d+/gu)?.includes(String(port)),
+        )?.port;
+        await removeNodeContainers(candidate);
       }
-      const containerId = await runtime.run(
-        buildRunSpec(candidate, getNodeNetwork(candidate)),
-      );
-      return [containerId];
-    } catch (error) {
-      const message = String(error);
-      if (attempt || !PORT_CONFLICT.test(message)) throw error;
-      conflict = portBindings(candidate, !network).find(({ port }) =>
-        message.match(/\d+/gu)?.includes(String(port)),
-      )?.port;
-      await removeNodeContainers(candidate);
     }
+  } catch (error) {
+    await checkpoint?.discard();
+    throw error;
   }
 };
 

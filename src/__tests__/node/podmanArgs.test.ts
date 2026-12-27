@@ -1,9 +1,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtemp, readdir, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { app } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import gethSpec from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
 import lighthouseSpec from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
 import reth from '../../common/NodeSpecs/reth/reth-v1.0.0.json';
+import teku from '../../common/NodeSpecs/teku/teku-v1.0.0.json';
 import {
   appendValueToPrefix,
   formatCommandForDisplay,
@@ -15,6 +19,8 @@ import { type NodePackage, NodeStatus, createNode } from '../../common/node';
 import { injectDefaultControllerConfig } from '../../common/node-spec-tool/injectDefaultControllerConfig';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { getPrivateNetworkForNode } from '../../main/containers/networkPolicy';
+import { setNodeStartsBlocked } from '../../main/nodeOperations';
+import { prepareTekuCheckpoint } from '../../main/podman/tekuCheckpoint';
 import {
   createInitArgs,
   createRunArgs,
@@ -407,4 +413,136 @@ it.each(
   const target = reth.execution.input.docker.containerVolumePath;
   expect(valueAfter(args, '-v')).toContain(`:${target}`);
   expect(valueAfter(args, '--datadir')).toBe(target);
+});
+
+describe('checkpoint providers', () => {
+  it.each(['teku', 'prysm', 'lighthouse', 'lodestar'])(
+    '%s receives its EthStaker Mainnet arguments',
+    (name) => {
+      const spec = JSON.parse(
+        readFileSync(
+          path.join(
+            __dirname,
+            '../../common/NodeSpecs',
+            name,
+            `${name}-v1.0.0.json`,
+          ),
+          'utf8',
+        ),
+      );
+      const endpoint = 'https://beaconstate.ethstaker.cc';
+      const args = createRunArgs(nodeFromSpec(spec, '/storage/client'));
+      const flag =
+        name === 'lodestar' ? '--checkpointSyncUrl' : '--checkpoint-sync-url';
+      const expected =
+        name === 'lighthouse' || name === 'lodestar'
+          ? [flag, endpoint]
+          : [`${flag}=${endpoint}`];
+      if (name === 'prysm')
+        expected.push(`--genesis-beacon-api-url=${endpoint}`);
+      expect(args).toEqual(expect.arrayContaining(expected));
+      expect(args.filter((arg) => arg.includes('https://'))).toHaveLength(
+        name === 'prysm' ? 2 : 1,
+      );
+      const custom = createRunArgs(
+        nodeFromSpec(spec, '/storage/client', {
+          checkpointSyncUrl: 'https://chosen.example',
+        }),
+      );
+      expect(custom.filter((arg) => arg.includes('https://'))).toHaveLength(1);
+      expect(custom.join(' ')).not.toContain(endpoint);
+    },
+  );
+
+  it('passes Teku only the local finalized state once staged', () => {
+    const node = nodeFromSpec(teku, '/data/teku');
+    const args = createRunArgs(node, undefined, '/cache/temporary directory');
+    expect(args).toContain(
+      '--initial-state=/kindnode-checkpoint/finalized.ssz',
+    );
+    expect(args.join(' ')).not.toContain('--checkpoint-sync-url');
+    expect(args.join(' ')).not.toContain('ignore-weak-subjectivity');
+    expect(
+      args.some((arg) =>
+        arg.startsWith('/cache/temporary directory:/kindnode-checkpoint:ro'),
+      ),
+    ).toBe(true);
+  });
+
+  it('skips downloads for established databases and never fetches arbitrary user URLs on the host', async () => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected request'));
+    try {
+      const node = nodeFromSpec(teku, '/storage/test');
+      node.runtime.initialized = true;
+      node.runtime.processIds = ['old'];
+      const logs = vi.fn(async () => 'Loaded initial state at epoch 123');
+      expect(
+        await prepareTekuCheckpoint(node, createRunArgs(node), logs),
+      ).toBeUndefined();
+      node.runtime.initialized = false;
+      node.config.configValuesMap.checkpointSyncUrl = 'https://chosen.example';
+      expect(
+        await prepareTekuCheckpoint(node, createRunArgs(node), logs),
+      ).toBeUndefined();
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it('retries Teku after a finalized-state timeout and rejects genesis, wrong networks and failed downloads', async () => {
+    const cache = await mkdtemp(path.join(tmpdir(), 'checkpoint-test-'));
+    vi.mocked(app.getPath).mockReturnValue(cache);
+    const node = nodeFromSpec(teku, '/storage/teku');
+    node.runtime.initialized = true;
+    node.runtime.processIds = ['old'];
+    const logs = vi.fn(
+      async () =>
+        'Empty storage. Initialization complete. Failed to load initial state from https://beaconstate.ethstaker.cc/eth/v2/debug/beacon/states/finalized. Loaded initial state at epoch 0.',
+    );
+    const load = () => prepareTekuCheckpoint(node, createRunArgs(node), logs);
+    const state = Buffer.alloc(1024 * 1024);
+    state.writeBigUInt64LE(1606824023n);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(state, {
+          headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+    );
+    try {
+      fetcher.mockResolvedValueOnce(
+        new Response('no finality known', { status: 500 }),
+      );
+      await expect(load()).rejects.toThrow('HTTP 500');
+      await expect(load()).rejects.toThrow('Expected a finalized beacon state');
+      state.writeBigUInt64LE(123n, 40);
+      state.writeBigUInt64LE(1655733600n);
+      await expect(load()).rejects.toThrow('Expected a finalized beacon state');
+      expect(await readdir(cache)).toEqual([]);
+      state.writeBigUInt64LE(1606824023n);
+      const checkpoint = await load();
+      expect(
+        readFileSync(path.join(checkpoint.directory, 'finalized.ssz')).equals(
+          state,
+        ),
+      ).toBe(true);
+      checkpoint.discardAfterStartup();
+      setNodeStartsBlocked(true);
+      await vi.waitFor(async () => expect(await readdir(cache)).toEqual([]));
+      expect(
+        fetcher.mock.calls.every(
+          ([url]) =>
+            url ===
+            'https://beaconstate.ethstaker.cc/eth/v2/debug/beacon/states/finalized',
+        ),
+      ).toBe(true);
+    } finally {
+      setNodeStartsBlocked(false);
+      fetcher.mockRestore();
+      vi.mocked(app.getPath).mockReset();
+      await rmdir(cache);
+    }
+  });
 });

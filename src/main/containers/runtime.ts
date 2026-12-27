@@ -139,6 +139,7 @@ export interface ContainerRuntime {
     handlers: { onOpen?: () => void; onClose: (code: number | null) => void },
   ): Subscription;
   /** Follows the newest log lines of a container. */
+  recentLogs(reference: string, lines: number): Promise<string>;
   followLogs(reference: string, onLine: (line: string) => void): Subscription;
 }
 

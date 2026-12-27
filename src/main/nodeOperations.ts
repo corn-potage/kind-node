@@ -9,16 +9,19 @@ const queueTails = new Map<NodeId, Promise<void>>();
 // status. Only a running operation owns its final status update.
 const activeIds = new Set<NodeId>();
 export const isNodeOperationActive = (id: NodeId) => activeIds.has(id);
-let nodeStartsBlocked = false;
+let startupController = new AbortController();
+export const startupSignal = () => startupController.signal;
 
 export const setNodeStartsBlocked = (blocked: boolean) => {
-  nodeStartsBlocked = blocked;
+  if (blocked) startupController.abort();
+  else if (startupController.signal.aborted)
+    startupController = new AbortController();
 };
 
-export const areNodeStartsBlocked = () => nodeStartsBlocked;
+export const areNodeStartsBlocked = () => startupSignal().aborted;
 
 export const assertNodeStartsAllowed = () => {
-  if (nodeStartsBlocked) {
+  if (areNodeStartsBlocked()) {
     throw new Error(
       'KindNode is suspending or shutting down. Try again when it is available.',
     );

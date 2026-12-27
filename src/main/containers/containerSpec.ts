@@ -114,6 +114,7 @@ const toEnvEntries = (args: string[]) =>
 export const buildRunSpec = (
   node: Node,
   network: PrivateNetwork | undefined,
+  checkpointDirectory?: string,
 ): ContainerSpec => {
   const { input } = execution(node);
   const configValuesMap: ConfigValuesMap = applyPrivateNetworkConfig(
@@ -135,7 +136,7 @@ export const buildRunSpec = (
     configTranslationMap: node.spec.configTranslation,
     excludeConfigKeys,
   };
-  return {
+  const spec: ContainerSpec = {
     name: getContainerName(node),
     image: getRunImage(node),
     detached: true,
@@ -156,6 +157,20 @@ export const buildRunSpec = (
       ...buildCliArgs(translation),
     ],
   };
+  if (checkpointDirectory) {
+    const index = spec.command.findIndex((arg) =>
+      arg.startsWith('--checkpoint-sync-url='),
+    );
+    if (node.spec.specId !== 'teku-beacon' || index < 0)
+      throw new Error('Invalid Teku checkpoint arguments.');
+    spec.command[index] = '--initial-state=/kindnode-checkpoint/finalized.ssz';
+    spec.volumes.push({
+      source: assertVolumePath(checkpointDirectory),
+      target: '/kindnode-checkpoint',
+      options: isLinux() ? 'ro,z' : 'ro',
+    });
+  }
+  return spec;
 };
 
 /**

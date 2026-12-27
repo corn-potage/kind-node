@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
+import { app } from 'electron';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import gethSpec from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
 import tekuSpec from '../../common/NodeSpecs/teku/teku-v1.0.0.json';
@@ -19,6 +20,7 @@ import { evaluate } from '../../main/health/evaluate';
 import { readClient } from '../../main/health/rpc';
 import { runCommand } from '../../main/podman/podman';
 import { podmanRuntime } from '../../main/podman/podmanRuntime';
+import { prepareTekuCheckpoint } from '../../main/podman/tekuCheckpoint';
 import { createRunArgs } from '../fixtures/containerArgs';
 
 /**
@@ -349,3 +351,69 @@ describe.runIf(enabled)('network policy with real Podman', () => {
     ).toBe('401');
   }, 120_000);
 });
+
+// Uses an already installed image. No peer network, host ports, real node
+// data or execution client are needed to exercise finalized-state loading.
+test.runIf(process.env.KINDNODE_REAL_TEKU_TEST === '1')(
+  'boots Teku offline from a staged EthStaker checkpoint',
+  async () => {
+    vi.mocked(app.getPath).mockReturnValue(tmpdir());
+    const node = createNode({
+      id: `checkpoint-${runId}`,
+      spec: structuredClone(tekuSpec) as NodeSpecification,
+      runtime: {
+        dataDir: '/unused',
+        usage: { diskGBs: [], memoryBytes: [], cpuPercent: [], syncedBlock: 0 },
+      },
+    });
+    const staged = await prepareTekuCheckpoint(
+      node,
+      createRunArgs(node),
+      podmanRuntime.recentLogs,
+    );
+    expect(staged).toBeDefined();
+    try {
+      await writeFile(
+        path.join(staged.directory, 'test-jwt'),
+        randomBytes(32).toString('hex'),
+        { mode: 0o600, flag: 'wx' },
+      );
+      const args = createRunArgs(node, undefined, staged.directory);
+      const mount = args.find((arg) => arg.startsWith(`${staged.directory}:`));
+      const initial = args.find((arg) => arg.startsWith('--initial-state='));
+      const id = await runCommand([
+        'run',
+        '--pull=never',
+        '--network=none',
+        '--user',
+        '0',
+        '-d',
+        '-v',
+        mount,
+        `${tekuSpec.execution.imageName}:${tekuSpec.execution.defaultImageTag}`,
+        '--network=mainnet',
+        '--data-path=/tmp/teku',
+        '--p2p-enabled=false',
+        '--ee-endpoint=http://127.0.0.1:8551',
+        '--ee-jwt-secret-file=/kindnode-checkpoint/test-jwt',
+        initial,
+      ]);
+      try {
+        await vi.waitFor(
+          async () => {
+            const logs = await runCommand(['logs', '--tail', '100', id]);
+            expect(logs).toMatch(/Loaded initial state at epoch [1-9]/u);
+          },
+          { timeout: 60_000, interval: 2000 },
+        );
+      } finally {
+        await runCommand(['rm', '--force', '--ignore', id]);
+      }
+    } finally {
+      await unlink(path.join(staged.directory, 'test-jwt'));
+      await staged.discard();
+      vi.mocked(app.getPath).mockReset();
+    }
+  },
+  17 * 60_000,
+);

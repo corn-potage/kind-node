@@ -123,6 +123,16 @@ checks RPC connectivity during startup and exits before a full sync.
 KINDNODE_REAL_PODMAN_TEST=1 KINDNODE_REAL_PAIR_TEST=1 npm run testCi -- podmanNetwork
 ```
 
+To test Teku checkpoint loading separately, use a local
+`docker.io/consensys/teku:latest` image. KindNode downloads the finalized
+Mainnet state from EthStaker to a temporary folder. The test mounts that
+folder read-only in a disposable container with networking disabled and
+checks that Teku loads a nonzero epoch.
+
+```bash
+KINDNODE_REAL_TEKU_TEST=1 npm run testCi -- podmanNetwork -t 'boots Teku offline'
+```
+
 #### End-to-end (e2e) tests
 
 For e2e tests, we use webdriver and an electron plugin to automate testing. **It requires a packaged build to run the tests!**

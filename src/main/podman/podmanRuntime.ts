@@ -248,6 +248,13 @@ export const podmanRuntime: ContainerRuntime = {
     });
     return { stop: () => killChildProcess(child) };
   },
+  recentLogs: (reference, lines) =>
+    runCommand([
+      'logs',
+      '--tail',
+      String(lines),
+      assertContainerReference(reference),
+    ]),
   followLogs: (reference, onLine) =>
     followLines(
       [

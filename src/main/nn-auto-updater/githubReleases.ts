@@ -5,7 +5,6 @@ import { quoteForPosixShell } from '../../common/commandArgs';
 import { downloadFile, normalizeSha256, sha256OfFile } from '../downloadFile';
 import { getNNDirPath } from '../files';
 import logger from '../logger';
-import { setFullQuitForNextQuit } from '../main';
 import {
   type PackageManager,
   type PackageType,
@@ -265,7 +264,6 @@ export const quitAndInstall = async () => {
     );
   }
   logger.info('quitAndInstall install done. relaunching ');
-  setFullQuitForNextQuit(true);
   app.relaunch();
   app.quit();
 };

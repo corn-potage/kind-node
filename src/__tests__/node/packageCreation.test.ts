@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
@@ -8,8 +9,20 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
-import { addNodePackage } from '../../main/nodePackageManager';
+import { createNodeStorage } from '../../main/files';
+import {
+  addNodePackage,
+  startNodePackage,
+} from '../../main/nodePackageManager';
+import { recoverNodeOperations } from '../../main/operationRecovery';
+import { assertPodmanStorageUnused } from '../../main/podman/removal';
 import * as nodeStore from '../../main/state/nodes';
+import {
+  finishJournalEntry,
+  getJournalEntries,
+  journalResourceFor,
+  saveJournalEntry,
+} from '../../main/state/operationJournal';
 import { createJwtSecretAtDirs } from '../../main/util/jwtSecrets';
 import { test } from './fixtures/backend';
 
@@ -19,6 +32,16 @@ const { nodes, packages } = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/state/store', () => {
+  const values = new Map<string, unknown>();
+  return {
+    default: {
+      get: (key: string) => structuredClone(values.get(key)),
+      set: (key: string, value: unknown) =>
+        values.set(key, structuredClone(value)),
+    },
+  };
+});
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -27,10 +50,12 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
 vi.mock('../../main/podman/podman', () => ({}));
-vi.mock('../../main/podman/removal', () => ({}));
+vi.mock('../../main/podman/removal', () => ({
+  assertPodmanStorageUnused: vi.fn(),
+}));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
-vi.mock('../../main/state/notifications', () => ({}));
+vi.mock('../../main/state/notifications', () => ({ addNotification: vi.fn() }));
 vi.mock('../../main/util/jwtSecrets', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createJwtSecretAtDirs: vi.fn(),
@@ -104,6 +129,7 @@ const services = [
 ];
 
 beforeEach(async () => {
+  for (const { id } of getJournalEntries()) finishJournalEntry(id);
   nodes.clear();
   packages.clear();
   vi.mocked(createJwtSecretAtDirs).mockReset();
@@ -183,4 +209,79 @@ test('rolls back service storage when saving the node fails', async ({
     'existing chain data',
   ]);
   expect(await readdir(unrelated)).toEqual(['chain.db']);
+});
+
+test('rolls back an unpublished package after a restart and can replay recovery', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const nodePackage = await addNodePackage(packageSpec, services, {
+    storageLocation: storage.selectedStorage,
+  });
+  const unrelated = path.join(storage.selectedStorage, 'keep');
+  await mkdir(unrelated);
+  const entry = {
+    kind: 'create-package',
+    stage: 'publishing',
+    id: nodePackage.id,
+    resources: [nodePackage, ...nodes.values()].map(journalResourceFor),
+  } as const;
+  saveJournalEntry(entry);
+  packages.delete(nodePackage.id); // The process died before the package write.
+
+  await recoverNodeOperations(false);
+  expect(nodes.size).toBe(2);
+  expect(getJournalEntries()).toHaveLength(1);
+  await recoverNodeOperations(true);
+  expect(assertPodmanStorageUnused).toHaveBeenCalledWith(
+    entry.resources.map(({ dataDir }) => dataDir),
+  );
+  expect(nodes.size).toBe(0);
+  expect(await readdir(storage.selectedStorage)).toEqual(['keep']);
+
+  saveJournalEntry(entry); // Simulate a crash just before clearing the entry.
+  await recoverNodeOperations(true);
+  expect(getJournalEntries()).toEqual([]);
+  expect(await readdir(storage.selectedStorage)).toEqual(['keep']);
+});
+
+test('keeps a fully published package and clears its leftover journal entry', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const nodePackage = await addNodePackage(packageSpec, services, {
+    storageLocation: storage.selectedStorage,
+  });
+  saveJournalEntry({
+    kind: 'create-package',
+    stage: 'publishing',
+    id: nodePackage.id,
+    resources: [nodePackage, ...nodes.values()].map(journalResourceFor),
+  });
+  await expect(startNodePackage(nodePackage.id)).rejects.toThrow('interrupted');
+  await recoverNodeOperations(false);
+
+  expect(getJournalEntries()).toEqual([]);
+  expect(packages.has(nodePackage.id)).toBe(true);
+  expect(nodes.size).toBe(2);
+  expect((await stat(nodePackage.runtime.dataDir)).isDirectory()).toBe(true);
+});
+
+test('preserves storage if the process died before ownership was recorded', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const id = randomUUID();
+  const { dataDir } = await createNodeStorage(id, storage.selectedStorage);
+  saveJournalEntry({
+    kind: 'create-package',
+    stage: 'creating',
+    id,
+    resources: [{ id, dataDir }],
+  });
+
+  await recoverNodeOperations(true);
+
+  expect(getJournalEntries()).toHaveLength(1);
+  expect((await stat(dataDir)).isDirectory()).toBe(true);
 });

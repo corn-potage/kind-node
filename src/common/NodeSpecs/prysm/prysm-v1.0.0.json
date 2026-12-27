@@ -67,12 +67,12 @@
             "config": "--mainnet --checkpoint-sync-url=https://beaconstate.ethstaker.cc"
           },
           {
-            "value": "Holesky",
-            "config": "--holesky"
+            "value": "Sepolia",
+            "config": "--sepolia --checkpoint-sync-url=https://checkpoint-sync.sepolia.ethpandaops.io"
           },
           {
-            "value": "Sepolia",
-            "config": "--sepolia"
+            "value": "Hoodi",
+            "config": "--hoodi --checkpoint-sync-url=https://checkpoint-sync.hoodi.ethpandaops.io"
           }
         ]
       }

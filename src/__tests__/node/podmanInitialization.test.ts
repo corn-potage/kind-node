@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { beforeEach, expect, test, vi } from 'vitest';
+import reth from '../../common/NodeSpecs/reth/reth-v1.0.0.json';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
@@ -279,4 +280,17 @@ test('reuses an image that preflight found locally without pulling it again', as
 
   expect(commands).toContain(` image exists ${image}`);
   expect(commands.some((command) => command.includes(' pull '))).toBe(false);
+});
+
+test('Reth restart stops before replacement if storage is unverified', async () => {
+  const node = createNode();
+  node.spec = reth as NodeSpecification;
+  mockPodman();
+  vi.mocked(removePodmanNodeForStorage).mockRejectedValueOnce(
+    new Error('unsafe storage'),
+  );
+  await expect(startPodmanNode(node)).rejects.toThrow('unsafe storage');
+  expect(
+    commands.some((c) => c.includes('container rm') || MAIN_RUN.test(c)),
+  ).toBe(false);
 });

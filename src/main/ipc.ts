@@ -1,5 +1,6 @@
-import { type IpcMainInvokeEvent, app, ipcMain } from 'electron';
+import { type IpcMainInvokeEvent, ipcMain } from 'electron';
 import { type NodePackage, NodeStoppedBy } from '../common/node';
+import { applicationLifecycle } from './applicationLifecycle';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
 import { openDialogForStorageLocation } from './dialog';
@@ -27,7 +28,6 @@ import {
   getMainProcessUsage,
   updateNodeLastSyncedBlock,
 } from './monitor';
-import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import {
   addNode,
   getNodeStartCommand,
@@ -39,7 +39,7 @@ import {
   stopSendingNodeLogs,
   updateNodeSettings,
 } from './nodeManager';
-import { applyNodeUpdate } from './nodeManager.js';
+import { applyNodeUpdate, getNodeUpdateForDisplay } from './nodeManager.js';
 import {
   addNodePackage,
   removeNodePackage,
@@ -147,7 +147,7 @@ export const initialize = () => {
   handle('runBenchmark', runBenchmark);
 
   handle('getFailSystemRequirements', getFailSystemRequirements);
-  handle('closeApp', () => app.quit());
+  handle('closeApp', () => applicationLifecycle.requestQuit());
 
   // Multi-nodegetUserNodes
   handle('getNodes', getNodes);
@@ -257,7 +257,7 @@ export const initialize = () => {
   handle('getNodeLibrary', getNodeLibrary);
   handle('getNodePackageLibrary', getNodePackageLibrary);
   handle('getCheckForControllerUpdate', (_event, nodeId) => {
-    return getCheckForControllerUpdate(asId(nodeId));
+    return getNodeUpdateForDisplay(asId(nodeId));
   });
   handle('applyNodeUpdate', (_event, nodeId) => {
     return applyNodeUpdate(asId(nodeId));

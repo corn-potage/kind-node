@@ -20,7 +20,15 @@ import {
   removeAllNodePackages,
   removeNodePackage,
 } from '../../main/nodePackageManager';
+import { recoverNodeOperations } from '../../main/operationRecovery';
 import { startPodmanNode } from '../../main/podman/podman';
+import {
+  type JournalEntry,
+  finishJournalEntry,
+  getJournalEntries,
+  journalResourceFor,
+  saveJournalEntry,
+} from '../../main/state/operationJournal';
 import { test } from './fixtures/backend';
 
 const { nodes, packages, runPodman } = vi.hoisted(() => ({
@@ -43,6 +51,16 @@ vi.mock('node:child_process', () => ({
   },
 }));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/state/store', () => {
+  const values = new Map<string, unknown>();
+  return {
+    default: {
+      get: (key: string) => structuredClone(values.get(key)),
+      set: (key: string, value: unknown) =>
+        values.set(key, structuredClone(value)),
+    },
+  };
+});
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -56,7 +74,7 @@ vi.mock('../../main/podman/podman', () => ({
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
-vi.mock('../../main/state/notifications', () => ({}));
+vi.mock('../../main/state/notifications', () => ({ addNotification: vi.fn() }));
 vi.mock('../../main/state/nodes', () => ({
   getNode: (id: string) => nodes.get(id),
   getNodes: () => [...nodes.values()],
@@ -129,9 +147,72 @@ const seedPodman = (services: Node[]) => {
 };
 
 beforeEach(() => {
+  for (const { id } of getJournalEntries()) finishJournalEntry(id);
   nodes.clear();
   packages.clear();
   vi.resetAllMocks();
+});
+
+test('an interrupted removal requires fresh approval before deleting chain data', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  saveJournalEntry({
+    kind: 'remove-node',
+    id: node.id,
+    resources: [journalResourceFor(node)],
+    stage: 'removing-storage',
+    deleteStorage: true,
+  });
+
+  await recoverNodeOperations(true);
+  expect(getJournalEntries()).toHaveLength(1);
+  expect(
+    await readFile(path.join(node.runtime.dataDir, 'chain.db'), 'utf8'),
+  ).toBe('geth');
+  await expect(startNode(node.id)).rejects.toThrow('interrupted');
+  expect(runPodman).not.toHaveBeenCalled();
+
+  await removeNode(node.id, { isDeleteStorage: false });
+  expect(getJournalEntries()).toEqual([]);
+  expect(nodes.has(node.id)).toBe(false);
+  expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+});
+
+test('replays record removal after containers and data have already been removed', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  const entry: JournalEntry = {
+    kind: 'remove-node',
+    id: node.id,
+    resources: [journalResourceFor(node)],
+    stage: 'removing-records',
+    deleteStorage: true,
+  };
+  await removeNode(node.id, {
+    isDeleteStorage: true,
+    expectedStoragePaths: [node.runtime.dataDir],
+  });
+  nodes.set(node.id, node); // Restore the metadata a crash would have left.
+  saveJournalEntry(entry);
+  await recoverNodeOperations(true);
+  await recoverNodeOperations(true);
+
+  expect(nodes.has(node.id)).toBe(false);
+  expect(getJournalEntries()).toEqual([]);
 });
 
 test('requires the original path confirmation and a successful Podman query', async ({

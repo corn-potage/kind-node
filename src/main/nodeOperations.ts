@@ -5,6 +5,25 @@ import type { NodeId } from '../common/node';
  * Each entry settles when that operation finishes and never rejects.
  */
 const queueTails = new Map<NodeId, Promise<void>>();
+// A queued package operation can reject at preflight without writing
+// status. Only a running operation owns its final status update.
+const activeIds = new Set<NodeId>();
+export const isNodeOperationActive = (id: NodeId) => activeIds.has(id);
+let nodeStartsBlocked = false;
+
+export const setNodeStartsBlocked = (blocked: boolean) => {
+  nodeStartsBlocked = blocked;
+};
+
+export const areNodeStartsBlocked = () => nodeStartsBlocked;
+
+export const assertNodeStartsAllowed = () => {
+  if (nodeStartsBlocked) {
+    throw new Error(
+      'KindNode is suspending or shutting down. Try again when it is available.',
+    );
+  }
+};
 
 /**
  * Runs `operation` once no earlier operation holds any of `nodeIds`.
@@ -32,10 +51,12 @@ export const withNodeOperations = async <T>(
   for (const id of ids) queueTails.set(id, finished);
   try {
     await Promise.all(earlier);
+    for (const id of ids) activeIds.add(id);
     return await operation();
   } finally {
     release();
     for (const id of ids) {
+      activeIds.delete(id);
       if (queueTails.get(id) === finished) queueTails.delete(id);
     }
   }

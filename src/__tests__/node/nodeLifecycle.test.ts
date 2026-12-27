@@ -1,3 +1,4 @@
+import { powerMonitor } from 'electron';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import erigonSpec from '../../common/NodeSpecs/erigon/erigon-v1.0.0.json';
 import type Node from '../../common/node';
@@ -7,12 +8,16 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { createApplicationLifecycle } from '../../main/applicationLifecycle';
 import {
   catchUpContainerEvents,
   onContainerEvent,
 } from '../../main/containerEvents';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
+import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
 import {
+  applyNodeUpdate,
+  getNodeUpdateForDisplay,
   startNode,
   stopNode,
   updateNodeSettings,
@@ -22,6 +27,7 @@ import {
   removeNodePackage,
   startNodePackage,
   stopAllNodePackages,
+  stopClientsForShutdown,
   stopNodePackage,
 } from '../../main/nodePackageManager';
 import { deriveNodePackageStatus } from '../../main/nodePackageStatus';
@@ -43,7 +49,15 @@ import {
   removePodmanNodeForStorage,
   verifyPodmanContainerOwnership,
 } from '../../main/podman/removal';
+import { initialize as initializePower } from '../../main/power';
 import { addNotification } from '../../main/state/notifications';
+import {
+  finishJournalEntry,
+  getJournalEntries,
+  journalResourceFor,
+  saveJournalEntry,
+} from '../../main/state/operationJournal';
+import store from '../../main/state/store';
 
 const { nodes, packages } = vi.hoisted(() => ({
   nodes: new Map<string, Node>(),
@@ -93,14 +107,36 @@ vi.mock('../../main/state/nodePackages', () => ({
     return nodePackage;
   },
 }));
-vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('electron', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    app: { getPath: vi.fn() },
+    powerMonitor: Object.assign(new EventEmitter(), {
+      isOnBatteryPower: () => false,
+      onBatteryPower: false,
+    }),
+  };
+});
+vi.mock('../../main/state/store', () => {
+  const values = new Map<string, unknown>();
+  return {
+    default: {
+      get: (key: string) => structuredClone(values.get(key)),
+      set: (key: string, value: unknown) =>
+        values.set(key, structuredClone(value)),
+    },
+  };
+});
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
 vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
-vi.mock('../../main/nodeLibraryManager', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/nodeLibraryManager', () => ({
+  initialize: vi.fn(),
+  getCheckForControllerUpdate: vi.fn(),
+}));
 vi.mock('../../main/podman/podman', () => ({
   ensurePrivateNetwork: vi.fn(),
   getNodePrivateNetwork: vi.fn(),
@@ -203,6 +239,7 @@ const containerDetails = (running: boolean, currentPolicy = true) => ({
 });
 
 beforeEach(() => {
+  for (const { id } of getJournalEntries()) finishJournalEntry(id);
   nodes.clear();
   packages.clear();
   vi.resetAllMocks();
@@ -450,6 +487,17 @@ test('starting a failed client on its own updates its package', async () => {
   });
 });
 
+test('stopping one client marks the package as degraded until the client is restarted', async () => {
+  createPackage(NodeStatus.running);
+  await stopNode('geth', NodeStoppedBy.user);
+
+  expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.running);
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+
+  await startNode('geth');
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+});
+
 describe('stopping a node package', () => {
   test('records a failed service and keeps stopping the others', async () => {
     createPackage(NodeStatus.running);
@@ -471,11 +519,33 @@ describe('stopping a node package', () => {
   test('stopping all packages continues past a failure', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(stopPodmanNode).mockRejectedValue(new Error('timeout'));
-    await expect(
-      stopAllNodePackages(NodeStoppedBy.shutdown),
-    ).resolves.toBeUndefined();
+    await expect(stopAllNodePackages(NodeStoppedBy.shutdown)).resolves.toBe(
+      false,
+    );
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStopping);
   });
+
+  test.each(['during', 'after'])(
+    'shutdown stops a running client %s a partial start',
+    async (timing) => {
+      createPackage();
+      vi.mocked(startPodmanNode)
+        .mockResolvedValueOnce(['geth-container'])
+        .mockRejectedValueOnce(new Error('bad flag'));
+
+      const startFailed = expect(startNodePackage('ethereum')).rejects.toThrow(
+        'bad flag',
+      );
+      if (timing === 'after') await startFailed;
+      await stopAllNodePackages(NodeStoppedBy.shutdown);
+      await startFailed;
+
+      expect(nodes.get('geth')).toMatchObject({
+        status: NodeStatus.stopped,
+        stoppedBy: NodeStoppedBy.shutdown,
+      });
+    },
+  );
 });
 
 describe('container events', () => {
@@ -553,7 +623,215 @@ describe('deriveNodePackageStatus', () => {
   });
 });
 
+describe('interrupted client updates', () => {
+  const interruptUpdate = () => {
+    createPackage(NodeStatus.running);
+    const node = nodes.get('geth') as Node;
+    node.spec.version = '1.0.0';
+    saveJournalEntry({
+      id: node.id,
+      kind: 'update-client',
+      stage: 'updating',
+      resources: [journalResourceFor(node)],
+      targetVersion: '2.0.0',
+      restart: true,
+    });
+    return node;
+  };
+
+  test('an explicit retry can update to the currently available newer spec', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '3.0.0',
+    });
+
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
+
+    expect(nodes.get(node.id)?.spec.version).toBe('3.0.0');
+    expect(getJournalEntries()).toEqual([]);
+  });
+
+  test('an unavailable update can be abandoned by removing the package with Keep Data', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue(undefined);
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(false);
+    await expect(startNodePackage('ethereum')).rejects.toThrow('interrupted');
+
+    await removeNodePackage('ethereum', { isDeleteStorage: false });
+
+    expect(packages.has('ethereum')).toBe(false);
+    expect(getJournalEntries()).toEqual([]);
+  });
+
+  test('retrying an interrupted update respects a later package stop', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    await stopNodePackage('ethereum', NodeStoppedBy.user);
+
+    await applyNodeUpdate(node.id);
+
+    expect(nodes.get(node.id)).toMatchObject({
+      status: NodeStatus.stopped,
+      stoppedBy: NodeStoppedBy.user,
+    });
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(getJournalEntries()).toEqual([]);
+  });
+
+  test('a client restart failure during update is reflected in its package status', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    vi.mocked(startPodmanNode).mockRejectedValue(new Error('bad start'));
+
+    await expect(applyNodeUpdate(node.id)).rejects.toThrow('bad start');
+
+    expect(nodes.get(node.id)?.status).toBe(NodeStatus.errorStarting);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+  });
+});
+
 describe('launch', () => {
+  test('keeps an unrelated client startable when one journal entry is damaged', async () => {
+    createPackage();
+    const unrelated = createNode('reth');
+    unrelated.stoppedBy = NodeStoppedBy.shutdown;
+    const damaged = { id: 'geth', kind: 'update-client' };
+    store.set('operationJournalV1', [damaged]);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue({
+      State: { Running: false },
+    });
+
+    try {
+      await reconcileAndRestartNodes();
+      await expect(startNode('geth')).rejects.toThrow('could not safely read');
+      expect(startPodmanNode).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'reth' }),
+        undefined,
+      );
+      expect(startMonitoring).toHaveBeenCalledWith(true);
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'NodeOperationJournalDamagedTitle' }),
+      );
+      expect(store.get('operationJournalV1')).toEqual([damaged]);
+
+      await removeNodePackage('ethereum', { isDeleteStorage: false });
+      expect(store.get('damagedOperationJournalV1')).toEqual([damaged]);
+      expect(store.get('operationJournalV1')).toEqual([]);
+    } finally {
+      store.set('operationJournalV1', []);
+    }
+  });
+
+  test('an unreadable package entry also pauses direct starts of its services', async () => {
+    createPackage();
+    store.set('operationJournalV1', [
+      { id: 'ethereum', kind: 'remove-package' },
+    ]);
+    try {
+      await expect(startNode('geth')).rejects.toThrow('could not safely read');
+      expect(startPodmanNode).not.toHaveBeenCalled();
+    } finally {
+      store.set('operationJournalV1', []);
+    }
+  });
+
+  test('skips the VM stop if clients with unknown state cannot be stopped', async () => {
+    createPackage(NodeStatus.running);
+    createNode('reth', NodeStatus.running);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(false);
+    await reconcileAndRestartNodes();
+    expect(nodes.get('geth')?.status).toBe(NodeStatus.unknown);
+    vi.mocked(stopPodmanNode).mockRejectedValue(
+      new Error('runtime unavailable'),
+    );
+    const stopRuntime = vi.fn(async () => {});
+    const quitApp = vi.fn();
+    const lifecycle = createApplicationLifecycle({
+      initializeNodes: vi.fn(async () => {}),
+      resumeNodes: vi.fn(async () => {}),
+      stopClients: stopClientsForShutdown,
+      stopRuntime,
+      blockNodeStarts: vi.fn(),
+      quitApp,
+    });
+
+    await lifecycle.requestQuit();
+
+    expect(
+      vi
+        .mocked(stopPodmanNode)
+        .mock.calls.map(([node]) => node.id)
+        .sort(),
+    ).toEqual(['geth', 'lighthouse', 'reth']);
+    expect(stopRuntime).not.toHaveBeenCalled();
+    expect(quitApp).toHaveBeenCalledOnce();
+  });
+
+  test('preserves a single user-stopped client across automatic restart', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    await stopClientsForShutdown();
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails)
+      .mockResolvedValueOnce({ State: { Running: false } })
+      .mockResolvedValueOnce({ State: { Running: false } });
+
+    await reconcileAndRestartNodes();
+
+    expect(nodes.get('geth')).toMatchObject({
+      status: NodeStatus.stopped,
+      stoppedBy: NodeStoppedBy.user,
+    });
+    expect(
+      vi.mocked(startPodmanNode).mock.calls.map(([node]) => node.id),
+    ).toEqual(['lighthouse']);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+
+    await startNodePackage('ethereum');
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+
+  test('skips automatic package start after an interrupted update and supports an explicit retry', async () => {
+    createPackage();
+    const node = nodes.get('geth') as Node;
+    node.spec.version = '2.0.0';
+    saveJournalEntry({
+      id: node.id,
+      kind: 'update-client',
+      stage: 'configured',
+      resources: [journalResourceFor(node)],
+      targetVersion: node.spec.version,
+      restart: true,
+    });
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue({
+      State: { Running: false },
+    });
+
+    await reconcileAndRestartNodes();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    await expect(startNodePackage('ethereum')).rejects.toThrow('interrupted');
+    await expect(getNodeUpdateForDisplay(node.id)).resolves.toMatchObject({
+      version: '2.0.0',
+    });
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
+
+    expect(startPodmanNode).toHaveBeenCalledOnce();
+    expect(nodes.get(node.id)).toMatchObject({
+      status: NodeStatus.running,
+      updateAvailable: false,
+    });
+    expect(getJournalEntries()).toEqual([]);
+  });
+
   const runningContainers = (ids: string[]) =>
     vi.mocked(getContainerDetails).mockImplementation(async ([id]) => {
       if (id === 'missing-container') throw new Error('no such container');
@@ -796,6 +1074,26 @@ describe('launch', () => {
     expect(nodes.get('user-stopped')?.status).toBe(NodeStatus.stopped);
   });
 
+  test('leaves a running legacy client in place when its journal entry is damaged', async () => {
+    createNode('standalone', NodeStatus.running);
+    const damaged = [{ id: 'standalone', kind: 'update-client' }];
+    store.set('operationJournalV1', damaged);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue(
+      containerDetails(true, false),
+    );
+    try {
+      await reconcileAndRestartNodes();
+      expect(preparePodmanStart).not.toHaveBeenCalled();
+      expect(removePodmanNodeForStorage).not.toHaveBeenCalled();
+      expect(startPodmanNode).not.toHaveBeenCalled();
+      expect(nodes.get('standalone')?.status).toBe(NodeStatus.running);
+      expect(store.get('operationJournalV1')).toEqual(damaged);
+    } finally {
+      store.set('operationJournalV1', []);
+    }
+  });
+
   test('retries an interrupted standalone migration after relaunch', async () => {
     createNode('standalone', NodeStatus.running);
     vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
@@ -822,6 +1120,19 @@ describe('launch', () => {
       status: NodeStatus.running,
       runtime: { networkPolicyRestartPending: undefined },
     });
+  });
+
+  test('keeps a package stopped when the user stopped all clients individually', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    await stopNode('lighthouse', NodeStoppedBy.user);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    runningContainers([]);
+
+    await reconcileAndRestartNodes();
+
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.stopped);
   });
 
   test('marks state unknown and restarts nothing when Podman is not ready', async () => {
@@ -868,6 +1179,35 @@ describe('launch', () => {
     expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
     expect(nodes.get('lighthouse')?.status).toBe(NodeStatus.stopped);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+  });
+});
+
+test('a powerMonitor resume waits for suspend to finish before restarting clients', async () => {
+  createPackage(NodeStatus.running);
+  createNode('reth', NodeStatus.running);
+  const stop = deferred<true>();
+  vi.mocked(stopPodmanNode).mockReturnValue(stop.promise);
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails)
+    .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } });
+  initializePower();
+
+  powerMonitor.emit('suspend');
+  const startDuringSuspend = expect(
+    startNodePackage('ethereum'),
+  ).rejects.toThrow('suspending or shutting down');
+  powerMonitor.emit('resume');
+  await vi.waitFor(() => expect(stopPodmanNode).toHaveBeenCalledTimes(3));
+  expect(prepareContainerRuntime).not.toHaveBeenCalled();
+
+  stop.resolve(true);
+  await startDuringSuspend;
+  await vi.waitFor(() => {
+    expect(startPodmanNode).toHaveBeenCalledTimes(3);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+    expect(nodes.get('reth')?.status).toBe(NodeStatus.running);
   });
 });
 
@@ -934,6 +1274,108 @@ describe('saving settings', () => {
     await starting;
     await expect(save).rejects.toThrow('Stop the node');
   });
+});
+
+test('a failed manual package start still requests both clients on the next launch', async () => {
+  createPackage(NodeStatus.running);
+  await stopNodePackage('ethereum', NodeStoppedBy.user);
+  vi.mocked(startPodmanNode).mockRejectedValueOnce(
+    new Error('temporary outage'),
+  );
+  await expect(startNodePackage('ethereum')).rejects.toThrow(
+    'temporary outage',
+  );
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails)
+    .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } });
+  await reconcileAndRestartNodes();
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  expect(nodes.get('lighthouse')?.stoppedBy).toBeUndefined();
+});
+
+test('a damaged package removal blocks a child update before any changes', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '1.0.0';
+  const damaged = [{ kind: 'remove-package', id: 'ethereum' }];
+  store.set('operationJournalV1', damaged);
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '2.0.0',
+  });
+  try {
+    await expect(applyNodeUpdate('geth')).rejects.toThrow(
+      'could not safely read',
+    );
+    expect(stopPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')).toEqual(node);
+    expect(store.get('operationJournalV1')).toEqual(damaged);
+  } finally {
+    store.set('operationJournalV1', []);
+  }
+});
+
+test('a queued package start cannot hide a failed client update', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '1.0.0';
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '2.0.0',
+  });
+  const start = deferred<string[]>();
+  vi.mocked(startPodmanNode).mockReturnValueOnce(start.promise);
+  const updating = applyNodeUpdate('geth');
+  await vi.waitFor(() => expect(startPodmanNode).toHaveBeenCalledOnce());
+  const starting = startNodePackage('ethereum');
+  start.reject(new Error('bad start'));
+  await expect(updating).rejects.toThrow('bad start');
+  await expect(starting).rejects.toThrow('interrupted');
+  expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+});
+
+test('an update timeout restores stopped packages while another stop is stalled', async () => {
+  createPackage(NodeStatus.running);
+  createNode('standalone', NodeStatus.running);
+  const hung = deferred<true>();
+  vi.mocked(stopPodmanNode).mockImplementation(async (node) =>
+    node.id === 'standalone' ? hung.promise : (true as const),
+  );
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails).mockImplementation(async ([id]) =>
+    containerDetails(
+      nodes.get(id.split('-')[0])?.status === NodeStatus.running,
+    ),
+  );
+  const lifecycle = createApplicationLifecycle(
+    {
+      initializeNodes: vi.fn(),
+      resumeNodes: async () => {
+        await reconcileAndRestartNodes();
+      },
+      stopClients: stopClientsForShutdown,
+      stopRuntime: vi.fn(),
+      blockNodeStarts: vi.fn(),
+      quitApp: vi.fn(),
+    },
+    25,
+  );
+  try {
+    await expect(lifecycle.requestQuit(vi.fn())).rejects.toThrow('timed out');
+    await vi.waitFor(() =>
+      expect(packages.get('ethereum')?.status).toBe(NodeStatus.running),
+    );
+    expect(nodes.get('standalone')?.status).toBe(NodeStatus.stopping);
+    expect(startPodmanNode).toHaveBeenCalledTimes(2);
+  } finally {
+    hung.resolve(true);
+  }
+  await vi.waitFor(() =>
+    expect(nodes.get('standalone')?.status).toBe(NodeStatus.running),
+  );
+  expect(startPodmanNode).toHaveBeenCalledTimes(3);
 });
 
 test('launch preserves Erigon 2 flags with the saved thorax image', async () => {

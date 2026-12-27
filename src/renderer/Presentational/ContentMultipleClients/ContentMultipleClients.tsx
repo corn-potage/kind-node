@@ -129,6 +129,9 @@ const ContentMultipleClients = (props: {
       // !clClient?.status.initialized &&
       // !elClient?.status.initialized &&
       !synchronized &&
+      // Only while both clients run; a stopped or failed node isn't syncing.
+      clClient?.status.running &&
+      elClient?.status.running &&
       !initialSyncMessageDismissed
     ) {
       return (

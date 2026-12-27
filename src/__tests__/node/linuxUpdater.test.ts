@@ -23,7 +23,6 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('../../main/logger', () => ({ default: { info: vi.fn() } }));
-vi.mock('../../main/main', () => ({ setFullQuitForNextQuit: vi.fn() }));
 vi.mock('../../main/files', () => ({ getNNDirPath: () => '/does-not-exist' }));
 vi.mock('../../main/downloadFile', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

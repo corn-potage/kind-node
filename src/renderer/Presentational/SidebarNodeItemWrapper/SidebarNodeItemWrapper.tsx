@@ -3,7 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { type NodePackage, NodeStatus } from '../../../common/node';
 import { SidebarNodeItem } from '../../Generics/redesign/SidebarNodeItem/SidebarNodeItem';
 import { SYNC_STATUS } from '../../Generics/redesign/consts.js';
-import { getStatusObject, getSyncStatus } from '../../Generics/redesign/utils';
+import {
+  getIsNodePackageSyncing,
+  getStatusObject,
+  getSyncStatus,
+} from '../../Generics/redesign/utils';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { selectUserNodes } from '../../state/node';
 import {
@@ -205,12 +209,13 @@ export const SidebarNodeItemWrapper = ({
     );
   };
 
-  const isNodePackageSyncing =
-    executionSyncData?.isSyncing ||
-    consensusSyncData?.isSyncing ||
-    (executionSyncData?.isSyncing === undefined &&
-      consensusSyncData?.isSyncing === undefined) ||
-    (isEthereumNodePackage && !isEthereumNodePackageSynced());
+  const isNodePackageSyncing = getIsNodePackageSyncing({
+    status,
+    executionIsSyncing: executionSyncData?.isSyncing,
+    consensusIsSyncing: consensusSyncData?.isSyncing,
+    ethereumPackageBehind:
+      isEthereumNodePackage && !isEthereumNodePackageSynced(),
+  });
 
   const nodePackageSyncData = {
     ...executionSyncData,

@@ -1,8 +1,13 @@
 import logger from './logger';
 import { initialize as initNodeLibrary } from './nodeLibraryManager';
 import { migrateRunningStandaloneNodes, reconcileNodes } from './nodeManager';
-import { restartNodePackagesNotStoppedByUser } from './nodePackageManager';
+import { areNodeStartsBlocked } from './nodeOperations';
+import {
+  restartNodePackagesNotStoppedByUser,
+  restartStandaloneClientsStoppedByShutdown,
+} from './nodePackageManager';
 import { reconcileNodePackages } from './nodePackageStatus';
+import { recoverNodeOperations } from './operationRecovery';
 import { prepareContainerRuntime, startMonitoring } from './podman/podman';
 
 /**
@@ -12,13 +17,21 @@ import { prepareContainerRuntime, startMonitoring } from './podman/podman';
  * packages the user didn't stop. Packages the user stopped stay stopped.
  */
 export const reconcileAndRestartNodes = async () => {
+  if (areNodeStartsBlocked()) return false;
   const isRuntimeReady = await prepareContainerRuntime();
+  if (areNodeStartsBlocked()) return false;
+  await recoverNodeOperations(isRuntimeReady);
+  if (areNodeStartsBlocked()) return false;
   await reconcileNodes(isRuntimeReady);
+  if (areNodeStartsBlocked()) return false;
   reconcileNodePackages();
   startMonitoring(isRuntimeReady);
   if (isRuntimeReady) {
-    await restartNodePackagesNotStoppedByUser();
-    await migrateRunningStandaloneNodes();
+    await Promise.all([
+      restartNodePackagesNotStoppedByUser(),
+      restartStandaloneClientsStoppedByShutdown(),
+      migrateRunningStandaloneNodes(),
+    ]);
   } else {
     logger.info('Podman is not ready. Not restarting nodes.');
   }

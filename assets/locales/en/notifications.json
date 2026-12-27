@@ -1,4 +1,8 @@
 {
+  "NodeOperationJournalDamagedTitle": "Saved node operations need repair",
+  "NodeOperationJournalDamagedDescription": "KindNode paused affected nodes and kept their data. Check Open Logs for the affected node IDs. If all affected clients belong to the node you want to remove, try removing it with Keep Node Data selected.",
+  "NodeOperationPendingTitle": "Node operation paused",
+  "NodeOperationPendingDescription": "{{variable}}",
   "ClientSuccessfulyUpdatedTitle": "Client successfully updated",
   "ClientSuccessfulyUpdatedDescription": "{{variable}} has been updated",
   "ClientUpdateErrorTitle": "Client update error",

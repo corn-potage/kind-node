@@ -38,10 +38,10 @@ changing code.
 | --- | --- | --- | --- |
 | 0 | Development baseline and CI | Foundation | Verified locally |
 | 1 | Storage safety | P0 | Implemented, runtime verification pending |
-| 2 | Node lifecycle correctness | P0 | Implemented, untested on Podman |
-| 3 | Security hardening | P0 | Implemented, macOS verification pending |
-| 4 | Ethereum sync and health monitoring | P1 | Pending |
-| 5 | Architecture simplification | P1 | Pending |
+| 2 | Node and application lifecycle, crash recovery | P0 | Initial node lifecycle implemented, follow-ups and Podman verification pending |
+| 3 | Security hardening and client version management | P0 | Hardening implemented, macOS verification and version management pending |
+| 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Pending |
+| 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
 | 7 | Release qualification | Release gate | Pending |
 
@@ -137,7 +137,7 @@ tests use isolated temporary data. No existing blockchain data is lost.
   See [Podman user namespaces](https://docs.podman.io/en/stable/markdown/podman-run.1.html)
   and [Pathfinder image metadata](https://hub.docker.com/layers/eqlabs/pathfinder/latest/images/sha256-ee819bacafef753df81e6e347a1738945dd83b60b5c6dae2fd5eec37a196b789).
 
-## Phase 2 — Node lifecycle correctness
+## Phase 2 — Node and application lifecycle, crash recovery
 
 Relevant areas include `src/main/nodeManager.ts`, `nodePackageManager.ts`,
 `podman/podman.ts`, `preload.ts` and state modules.
@@ -166,12 +166,63 @@ flowchart TD
     E --> F
 ```
 
+### Follow-up — Application lifecycle coordinator (P0)
+
+- [ ] Route tray quit, app updates, system shutdown, process signals and
+  suspend/resume through one main-process coordinator. Keep closing the
+  window to the tray distinct from quitting. Define which clients and
+  runtime resources should stop or resume for each event.
+- [ ] Block conflicting starts, cancel background work, stop affected
+  clients before their VM and flush pending state before exit or install.
+  Bound shutdown time and record incomplete steps. Repeated quit requests
+  share one operation. A quick wake waits for suspend work to finish
+  before reconciling and restarting eligible clients.
+
+### Follow-up — Crash-recoverable operations (P0)
+
+- [ ] Persist a small operation journal for package creation, removal,
+  client upgrades and future storage migrations. Record intent, affected
+  IDs and resource paths before making changes. Checkpoint each verified
+  stage and clear the entry only after verifying the final state.
+- [ ] On launch, reconcile unfinished entries with stored records, files
+  and containers before automatic restarts. Make retries safe to repeat.
+  Resume or roll back only verified steps within the original authorization.
+  If ownership, deletion scope or data compatibility is uncertain, preserve
+  the data, pause the affected package and explain how to recover.
+
 **Exit criteria** — Regression tests cover either client failing to start,
 stop failures, interrupted initialization, incomplete package creation,
 concurrent operations, restart recovery and stale settings. No package
-reports running when a required service has failed.
+reports running when a required service has failed. Exercise overlapping
+quit requests, update shutdown, timeouts and rapid suspend/resume. Simulate
+process loss between journal stages and during recovery. Repeated launches
+must preserve user data and avoid duplicate resources or partial starts.
 
 ### Phase 2 verification
+
+- The application lifecycle coordinator now handles tray quit, process
+  signals, system shutdown, suspend/resume and the app installer handoff.
+  Full quit and update preparation have a 30-second budget. Full quit
+  skips VM shutdown when client stops cannot be confirmed. App updates
+  require confirmed client stops and leave the runtime available for the
+  updated app. Suspend leaves the runtime in place and resume waits for
+  pending stop work before restarting eligible clients.
+- Mocked checks cover concurrent quit requests, timeouts, update failures,
+  and wake while managed clients are still stopping. Verify actual quit,
+  update and power events with Podman on supported platforms before marking
+  the follow-up complete.
+- The operation journal checkpoints package setup, node and package
+  removal, and client spec updates before writing state or touching node
+  storage. Startup checks unfinished entries before automatic restarts.
+  It can roll back unpublished setup with verified ownership and no
+  container mounts, or finish removing records after verified cleanup.
+  Interrupted storage deletion requires fresh confirmation. Interrupted
+  client updates stay paused until retried unless the new config was
+  saved and no restart was required.
+- Tests use temporary folders and mock Podman and state. Actual process
+  interruption on Linux and macOS still needs runtime verification.
+  Future storage migrations and image-version compatibility checks
+  will use the journal when those operations are implemented.
 
 - Built on the Phase 1 branch (`e08c659`, PR #8, still open). Checked on
   Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing
@@ -194,7 +245,7 @@ reports running when a required service has failed.
   change to propose separately. Stopping a client that never had a
   container still reports a stop failure.
 
-## Phase 3 — Security hardening
+## Phase 3 — Security hardening and client version management
 
 Relevant areas include `src/main/ipc.ts`, `preload.ts`, `main.ts`,
 `corsMiddleware.ts`, `podman/`, `downloadFile.ts`, `nn-auto-updater/`
@@ -218,10 +269,22 @@ and `src/common/nodeConfig.ts`.
 - [x] Redact sensitive environment values, credentials and private endpoint
   configuration from logs and diagnostic exports.
 
+### Client version manager (P0, continues through Phases 4 and 5)
+
+- [ ] Give one main-process manager responsibility for installing and
+  updating client images. Record the installed version and verified image
+  digest for each client. Identify existing installations from local image
+  and container metadata. Flag ambiguous versions for repair.
+- [ ] Start from the recorded local image. Check for updates independently
+  of startup and resolve mutable tags only during explicit installation or
+  upgrade. If the image is missing, offer to restore the recorded digest.
+
 **Exit criteria** — Security regression tests cover invalid requests,
 argument handling, installer integrity and safe defaults. Verify real
 network bindings and execution/consensus connectivity on Linux and macOS.
 Any unresolved security issue is documented with its release impact.
+Verify that an installed client starts with the same digest when the
+registry is offline or its default tag has moved.
 
 ### Phase 3 verification
 
@@ -264,34 +327,70 @@ Any unresolved security issue is documented with its release impact.
 Relevant areas include `src/renderer/state/rpcExecuteTranslation.ts`,
 `src/renderer/Presentational/NodePackageScreen/`,
 `src/renderer/Presentational/SidebarNodeItemWrapper/`,
-`src/main/ports.ts` and `httpReq.ts`.
+`src/main/tray.ts`, `src/main/ports.ts` and `httpReq.ts`.
 
-- [ ] Centralize RPC networking with timeouts, cancellation, status checks,
-  bounded retries and validated responses.
-- [ ] Build one Ethereum health model used by the sidebar and node screen.
-  Consider client availability, chain identity, block height/slot freshness,
-  peer counts, sync distance, optimistic sync and execution-layer connectivity.
+- [ ] Run one Ethereum health monitor in the Electron main process. Use
+  Phase 2's lifecycle state to track which service clients are running.
+  Poll each running client once per cycle regardless of how many views are
+  open, and keep monitoring when the window closes to the tray. Cancel or
+  discard in-flight results when a client stops, restarts or changes RPC
+  configuration. Clean up polling on app exit.
+- [ ] Move health RPC requests into the main process and reuse the existing
+  client RPC translations. Centralize timeouts, cancellation, status checks,
+  bounded retries and response validation.
+- [ ] Derive one health snapshot per Ethereum package from its execution and
+  consensus client readings. Include per-client availability, peer counts,
+  progress, observation timestamps and detected issues. Use fresh block
+  heights and slots, chain identity, sync distance, optimistic sync and
+  execution-layer connectivity when evaluating package health. Keep sync
+  health separate from container lifecycle state and the user's stop intent.
 - [ ] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
-  Require fresh evidence for a synced result and avoid reporting stale or
-  missing data as success.
+  Require fresh evidence for a synced result. Two matching but stale heads
+  are insufficient, and missing RPC data must never imply success.
+- [ ] Keep the latest snapshot in main-process memory. Give the sidebar,
+  node screen and client cards an initial snapshot and subsequent updates
+  over typed preload IPC, keyed by package and service IDs. Have the tray
+  read the same state directly. Remove the replaced renderer polling and
+  health calculations so each consumer only decides how to present the data.
 - [ ] Detect prolonged stalls, low peers, insufficient disk and memory,
   including container OOM exits. Surface clear recovery advice.
 - [ ] Centralize port allocation and protocol handling; verify actual OS
   availability and recover from allocation conflicts.
 - [ ] Make external port checks and public RPC reference comparisons optional.
   Respect the selected Ethereum network. Remove unnecessary Google probes.
+- [ ] **Client upgrade checks (P0).** Have the version manager validate
+  the proposed execution and consensus pair for the selected network before
+  changing either client. After an upgrade, use fresh health observations
+  to verify both clients respond, agree on the network and communicate with
+  each other. Allow a healthy client to continue syncing.
+- [ ] **Runtime state (P1).** Keep observed container state, current resource
+  usage, peers and sync progress in main-process memory. Rebuild observations
+  on launch. Send changed readings by ID over IPC so routine polls avoid
+  rewriting or broadcasting the entire node collection.
 
 ```mermaid
 flowchart TD
-    A["Execution client health"] --> C["Shared Ethereum health model"]
-    B["Consensus client health"] --> C
-    C --> D["Sidebar"]
-    C --> E["Node details and troubleshooting"]
+    A["Phase 2 lifecycle state"] --> D["Health monitor in Electron main"]
+    B["Execution client RPC"] --> D
+    C["Consensus client RPC"] --> D
+    D --> E["In-memory package and client health"]
+    E --> F["System tray"]
+    E --> G["Typed preload IPC"]
+    G --> H["Renderer state"]
+    H --> I["Sidebar"]
+    H --> J["Node screen and client cards"]
 ```
 
-**Exit criteria** — Both UI surfaces agree. Tests cover stale but matching
-heads, invalid/missing RPC data, offline clients, network mismatch, progress,
-stalls and recovery. Public RPC failure does not produce a false sync result.
+**Exit criteria** — The sidebar, node screen and tray agree for the same
+package. Opening additional views does not add RPC polling. Closing and
+reopening the window while the tray is active preserves monitoring and
+shows the latest snapshot. Tests cover late results after a stop or restart,
+stale but matching heads, invalid or missing RPC data, offline clients,
+network mismatch, progress, stalls and recovery. Public RPC failure does
+not produce a false sync result. Tests reject incompatible client pairs
+before installation and distinguish post-upgrade connectivity failures
+from normal sync progress. A metrics poll leaves persisted configuration
+untouched.
 
 ## Phase 5 — Architecture simplification
 
@@ -304,8 +403,19 @@ current renderer design.
   startup builders.
 - [ ] Normalize package records around service/node IDs and resolve current
   state through shared selectors. Test migration and rollback.
-- [ ] Move lifecycle and health decisions out of React, using typed IPC
-  responses and shared application modules.
+- [ ] **State storage (P1).** Keep durable configuration, storage ownership,
+  installed versions, user intent and recovery records in `electron-store`.
+  Move historical resource and sync samples into bounded time-series
+  storage with explicit retention and batched writes. Migrate legacy records
+  with backup and rollback tests. Treat old observations as historical data.
+- [ ] **Client upgrade recovery (P0).** Use the Phase 2 journal to stage
+  upgrades and retain the previous image identity. Check database format
+  compatibility before upgrading or downgrading. If Phase 4 checks fail,
+  restore the previous version only when it can safely open the current
+  data. Otherwise preserve the data and provide a repair path.
+- [ ] Build on the lifecycle and health boundaries from Phases 2 and 4.
+  Consolidate remaining renderer-to-main calls behind typed IPC and shared
+  application modules.
 - [ ] Strengthen domain types, reduce circular dependencies and eliminate
   the TypeScript diagnostics without blanket suppressions.
 - [ ] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
@@ -323,11 +433,18 @@ flowchart TD
     D --> G["Local RPC clients"]
     E --> H
     F --> I["Podman or Docker"]
+    B --> J["Client version manager"]
+    J --> C
+    J --> H
+    D --> K["In-memory observations"]
+    K --> L["Bounded metrics history"]
 ```
 
 **Exit criteria** — One source of truth for current state, shared container
 construction and health logic, a passing TypeScript check and no regression
-of the supported UI workflows.
+of the supported UI workflows. Verify bounded history growth and migration
+from older records. Test interrupted upgrades, safe rollback and refusal
+to downgrade after an incompatible database change.
 
 ## Phase 6 — Runtime and storage evaluation
 
@@ -364,6 +481,7 @@ production runtime switch or Rust/Tauri rewrite occurs solely on speculation.
 | Secure local RPC and private Engine API | Pending | Pending |
 | Existing data/configuration compatibility | Pending | Pending |
 | App update and rollback/repair path | Pending | Pending |
+| Offline client restart, paired upgrade and recovery | Pending | Pending |
 
 - [ ] Run lint, type checking, unit and integration tests on each PR.
 - [ ] Run real container startup, shutdown, RPC and recovery checks on a

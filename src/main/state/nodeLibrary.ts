@@ -1,13 +1,11 @@
 import type {
+  NodeLibrary,
+  NodePackageLibrary,
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
 import store from './store';
 
-type NodeSpecMap = Record<string, NodeSpecification>;
-export type NodeLibrary = NodeSpecMap;
-type NodePackageSpecMap = Record<string, NodePackageSpecification>;
-export type NodePackageLibrary = NodePackageSpecMap;
 export const NODE_LIBRARY_KEY = 'nodeLibrary';
 export const NODE_PACKAGE_LIBRARY_KEY = 'nodePackageLibrary';
 

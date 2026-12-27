@@ -1,5 +1,5 @@
+import type { NodeLibrary } from '../common/nodeSpec';
 import type { NodeSpecification } from '../common/nodeSpec';
-import type { NodeLibrary } from '../main/state/nodeLibrary';
 
 export const hexToDecimal = (hex: string) => Number.parseInt(hex, 16);
 

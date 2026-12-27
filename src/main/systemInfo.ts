@@ -1,9 +1,5 @@
 import si from 'systeminformation';
-
-export type SystemData = si.Systeminformation.StaticData & {
-  blockDevices: si.Systeminformation.BlockDevicesData[];
-  fsSize: si.Systeminformation.FsSizeData[];
-};
+import type { SystemData } from '../common/system';
 
 // const getCpuInfo = async (): Promise<si.Systeminformation.CpuData> => {
 //   const data = await si.cpu();

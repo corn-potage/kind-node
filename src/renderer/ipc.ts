@@ -1,6 +1,10 @@
 import type { RuntimeChange } from '../common/health';
+import {
+  CHANNELS,
+  type RendererChannel,
+  type RendererListener,
+} from '../common/ipc';
 import type { UserNodePackages, UserNodes } from '../common/node';
-import { CHANNELS } from '../main/messenger';
 import electron from './electronGlobal';
 import { updateUserNodePackages, updateUserNodes } from './state/node';
 import { initializeRuntime, updateRuntime } from './state/runtime';
@@ -10,9 +14,9 @@ import { migrateLegacySyncHistory } from './state/syncHistory';
  * Subscribes to a main-to-renderer channel and returns the function that
  * removes this subscription, for use as a React effect cleanup.
  */
-export const subscribeToChannel = (
-  channel: string,
-  listener: (...args: any[]) => void,
+export const subscribeToChannel = <C extends RendererChannel>(
+  channel: C,
+  listener: RendererListener<C>,
 ): (() => void) => {
   const unsubscribe: unknown = electron.ipcRenderer.on(channel, listener);
   if (typeof unsubscribe === 'function') return unsubscribe as () => void;
@@ -48,8 +52,7 @@ export const initialize = async (dispatch: any) => {
   dispatch(updateUserNodes(initUserNodes));
   console.log('Listening to IPC channel userNodes');
   unsubscribeFromNodes.push(
-    subscribeToChannel(CHANNELS.userNodes, (message: UserNodes[]) => {
-      const userNodes: UserNodes = message[0];
+    subscribeToChannel(CHANNELS.userNodes, (userNodes) => {
       dispatch(updateUserNodes(userNodes));
     }),
   );
@@ -61,12 +64,8 @@ export const initialize = async (dispatch: any) => {
   dispatch(updateUserNodePackages(initUserNodePackages));
   console.log('Listening to IPC channel userNodePackages');
   unsubscribeFromNodes.push(
-    subscribeToChannel(
-      CHANNELS.userNodePackages,
-      (message: UserNodePackages[]) => {
-        const userNodePackages: UserNodePackages = message[0];
-        dispatch(updateUserNodePackages(userNodePackages));
-      },
-    ),
+    subscribeToChannel(CHANNELS.userNodePackages, (userNodePackages) => {
+      dispatch(updateUserNodePackages(userNodePackages));
+    }),
   );
 };

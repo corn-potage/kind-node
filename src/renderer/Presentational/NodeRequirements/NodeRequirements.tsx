@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SystemData } from '../../../common/system';
 
 import type { SystemRequirements } from '../../../common/systemRequirements';
-import type { SystemData } from '../../../main/systemInfo';
 import { Checklist } from '../../Generics/redesign/Checklist/Checklist';
 import type { ChecklistItemProps } from '../../Generics/redesign/Checklist/ChecklistItem';
 import ExternalLink from '../../Generics/redesign/Link/ExternalLink';

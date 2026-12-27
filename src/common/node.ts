@@ -163,6 +163,14 @@ export type UserNodes = {
  * state; resolve it with the selectors in `nodeSelectors.ts`. The reference
  * keeps the `node.id` shape older versions read.
  */
+/** Pairs a client spec and its first settings with a package service. */
+export type AddNodePackageNodeService = {
+  serviceId: string;
+  serviceName: string;
+  spec: NodeSpecification;
+  initialConfigValues?: ConfigValuesMap;
+};
+
 export type NodeService = {
   serviceId: string;
   serviceName: string;

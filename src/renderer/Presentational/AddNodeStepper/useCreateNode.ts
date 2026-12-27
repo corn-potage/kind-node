@@ -1,10 +1,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AddNodePackageNodeService } from '../../../main/nodePackageManager';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
+import type { AddNodePackageNodeService } from '../../../common/node';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
 import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodePackageId } from '../../state/node';

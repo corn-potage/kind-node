@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import type {
   FailSystemRequirements,
   FailSystemRequirementsData,
-} from '../../../main/minSystemRequirement';
+} from '../../../common/system';
 
 import type { ChecklistItemProps } from '../../Generics/redesign/Checklist/ChecklistItem';
 import ExternalLink from '../../Generics/redesign/Link/ExternalLink';

@@ -1,11 +1,8 @@
 import type React from 'react';
 import type Node from '../../../common/node';
 import type { NodePackage } from '../../../common/node';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
-import type { ThemeSetting } from '../../../main/state/settings';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
+import type { ThemeSetting } from '../../../common/settings';
 import type { ClientSelections } from '../AddNodeConfiguration/AddNodeConfiguration';
 
 export interface ModalConfig {
@@ -19,7 +16,7 @@ export interface ModalConfig {
   selectedNode?: Node;
   selectedNodePackage?: NodePackage;
   isDeleteStorage?: boolean;
-  settingsConfig?: object;
+  settingsConfig?: Node['config'];
   nodeLibrary?: NodeLibrary;
   nodePackageLibrary?: NodePackageLibrary;
 

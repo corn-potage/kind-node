@@ -1,23 +1,8 @@
+import type { FailSystemRequirementsData } from '../common/system';
 import { isMac, isWindows } from './platform';
 import { getFailSystemRequirements as linuxGetFailSystemRequirements } from './podman/linux-check';
 import { getFailSystemRequirements as macOsGetFailSystemRequirements } from './podman/podman-desktop/macos-check';
 import { getFailSystemRequirements as winGetFailSystemRequirements } from './podman/podman-desktop/windows-check';
-
-export type FailSystemRequirements = {
-  type:
-    | 'OS'
-    | 'CpuCores'
-    | 'TotalMemory'
-    | 'VirtualMachinePlatform'
-    | 'CpuArch';
-  value: string | number;
-  requirement: string | number;
-};
-
-export type FailSystemRequirementsData = {
-  operatingSystem: 'macOS' | 'Windows' | 'Linux';
-  failedRequirements: FailSystemRequirements[];
-};
 
 /**
  *  These are the bare minimum system requirements for using KindNode, primarily

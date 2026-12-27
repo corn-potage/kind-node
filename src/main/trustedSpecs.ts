@@ -1,3 +1,4 @@
+import type { AddNodePackageNodeService } from '../common/node';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -11,7 +12,6 @@ import {
   asPlainObject,
   getField,
 } from './ipcValidation';
-import type { AddNodePackageNodeService } from './nodePackageManager';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
 
 /**

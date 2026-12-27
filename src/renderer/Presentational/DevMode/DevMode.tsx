@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Settings } from '../../../main/state/settings.js';
+import type { Settings } from '../../../common/settings';
 import { useGetSettingsQuery } from '../../state/settingsService.js';
 
 export const DevMode = ({ children }) => {

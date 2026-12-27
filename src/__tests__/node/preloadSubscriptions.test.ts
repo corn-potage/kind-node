@@ -39,11 +39,11 @@ test('each subscription is removed by the function it returns', () => {
   const unsubscribeFirst = ipcRenderer.on('userNodes', first);
   const unsubscribeSecond = ipcRenderer.on('userNodes', second);
 
-  send('userNodes', 'a');
+  send('userNodes', ['a']);
   expect(first).toHaveBeenCalledWith('a');
   unsubscribeFirst();
   unsubscribeFirst();
-  send('userNodes', 'b');
+  send('userNodes', ['b']);
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).toHaveBeenCalledTimes(2);
   unsubscribeSecond();

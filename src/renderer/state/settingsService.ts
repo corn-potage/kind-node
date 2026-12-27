@@ -1,6 +1,6 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
-import type { PodmanDetails } from '../../main/podman/details';
-import type { Settings } from '../../main/state/settings';
+import type { Settings } from '../../common/settings';
+import type { PodmanDetails } from '../../common/system';
 import electron from '../electronGlobal';
 
 type CustomerErrorType = {

@@ -1,9 +1,9 @@
 import { Notification } from 'electron';
 
-import type { NotificationItemProps } from '../../renderer/Generics/redesign/NotificationItem/NotificationItem';
+import type { StoredNotification } from '../../common/system';
 import type { NotificationProps } from '../consts/notifications';
 import i18nMain from '../i18nMain';
-import { send } from '../messenger';
+import { CHANNELS, send } from '../messenger';
 import { getSetIsNotificationsEnabled } from './settings';
 import store from './store';
 
@@ -27,17 +27,15 @@ const initialize = () => {
 
   // Notify the UI when values change
   store.onDidChange(NOTIFICATIONS_KEY, () => {
-    send(NOTIFICATIONS_KEY);
+    send(CHANNELS.notifications);
   });
 };
 initialize();
 
-export const getNotifications = () => {
-  const notifications = store.get(NOTIFICATIONS_KEY) || [];
-  return notifications;
-};
+export const getNotifications = (): StoredNotification[] =>
+  (store.get(NOTIFICATIONS_KEY) as StoredNotification[] | undefined) ?? [];
 
-export const displayNotification = (notification: NotificationItemProps) => {
+export const displayNotification = (notification: StoredNotification) => {
   const { title, description } = notification;
   const electronNotification = {
     title,
@@ -49,14 +47,14 @@ export const displayNotification = (notification: NotificationItemProps) => {
 };
 
 const checkIfNotificationCanBeAdded = (
-  storedNotifications: NotificationItemProps[],
+  storedNotifications: StoredNotification[],
   notificationObject: NotificationProps,
 ) => {
   if (storedNotifications.length === 0) return true;
   if (storedNotifications.length === 1000) return false;
   const currentTimestamp = Date.now();
   const existingNotificationIndex = storedNotifications.findIndex(
-    (notification: NotificationItemProps) =>
+    (notification: StoredNotification) =>
       notification.key === notificationObject.title,
   );
   if (existingNotificationIndex === -1) return true;
@@ -74,7 +72,7 @@ export const addNotification = (
   notificationObject: NotificationProps,
   variable?: string,
 ) => {
-  const notifications = store.get(NOTIFICATIONS_KEY) || [];
+  const notifications = getNotifications();
 
   const { title, description, status } = notificationObject;
 
@@ -89,7 +87,7 @@ export const addNotification = (
       title: translatedTitle,
       description: translatedDescription,
       unread: true,
-      status: status as NotificationItemProps['status'],
+      status: status as StoredNotification['status'],
       timestamp: Date.now(),
     };
     notifications.unshift(newNotification);
@@ -101,11 +99,13 @@ export const addNotification = (
 };
 
 export const markAllAsRead = () => {
-  const notifications = store.get(NOTIFICATIONS_KEY) || [];
-  notifications.forEach((notification: NotificationItemProps) => {
-    notification.unread = false;
-  });
-  store.set(NOTIFICATIONS_KEY, notifications);
+  store.set(
+    NOTIFICATIONS_KEY,
+    getNotifications().map((notification) => ({
+      ...notification,
+      unread: false,
+    })),
+  );
 };
 
 export const removeNotifications = () => {

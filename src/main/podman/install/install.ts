@@ -1,3 +1,4 @@
+import type { PodmanActionResult } from '../../../common/ipc';
 import logger from '../../logger';
 import * as platform from '../../platform';
 import { runCommand } from '../podman';
@@ -8,7 +9,7 @@ import installOnWindows from './installOnWindows';
 export const PODMAN_LATEST_VERSION = '5.4.0';
 export const PODMAN_MIN_VERSION = '4.3.0';
 
-const installPodman = async (): Promise<any> => {
+const installPodman = async (): Promise<PodmanActionResult> => {
   logger.info('Starting podman install...');
 
   let result;

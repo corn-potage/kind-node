@@ -1,5 +1,5 @@
+import type { FailSystemRequirements } from '../../common/system';
 import logger from '../logger';
-import type { FailSystemRequirements } from '../minSystemRequirement';
 import { getOperatingSystemInfo } from '../systemInfo';
 
 export const getFailSystemRequirements = async (): Promise<

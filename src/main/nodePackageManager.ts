@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
+import type { AddNodePackageNodeService } from '../common/node';
 import type Node from '../common/node';
 import {
   type NodeId,
@@ -70,15 +71,6 @@ import {
   removeSyncMilestones,
 } from './state/syncMilestones';
 import { createJwtSecretAtDirs } from './util/jwtSecrets';
-
-// Created when adding a node and is used to pair a node spec and config
-// for a specific node package service
-export type AddNodePackageNodeService = {
-  serviceId: string;
-  serviceName: string;
-  spec: NodeSpecification;
-  initialConfigValues?: ConfigValuesMap;
-};
 
 type AddNodePackageSettings = {
   storageLocation?: string;

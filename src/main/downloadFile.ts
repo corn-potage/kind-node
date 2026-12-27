@@ -5,14 +5,10 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { throttle } from 'throttle-debounce';
+import type { FileDownloadProgress } from '../common/system';
 
 import logger from './logger';
 import { parseFileNameFromUrl } from './util/parseFileNameFromUrl';
-
-export type FileDownloadProgress = {
-  totalBytes: number;
-  downloadedBytes: number;
-};
 
 export type DownloadVerification = {
   /** Expected SHA-256 of the file, hex. */

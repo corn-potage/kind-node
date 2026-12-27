@@ -1,10 +1,7 @@
 import { type BrowserWindow, dialog } from 'electron';
+import type { CheckStorageDetails } from '../common/system';
 
-import {
-  type CheckStorageDetails,
-  getNodesDirPath,
-  getSystemFreeDiskSpace,
-} from './files';
+import { getNodesDirPath, getSystemFreeDiskSpace } from './files';
 import i18nMain from './i18nMain';
 import logger from './logger';
 import { getMainWindow } from './main';

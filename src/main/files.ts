@@ -2,6 +2,7 @@ import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import url from 'node:url';
 import checkDiskSpace from 'check-disk-space';
+import type { CheckStorageDetails } from '../common/system';
 
 import { app } from 'electron';
 import type { NodeId, NodeRuntime } from '../common/node';
@@ -119,11 +120,6 @@ export const getSystemFreeDiskSpace = async (
   const diskSpace = await checkDiskSpace(pathToCheck);
   const freeInGBs = diskSpace.free * 1e-9;
   return freeInGBs;
-};
-
-export type CheckStorageDetails = {
-  folderPath: string;
-  freeStorageGBs: number;
 };
 
 export const getNodesDirPathDetails =

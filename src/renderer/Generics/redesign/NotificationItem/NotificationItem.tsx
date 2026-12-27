@@ -1,4 +1,5 @@
 import moment from 'moment';
+import type { StoredNotification } from '../../../../common/system';
 import { NotificationIcon } from '../NotificationIcon/NotificationIcon';
 import {
   container,
@@ -10,37 +11,9 @@ import {
   titleStyle,
 } from './notificationItem.css';
 
-export type NotificationStatus =
-  | 'info'
-  | 'completed'
-  | 'download'
-  | 'warning'
-  | 'error';
-export interface NotificationItemProps {
-  /**
-   * Unread status
-   */
-  unread: boolean;
-  /**
-   * Notification key
-   */
-  key: string;
-  /**
-   * Notification title (translated string)
-   */
-  title: string;
-  /**
-   * Notification description
-   */
-  description: string;
-  /**
-   * What's the status?
-   */
-  status: NotificationStatus;
-  /**
-   * Timestamp of when the event occurred
-   */
-  timestamp: number;
+export type { NotificationStatus } from '../../../../common/system';
+
+export interface NotificationItemProps extends StoredNotification {
   /**
    * Optional click handler
    */

@@ -1,4 +1,5 @@
 import { app, nativeTheme } from 'electron';
+import type { Settings, ThemeSetting } from '../../common/settings';
 import { getArch } from '../arch';
 import logger from '../logger';
 import { CHANNELS, send } from '../messenger';
@@ -8,7 +9,7 @@ import { setAllowPrerelease } from '../updater';
 import { setOpenAtLoginLinux } from '../util/linuxAutostartFile';
 import store from './store';
 
-const sendMessageOnThemeChange = () => send(CHANNELS.theme, 'themeChange');
+const sendMessageOnThemeChange = () => send(CHANNELS.theme);
 
 // export type Settings = Record<string, string | object | boolean>;
 export const SETTINGS_KEY = 'settings';
@@ -25,21 +26,6 @@ const APP_IS_OPEN_ON_STARTUP = 'appIsOpenOnStartup';
 const APP_IS_NOTIFICATIONS_ENABLED = 'appIsNotificationsEnabled';
 const APP_IS_PRE_RELEASE_UPDATES_ENABLED = 'appIsPreReleaseUpdatesEnabled';
 export const APP_IS_DEVELOPER_MODE_ENABLED = 'appIsDeveloperModeEnabled';
-
-export type ThemeSetting = 'light' | 'dark' | 'auto';
-export type Settings = {
-  [OS_PLATFORM_KEY]?: string;
-  [OS_ARCHITECTURE]?: string;
-  [OS_LANGUAGE_KEY]?: string;
-  [OS_COUNTRY_KEY]?: string;
-  [APP_LANGUAGE_KEY]?: string;
-  [OS_IS_DARK_MODE_KEY]?: boolean;
-  [APP_THEME_SETTING]?: ThemeSetting;
-  [APP_IS_OPEN_ON_STARTUP]?: boolean;
-  [APP_IS_NOTIFICATIONS_ENABLED]?: boolean;
-  [APP_IS_PRE_RELEASE_UPDATES_ENABLED]?: boolean;
-  [APP_IS_DEVELOPER_MODE_ENABLED]?: boolean;
-};
 
 /**
  * Called on app launch.

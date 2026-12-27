@@ -1,4 +1,5 @@
 import os from 'node:os';
+import type { PodmanActionResult } from '../../common/ipc';
 import logger from '../logger';
 import * as platform from '../platform';
 import { delay } from '../util/delay';
@@ -138,7 +139,7 @@ const waitForPodmanToFinishStarting = async (maxTime?: number) => {
  * Creates a podman machine if one does not exists. Starts
  * the machine. No machine required on Linux.
  */
-const startPodman = async (): Promise<any> => {
+const startPodman = async (): Promise<PodmanActionResult> => {
   logger.info('Starting podman...');
   await refreshKindNodeConnection();
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CheckStorageDetails } from '../../../main/files';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
+import type { CheckStorageDetails } from '../../../common/system';
 
 import type { NodeId } from '../../../common/node';
 import {
@@ -9,10 +10,6 @@ import {
   type NodeSpecification,
   isErigonNetworkUnsupported,
 } from '../../../common/nodeSpec';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
 import { HorizontalLine } from '../../Generics/redesign/HorizontalLine/HorizontalLine';
 import FolderInput from '../../Generics/redesign/Input/FolderInput';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';

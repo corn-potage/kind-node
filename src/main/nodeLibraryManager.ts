@@ -37,6 +37,7 @@ import itzgMinecraftv1 from '../common/NodeSpecs/itzg-minecraft/itzg-minecraft-v
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
 import type { NodeId } from '../common/node.js';
 import type Node from '../common/node.js';
+import type { NodeLibrary, NodePackageLibrary } from '../common/nodeSpec';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -45,8 +46,6 @@ import type {
 import { httpGetJson } from './httpReq.js';
 import logger from './logger';
 import {
-  type NodeLibrary,
-  type NodePackageLibrary,
   updateNodeLibrary,
   updateNodePackageLibrary,
 } from './state/nodeLibrary';

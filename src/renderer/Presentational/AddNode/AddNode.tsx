@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NodePackageLibrary } from '../../../common/nodeSpec';
 
 import { isNodePackageHiddenFromAddNode } from '../../../common/hiddenNodes';
-import type { NodePackageLibrary } from '../../../main/state/nodeLibrary.js';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
 import SelectCard from '../../Generics/redesign/SelectCard/SelectCard';
 import type { SelectOption } from '../../Generics/redesign/SpecialSelect/SpecialSelect';

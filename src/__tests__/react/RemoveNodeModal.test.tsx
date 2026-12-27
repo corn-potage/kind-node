@@ -42,7 +42,8 @@ vi.mock('../../renderer/state/node', () => ({
   selectUserNodes: () => ({ nodes: { client: { runtime: service } } }),
 }));
 vi.mock('../../renderer/state/hooks', () => ({
-  useAppSelector: (selector: () => unknown) => selector(),
+  useAppSelector: (selector: (state: unknown) => unknown) =>
+    selector({ runtime: { resources: {} } }),
 }));
 
 afterEach(() => {

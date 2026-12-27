@@ -1,0 +1,350 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import ethereum from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
+import geth from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import lighthouse from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
+import type { Reading } from '../../common/health';
+import type Node from '../../common/node';
+import { type NodePackage, NodeStatus } from '../../common/node';
+import type {
+  NodePackageSpecification,
+  NodeSpecification,
+} from '../../common/nodeSpec';
+import { pairConnected, verifyUpgrade } from '../../main/clientVersionManager';
+import {
+  type Observation,
+  type Progress,
+  cycleMs,
+  evaluate,
+} from '../../main/health/evaluate';
+import { createHealthMonitor } from '../../main/health/monitor';
+import { publicHeight, readClient, requestJson } from '../../main/health/rpc';
+import {
+  getRuntime,
+  publish,
+  subscribeRuntime,
+} from '../../main/health/runtime';
+
+const slot = 12345678;
+const timestamp = 1606824023 + slot * 12;
+const now = timestamp * 1000;
+const execution: Reading = {
+  observedAt: now,
+  block: 21800000,
+  timestamp,
+  current: 21800000,
+  target: 21800000,
+  syncing: false,
+  peers: 10,
+  chainId: 1,
+};
+const beacon: Reading = {
+  ...execution,
+  current: slot,
+  target: slot,
+  distance: 0,
+  executionOffline: false,
+  optimistic: false,
+};
+const observations = (): Observation[] => [
+  {
+    serviceId: 'executionClient',
+    nodeId: 'el',
+    containerStatus: NodeStatus.running,
+    reading: { ...execution },
+  },
+  {
+    serviceId: 'consensusClient',
+    nodeId: 'cl',
+    containerStatus: NodeStatus.running,
+    reading: { ...beacon },
+  },
+];
+const runtime = (id: string): Node['runtime'] => ({
+  dataDir: '/test',
+  processIds: [id],
+  usage: { syncedBlock: 0, cpuPercent: [], diskGBs: [], memoryBytes: [] },
+});
+const pair = observations().map(({ serviceId, nodeId }) => ({
+  serviceId,
+  serviceName: serviceId,
+  node: {
+    id: nodeId,
+    createdTimestampMs: 1,
+    config: {
+      configValuesMap: { httpPort: nodeId === 'el' ? '8545' : '5052' },
+    },
+    runtime: runtime(nodeId),
+    status: NodeStatus.running,
+    spec: (nodeId === 'el' ? geth : lighthouse) as NodeSpecification,
+  } as Node,
+}));
+const pkg = {
+  id: 'eth',
+  createdTimestampMs: 1,
+  status: NodeStatus.running,
+  nodes: [] as Node[],
+  spec: ethereum as NodePackageSpecification,
+  runtime: runtime('eth'),
+  services: pair,
+  config: { configValuesMap: { network: 'Mainnet' } },
+} as NodePackage;
+const snapshot = (
+  data = observations(),
+  at = now,
+  history = new Map<string, Progress>(),
+) => evaluate('eth', 'Mainnet', data, history, now - 60000, at);
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  publish({ kind: 'health', id: pkg.id });
+});
+
+test('requires two recent and mutually consistent local heads', () => {
+  const data = observations();
+  expect(snapshot(data).status).toBe('synced');
+  data[0].reading.timestamp -= 120;
+  data[1].reading.timestamp -= 120;
+  expect(snapshot(data).status).toBe('unknown');
+  expect(snapshot(observations(), now + 31000).status).not.toBe('synced');
+  const skew = observations();
+  skew[1].reading.current -= 100;
+  expect(snapshot(skew).status).not.toBe('synced');
+  const mismatch = observations();
+  mismatch[1].reading.block -= 100;
+  expect(snapshot(mismatch).issues).toContain('divergentHeads');
+  const noRpc = observations();
+  noRpc[1].reading = undefined;
+  const result = evaluate(
+    'eth',
+    'Mainnet',
+    noRpc,
+    new Map(),
+    now - 90000,
+    now,
+    execution.block,
+  );
+  expect(result.issues).toContain('rpcUnavailable');
+  expect(result.clients.cl.available).toBe(false);
+  expect(result.status).toBe('degraded');
+});
+
+test.each([
+  [{ chainId: 560048 }, 'degraded'],
+  [{ executionOffline: true }, 'degraded'],
+  [{ optimistic: true }, 'syncing'],
+  [{ distance: 8 }, 'syncing'],
+  [{ syncing: true }, 'syncing'],
+  [{ peers: 0 }, 'connecting'],
+  [{ timestamp: timestamp + 100 }, 'degraded'],
+] as const)('handles beacon flags %j', (flags, status) => {
+  const data = observations();
+  Object.assign(data[1].reading, flags);
+  expect(snapshot(data).status).toBe(status);
+});
+
+test('observes a stalled sync, low peers and subsequent recovery', () => {
+  const data = observations();
+  const history = new Map<string, Progress>();
+  data[0].reading.syncing = true;
+  data[0].reading.peers = 2;
+  expect(snapshot(data, now, history).status).toBe('syncing');
+  const later = now + 1200000;
+  for (const obs of data) obs.reading.observedAt = later;
+  const unhealthy = snapshot(data, later, history);
+  expect(unhealthy.issues).toEqual(
+    expect.arrayContaining(['lowPeers', 'stalled']),
+  );
+  expect(unhealthy.status).toBe('stalled');
+  data[0].reading.current++;
+  data[0].reading.peers = 8;
+  data[1].reading.current += 100;
+  data[1].reading.timestamp += 1200;
+  expect(snapshot(data, later, history).status).toBe('syncing');
+});
+
+test('reports resource pressure and OOM without changing lifecycle state', () => {
+  const data = observations();
+  data[0].resource = { at: now, freeDisk: 4, memory: 55 };
+  data[1].resource = { at: now, memory: 43 };
+  expect(snapshot(data).issues).toEqual(['lowDisk', 'lowMemory']);
+  data[0].containerStatus = NodeStatus.errorRunning;
+  data[0].resource.oom = true;
+  expect(snapshot(data).issues).toEqual(['oom']);
+  expect(snapshot(data).clients.el.containerStatus).toBe(
+    NodeStatus.errorRunning,
+  );
+});
+
+test('one cycle serves multiple readers and remains active with no window', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  vi.stubEnv('KINDNODE_PUBLIC_RPC', '1');
+  const read = vi.fn(async (node: Node) => ({
+    ...(node.id === 'el' ? execution : beacon),
+    observedAt: Date.now(),
+  }));
+  const reference = vi.fn(async () => {
+    throw new Error('offline');
+  });
+  const monitor = createHealthMonitor(read, reference);
+  const first = subscribeRuntime(vi.fn());
+  const second = subscribeRuntime(vi.fn());
+  const stop = monitor.start(
+    () => [pkg],
+    () => pair.map((s) => s.node),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getRuntime().packages.eth.status).toBe('synced');
+  expect(read).toHaveBeenCalledTimes(2);
+  first();
+  second();
+  await vi.advanceTimersByTimeAsync(cycleMs);
+  expect(getRuntime().packages.eth.observedAt).toBe(now + cycleMs);
+  expect(read).toHaveBeenCalledTimes(4);
+  stop();
+  await vi.advanceTimersByTimeAsync(cycleMs);
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(getRuntime().packages.eth).toBeUndefined();
+});
+
+test.each(['stop', 'restart', 'port'])(
+  'discards late results after %s',
+  async (change) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const nodes = structuredClone(pair.map((s) => s.node));
+    const late = Promise.withResolvers<Reading>();
+    const read = vi
+      .fn(async (node: Node, _signal: AbortSignal) =>
+        node.id === 'el' ? { ...execution, peers: 7 } : beacon,
+      )
+      .mockReturnValueOnce(late.promise);
+    const monitor = createHealthMonitor(read);
+    monitor.reconcile([pkg], nodes, true);
+    monitor.reconcile([pkg], nodes, true);
+    expect(read).toHaveBeenCalledTimes(2);
+    if (change === 'stop') nodes[0].status = NodeStatus.stopped;
+    else if (change === 'restart')
+      nodes[0].runtime.processIds = ['replacement'];
+    else nodes[0].config.configValuesMap.httpPort = '8548';
+    monitor.reconcile([pkg], nodes);
+    expect(read.mock.calls[0][1].aborted).toBe(true);
+    expect(read.mock.calls.filter(([node]) => node.id === 'cl')).toHaveLength(
+      1,
+    );
+    late.resolve(execution);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getRuntime().packages.eth.clients.el.reading?.peers).toBe(
+      change === 'stop' ? undefined : 7,
+    );
+    monitor.reconcile([], []);
+  },
+);
+
+test('upgrade waits for new observations, allows sync and rejects disconnected pairs', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const data = observations();
+  data[0].reading.syncing = true;
+  const fresh = snapshot(structuredClone(data));
+  expect(pairConnected(pkg, fresh, now + 1, now + 1)).toBe(false);
+  expect(pairConnected(pkg, fresh, now, now)).toBe(true);
+  data[1].reading.executionOffline = true;
+  const disconnected = snapshot(data);
+  expect(pairConnected(pkg, disconnected, now, now)).toBe(false);
+  const result = verifyUpgrade(pkg, now);
+  publish({ kind: 'health', id: 'eth', value: disconnected });
+  publish({ kind: 'health', id: 'eth', value: fresh });
+  await expect(result).resolves.toBeUndefined();
+  const timeout = expect(verifyUpgrade(pkg, now)).rejects.toThrow(
+    'Could not verify',
+  );
+  publish({ kind: 'health', id: 'eth', value: disconnected });
+  await vi.advanceTimersByTimeAsync(60000);
+  await timeout;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('translates head_slot as current and adds sync_distance, rejects missing flags', async () => {
+  const sync: Record<string, unknown> = {
+    head_slot: '500',
+    sync_distance: '50',
+    is_syncing: true,
+    is_optimistic: true,
+    el_offline: false,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      expect(url.startsWith('http://127.0.0.1:5052/eth/')).toBe(true);
+      const data = url.endsWith('syncing')
+        ? sync
+        : url.endsWith('spec')
+          ? { DEPOSIT_CHAIN_ID: '1' }
+          : url.endsWith('head')
+            ? { message: { body: {} } }
+            : { connected: '6' };
+      return Response.json({ data, execution_optimistic: true });
+    }),
+  );
+  const read = () => readClient(pair[1].node, new AbortController().signal);
+  await expect(read()).resolves.toMatchObject({
+    current: 500,
+    target: 550,
+    peers: 6,
+    optimistic: true,
+  });
+  sync.is_optimistic = false;
+  await expect(read()).resolves.toMatchObject({ optimistic: true });
+  sync.el_offline = undefined;
+  await expect(read()).rejects.toThrow('flag');
+});
+
+test('rejects bad JSON-RPC data and validates the optional reference network', async () => {
+  const results: Record<string, unknown> = {
+    eth_chainId: '0x1',
+    net_peerCount: '0xa',
+    eth_syncing: false,
+    eth_getBlockByNumber: { number: '0xa', timestamp: '0x10' },
+  };
+  const fetcher = vi.fn(async (_url: string, options: RequestInit) =>
+    Response.json({
+      jsonrpc: '2.0',
+      id: 1,
+      result: results[JSON.parse(String(options.body)).method],
+    }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const signal = new AbortController().signal;
+  await expect(readClient(pair[0].node, signal)).resolves.toMatchObject({
+    block: 10,
+    current: 10,
+    peers: 10,
+    chainId: 1,
+  });
+  results.net_peerCount = '0x5junk';
+  await expect(readClient(pair[0].node, signal)).rejects.toThrow('quantity');
+  results.eth_syncing = null;
+  await expect(readClient(pair[0].node, signal)).rejects.toThrow('JSON-RPC');
+  await expect(publicHeight('Hoodi', signal)).resolves.toBeUndefined();
+  expect(fetcher.mock.calls.at(-1)[0]).toBe(
+    'https://ethereum-hoodi-rpc.publicnode.com',
+  );
+});
+
+test('retries a transient status only once and respects cancellation', async () => {
+  const fetcher = vi.fn(async () => new Response('', { status: 503 }));
+  vi.stubGlobal('fetch', fetcher);
+  const controller = new AbortController();
+  await expect(
+    requestJson('http://127.0.0.1', controller.signal),
+  ).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  controller.abort();
+  await expect(
+    requestJson('http://127.0.0.1', controller.signal),
+  ).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

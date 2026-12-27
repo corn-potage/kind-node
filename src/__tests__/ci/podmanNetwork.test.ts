@@ -4,9 +4,13 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import gethSpec from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import tekuSpec from '../../common/NodeSpecs/teku/teku-v1.0.0.json';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, createNode } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
+import { pairConnected } from '../../main/clientVersionManager';
+import { evaluate } from '../../main/health/evaluate';
+import { readClient } from '../../main/health/rpc';
 import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
 import {
   createRunArgs,
@@ -172,6 +176,101 @@ describe.runIf(enabled)('network policy with real Podman', () => {
     if (network) await removePrivateNetwork(network.packageId).catch(() => {});
     if (dataDir) await rm(dataDir, { recursive: true, force: true });
   }, 120_000);
+
+  test('reads chain identity, peers and progress through the health monitor RPCs', async () => {
+    const reading = await readClient(geth, AbortSignal.timeout(10000));
+    expect(reading.chainId).toBe(1);
+    expect(reading.peers).toBeGreaterThanOrEqual(0);
+    expect(reading.current).toBeGreaterThanOrEqual(0);
+    expect(reading.version).toMatch(/geth/i);
+  }, 15000);
+
+  test.runIf(process.env.KINDNODE_REAL_PAIR_TEST === '1')(
+    'verifies Geth and Teku during startup without waiting for sync',
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'kindnode-beacon-'));
+      const spec = structuredClone(tekuSpec) as NodeSpecification;
+      const teku = createNode({
+        id: `teku-${runId}`,
+        spec,
+        runtime: {
+          dataDir: dir,
+          usage: {
+            diskGBs: [],
+            memoryBytes: [],
+            cpuPercent: [],
+            syncedBlock: 0,
+          },
+        },
+        initialConfigFromUser: { httpPort: '25052', p2pPorts: '29000' },
+      });
+      const pkg = {
+        id: network.packageId,
+        config: { configValuesMap: { network: 'Mainnet' } },
+        services: [
+          { serviceId: 'executionClient', node: geth },
+          { serviceId: 'consensusClient', node: teku },
+        ],
+      } as unknown as NodePackage;
+      // Use the bundled mainnet checkpoint. Keep the
+      // test short and prevent the beacon client joining the peer network.
+      const args = createRunArgs(teku, {
+        ...network,
+        role: 'consensus',
+      });
+      args.push('--p2p-enabled=false');
+      const name = args[args.indexOf('--name') + 1];
+      const started = Date.now();
+      try {
+        await writeFile(path.join(dir, 'jwtsecret'), jwtSecret, {
+          mode: 0o600,
+        });
+        const container = await runCommand(args);
+        try {
+          await vi.waitFor(
+            async () => {
+              const observations = await Promise.all(
+                pkg.services.map(async ({ serviceId, node }) => ({
+                  serviceId,
+                  nodeId: node.id,
+                  containerStatus: NodeStatus.running,
+                  reading: await readClient(node, AbortSignal.timeout(9000)),
+                })),
+              );
+              const snapshot = evaluate(
+                pkg.id,
+                'Mainnet',
+                observations,
+                new Map(),
+                started,
+                Date.now(),
+              );
+              expect(snapshot.status).not.toBe('synced');
+              expect(pairConnected(pkg, snapshot, started, Date.now())).toBe(
+                true,
+              );
+            },
+            { timeout: 60000, interval: 2000 },
+          );
+        } catch (error) {
+          const state = await runCommand([
+            'inspect',
+            container,
+            '--format',
+            '{{.State.Status}}',
+          ]);
+          throw new Error(
+            `Teku container ${name} was ${state}. ${String(error)}`,
+          );
+        } finally {
+          await runCommand(['rm', '--force', '--ignore', container]);
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    100000,
+  );
 
   test('mounts a storage path with spaces and shell characters', async () => {
     const entries = await readdir(dataDir);

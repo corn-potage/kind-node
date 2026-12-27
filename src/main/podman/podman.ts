@@ -14,19 +14,14 @@ import {
   getNode as getStoredNode,
   updateNode as storeUpdateNode,
 } from '../state/nodes';
+import { portArgs, portBindings } from './portBindings';
 
 import {
   assertContainerReference,
-  assertPort,
   formatCommandForDisplay,
   splitTrustedArgs,
 } from '../../common/commandArgs';
-import {
-  type ConfigTranslationMap,
-  type ConfigValuesMap,
-  buildCliArgs,
-  buildEnvArgs,
-} from '../../common/nodeConfig';
+import { buildCliArgs, buildEnvArgs } from '../../common/nodeConfig';
 import { catchUpContainerEvents, onContainerEvent } from '../containerEvents';
 import { CHANNELS, send } from '../messenger.js';
 import { isLinux } from '../platform';
@@ -40,7 +35,6 @@ import {
 } from './managedStorageUserNamespace';
 import * as metricsPolling from './metricsPolling';
 import {
-  LOCAL_BIND_ADDRESS,
   NETWORK_POLICY_LABEL,
   NETWORK_POLICY_VERSION,
   type PrivateNetwork,
@@ -427,95 +421,6 @@ export const stopPodmanNode = async (node: Node) => {
 };
 
 /**
- * Port publishing follows the network policy in ./networkPolicy: peer ports
- * on all interfaces, application ports on 127.0.0.1, and no Engine API port
- * when the clients share a private network.
- */
-const createPodmanPortArgs = (
-  configTranslation: ConfigTranslationMap,
-  configValuesMap: ConfigValuesMap | undefined,
-  options: { publishEnginePort: boolean },
-): string[] => {
-  const {
-    p2pPorts,
-    p2pPortsUdp,
-    p2pPortsTcp,
-    enginePort,
-    httpPort,
-    webSocketsPort,
-    quicPortUdp = undefined,
-    quicPort = undefined,
-    gRpcPort,
-  } = configTranslation;
-  const {
-    p2pPorts: configP2pPorts,
-    p2pPortsUdp: configP2pPortsUdp,
-    p2pPortsTcp: configP2pPortsTcp,
-    enginePort: configEnginePort,
-    httpPort: configHttpPort,
-    webSocketsPort: configWsPort,
-    quicPortUdp: configQuicPortUdp,
-    quicPort: configQuicPort,
-    gRpcPort: configGRpcPort,
-  } = configValuesMap || {};
-  const result: string[] = [];
-  const publish = (
-    value: unknown,
-    protocol?: 'tcp' | 'udp',
-    exposure: 'public' | 'local' = 'public',
-  ) => {
-    const port = assertPort(value);
-    const hostAddress = exposure === 'local' ? `${LOCAL_BIND_ADDRESS}:` : '';
-    result.push(
-      '-p',
-      `${hostAddress}${port}:${port}${protocol ? `/${protocol}` : ''}`,
-    );
-  };
-
-  // Handle p2p ports
-  if (configP2pPortsUdp || p2pPortsUdp || configP2pPortsTcp || p2pPortsTcp) {
-    const p2pUdpValue = configP2pPortsUdp || p2pPortsUdp?.defaultValue;
-    const p2pTcpValue = configP2pPortsTcp || p2pPortsTcp?.defaultValue;
-
-    if (p2pTcpValue) publish(p2pTcpValue, 'tcp');
-    if (p2pUdpValue) publish(p2pUdpValue, 'udp');
-  } else if (configP2pPorts || p2pPorts) {
-    const p2pValue = configP2pPorts || p2pPorts?.defaultValue;
-    if (p2pValue) {
-      publish(p2pValue, 'tcp');
-      publish(p2pValue, 'udp');
-    }
-  }
-
-  // Handle http port
-  const restPortValue = configHttpPort || httpPort?.defaultValue;
-  if (restPortValue) publish(restPortValue, undefined, 'local');
-
-  // Handle ws port if it exists
-  const wsPortValue = configWsPort || webSocketsPort?.defaultValue;
-  if (wsPortValue) publish(wsPortValue, undefined, 'local');
-
-  // Handle engine port if it exists
-  const enginePortValue = configEnginePort || enginePort?.defaultValue;
-  if (enginePortValue && options.publishEnginePort) {
-    publish(enginePortValue, undefined, 'local');
-  }
-
-  // Handle quic port if it exists (only lighthouse)
-  const quicPortUdpValue = configQuicPortUdp || quicPortUdp?.defaultValue;
-  if (quicPortUdpValue) publish(quicPortUdpValue, 'udp');
-
-  const quicPortValue = configQuicPort || quicPort?.defaultValue;
-  if (quicPortValue) publish(quicPortValue);
-
-  // Handle grpc port
-  const gRpcPortValue = configGRpcPort || gRpcPort?.defaultValue;
-  if (gRpcPortValue) publish(gRpcPortValue);
-
-  return result;
-};
-
-/**
  * Bundled specs may ask for the host user's IDs with `$(id -u):$(id -g)`.
  * Nothing runs a shell any more, so substitute the values here.
  */
@@ -539,11 +444,7 @@ const createContainerInputArgs = (
 
   const args: string[] = [];
   if (configTranslation) {
-    args.push(
-      ...createPodmanPortArgs(configTranslation, node.config.configValuesMap, {
-        publishEnginePort: !network,
-      }),
-    );
+    args.push(...portArgs(node, !network));
   }
   args.push(...splitTrustedArgs(expandSpecUserIds(input.docker.raw)));
 
@@ -747,23 +648,6 @@ const runInitCommandStage = async (node: Node): Promise<Node> => {
   return initializedNode;
 };
 
-/** Assigns ports once, then marks one-time setup as complete. */
-const runOneTimeSetup = (node: Node): Node => {
-  if (node.runtime?.initialized === true) return node;
-  let updatedNode = node;
-  if (updatedNode.runtime.portsAssigned !== true) {
-    updatedNode = assignPortsToNode({
-      ...updatedNode,
-      runtime: { ...updatedNode.runtime },
-    });
-    updatedNode.runtime.portsAssigned = true;
-    storeUpdateNode(updatedNode);
-  }
-  updatedNode.runtime.initialized = true;
-  storeUpdateNode(updatedNode);
-  return updatedNode;
-};
-
 const PACKAGE_NETWORK_LABEL = 'io.kindnode.package';
 
 type ListedNetwork = {
@@ -858,11 +742,39 @@ export const startPodmanNode = async (
   // Start and retry must apply the same ownership checks as the migration.
   await removePodmanNodeForStorage(node);
 
-  const updatedNode = runOneTimeSetup(await runInitCommandStage(node));
-  const containerId = await runCommand(
-    createRunArgs(updatedNode, getNodePrivateNetwork(updatedNode)),
-  );
-  return [containerId];
+  // A host process may take a port between the probe and Podman bind,
+  // or the conflict may only be visible inside the VM. Retry once.
+  let candidate = node;
+  let conflict: number | undefined;
+  for (let attempt = 0; ; attempt++) {
+    if (node.spec.configTranslation || !candidate.runtime.initialized)
+      candidate = await assignPortsToNode(candidate, conflict);
+    try {
+      candidate = await runInitCommandStage(candidate);
+      if (!candidate.runtime.initialized) {
+        candidate.runtime.initialized = true;
+        candidate.runtime.portsAssigned = true;
+        storeUpdateNode(candidate);
+      }
+      const containerId = await runCommand(
+        createRunArgs(candidate, getNodePrivateNetwork(candidate)),
+      );
+      return [containerId];
+    } catch (error) {
+      const message = String(error);
+      if (
+        attempt ||
+        !/address already in use|port is already allocated|EADDRINUSE/iu.test(
+          message,
+        )
+      )
+        throw error;
+      conflict = portBindings(candidate, !network).find(({ port }) =>
+        message.match(/\d+/gu)?.includes(String(port)),
+      )?.port;
+      await removePodmanNodeForStorage(candidate);
+    }
+  }
 };
 
 export const isPodmanInstalled = async () => {

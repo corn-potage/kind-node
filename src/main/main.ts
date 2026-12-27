@@ -18,14 +18,18 @@ import {
 import { applicationLifecycle } from './applicationLifecycle';
 import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
+import { subscribeRuntime } from './health/runtime';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
 import { setTrustedRenderer } from './ipcValidation';
 import logger from './logger';
 import MenuBuilder from './menu';
-import { setWindow } from './messenger';
+import { CHANNELS, send, setWindow } from './messenger';
 import * as monitor from './monitor';
-import { onExit as onExitNodeManager } from './nodeManager';
+import {
+  confirmDeferredUpdates,
+  onExit as onExitNodeManager,
+} from './nodeManager';
 import { isLinux } from './platform';
 import * as power from './power';
 import * as processExit from './processExit';
@@ -253,6 +257,12 @@ app.once('will-quit', () => {
 const initialize = () => {
   logger.info('Initializing main process work...');
   ipc.initialize();
+  const unsubscribe = subscribeRuntime((change) => {
+    send(CHANNELS.runtime, change);
+    if (change.kind === 'health' && change.value)
+      confirmDeferredUpdates(change.value);
+  });
+  app.once('will-quit', unsubscribe);
   power.initialize();
   void applicationLifecycle.initialize();
   systemInfo.initialize();

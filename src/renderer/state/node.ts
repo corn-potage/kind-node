@@ -1,11 +1,10 @@
 import { type PayloadAction, createSlice } from '@reduxjs/toolkit';
 import type Node from '../../common/node';
-import {
-  type NodeId,
-  type NodePackage,
-  NodeStatus,
-  type UserNodePackages,
-  type UserNodes,
+import type {
+  NodeId,
+  NodePackage,
+  UserNodePackages,
+  UserNodes,
 } from '../../common/node';
 import type { RootState } from './store';
 
@@ -20,8 +19,6 @@ export interface NodeState {
   numGethDiskUsedGB: number | undefined;
   numFreeDiskGB: number | undefined;
   status: string | undefined;
-  // True, if the node is running and has HTTP RPC enabled (TODO HTTP)
-  isAvailableForPolling: boolean | undefined;
 }
 
 // Define the initial state using that type
@@ -35,26 +32,6 @@ export const initialState: NodeState = {
   numGethDiskUsedGB: undefined,
   numFreeDiskGB: undefined,
   status: 'loading',
-  isAvailableForPolling: undefined,
-};
-
-console.log('Intial node state: ', initialState);
-/**
- * If the node is running and has http turned on, then poll!
- * @param state NodeState
- */
-const setIsAvailableForPolling = (state: NodeState) => {
-  // todo: add http check
-  if (state.userNodes && state.selectedNodeId && state.userNodes.nodes) {
-    const node = state.userNodes.nodes[state.selectedNodeId];
-    if (node && node.status === NodeStatus.running) {
-      console.log('Starting polling node for data');
-      state.isAvailableForPolling = true;
-      return;
-    }
-  }
-  console.log('Stop polling node for data');
-  state.isAvailableForPolling = false;
 };
 
 const setSelectedNode = (state: NodeState) => {
@@ -90,7 +67,6 @@ export const nodeSlice = createSlice({
     ) => {
       state.userNodePackages = action.payload;
       setSelectedNodePackage(state);
-      setIsAvailableForPolling(state);
     },
     updateSelectedNodePackageId: (
       state,
@@ -99,12 +75,10 @@ export const nodeSlice = createSlice({
       console.log('State update updateSelectedNodePackageId: ', state, action);
       state.selectedNodePackageId = action.payload;
       setSelectedNodePackage(state);
-      setIsAvailableForPolling(state);
     },
     updateUserNodes: (state, action: PayloadAction<UserNodes | undefined>) => {
       state.userNodes = action.payload;
       setSelectedNode(state);
-      setIsAvailableForPolling(state);
     },
     updateSelectedNodeId: (
       state,
@@ -112,7 +86,6 @@ export const nodeSlice = createSlice({
     ) => {
       state.selectedNodeId = action.payload;
       setSelectedNode(state);
-      setIsAvailableForPolling(state);
     },
     updateNodeNumGethDiskUsedGB: (
       state,
@@ -159,8 +132,4 @@ export const selectNumFreeDiskGB = (state: RootState): number | undefined =>
   state.node.numFreeDiskGB;
 export const selectNodeStatus = (state: RootState): string | undefined =>
   state.node.status;
-export const selectIsAvailableForPolling = (
-  state: RootState,
-): boolean | undefined => state.node.isAvailableForPolling;
-
 export default nodeSlice.reducer;

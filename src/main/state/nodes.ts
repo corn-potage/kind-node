@@ -7,7 +7,6 @@ import {
 } from '../../common/node';
 import type { ConfigValuesMap } from '../../common/nodeConfig';
 import { CHANNELS, send } from '../messenger';
-import { didPortsChange } from '../ports';
 import store from './store';
 
 export const USER_NODES_KEY = 'userNodes';
@@ -29,7 +28,7 @@ const NODE_IDS_KEY = 'nodeIds';
  * Initializes internal data structures for readiness.
  */
 const initialize = () => {
-  let userNodes = store.get(USER_NODES_KEY);
+  let userNodes = store.get(USER_NODES_KEY) as Partial<UserNodes>;
   if (!userNodes || typeof userNodes !== 'object') {
     userNodes = {};
     store.set(USER_NODES_KEY, {});
@@ -53,18 +52,18 @@ export const clear = () => {
 };
 
 export const getUserNodes = (): UserNodes => {
-  const userNodes: UserNodes = store.get(USER_NODES_KEY);
+  const userNodes = store.get(USER_NODES_KEY) as UserNodes;
   return userNodes;
 };
 
 export const getNodes = (): Node[] => {
-  const userNodes: UserNodes = store.get(USER_NODES_KEY);
+  const userNodes = store.get(USER_NODES_KEY) as UserNodes;
   const nodes = userNodes.nodeIds.map((nodeId) => userNodes.nodes[nodeId]);
   return nodes;
 };
 
 export const getNode = (nodeId: NodeId): Node => {
-  return store.get(`${USER_NODES_KEY}.${NODES_KEY}.${nodeId}`);
+  return store.get(`${USER_NODES_KEY}.${NODES_KEY}.${nodeId}`) as Node;
 };
 
 export const getNodeBySpecId = (specId: string): Node | undefined => {
@@ -84,22 +83,6 @@ export const addNode = (newNode: Node) => {
   return newNode;
 };
 
-export const getSetPortHasChanged = (
-  node: Node,
-  portHasChanged?: boolean | undefined,
-) => {
-  if (portHasChanged !== undefined) {
-    store.set(
-      `${USER_NODES_KEY}.${NODES_KEY}.${node.id}.portHasChanged`,
-      portHasChanged,
-    );
-  }
-  const portHasChangedValue: boolean = store.get(
-    `${USER_NODES_KEY}.${NODES_KEY}.${node.id}.portHasChanged`,
-  );
-  return portHasChangedValue;
-};
-
 export const updateNodeProperties = (
   nodeId: NodeId,
   propertiesToUpdate: any,
@@ -116,9 +99,6 @@ export const updateNodeProperties = (
     propertiesToUpdate,
   );
   store.set(`${USER_NODES_KEY}.${NODES_KEY}.${node.id}`, newNode);
-  if (didPortsChange(propertiesToUpdate.config, node)) {
-    getSetPortHasChanged(newNode, true);
-  }
   return getNode(node.id);
 };
 
@@ -143,18 +123,6 @@ export const updateNodeConfig = (
 export const updateNode = (node: Node) => {
   store.set(`${USER_NODES_KEY}.${NODES_KEY}.${node.id}`, { ...node });
   return getNode(node.id);
-};
-
-/**
- * Updates only a node's resource usage, if the node still exists, so that
- * slow metric collection can't overwrite status changes made meanwhile.
- */
-export const updateNodeUsage = (
-  nodeId: NodeId,
-  usage: Node['runtime']['usage'],
-) => {
-  if (!getNode(nodeId)) return;
-  store.set(`${USER_NODES_KEY}.${NODES_KEY}.${nodeId}.runtime.usage`, usage);
 };
 
 /**

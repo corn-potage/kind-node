@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeStatus } from '../../common/node';
 import { ClientCard } from '../../renderer/Generics/redesign/ClientCard/ClientCard';
 import {
-  getIsNodePackageSyncing,
   getStatusObject,
+  getSyncStatus,
 } from '../../renderer/Generics/redesign/utils';
 
 vi.mock('react-i18next', () => ({
@@ -15,33 +15,20 @@ vi.mock('react-i18next', () => ({
 
 afterEach(cleanup);
 
-describe('getIsNodePackageSyncing', () => {
-  const unknown: {
-    executionIsSyncing?: boolean;
-    consensusIsSyncing?: boolean;
-    ethereumPackageBehind: boolean;
-  } = {
-    executionIsSyncing: undefined,
-    consensusIsSyncing: undefined,
-    ethereumPackageBehind: true,
-  };
-
-  it('treats unanswered clients as syncing only while running', () => {
+describe('shared health', () => {
+  it('requires an explicit synced observation while running', () => {
+    expect(getSyncStatus(getStatusObject(NodeStatus.running))).toBe('unknown');
+    expect(getSyncStatus(getStatusObject(NodeStatus.running, 'synced'))).toBe(
+      'synchronized',
+    );
+    expect(getSyncStatus(getStatusObject(NodeStatus.stopped, 'synced'))).toBe(
+      'stopped',
+    );
     expect(
-      getIsNodePackageSyncing({ status: NodeStatus.running, ...unknown }),
-    ).toBe(true);
-  });
-
-  it.each([
-    NodeStatus.errorRunning,
-    NodeStatus.errorStarting,
-    NodeStatus.stopped,
-    NodeStatus.starting,
-  ])('is not syncing when the package is %s', (status) => {
-    expect(getIsNodePackageSyncing({ status, ...unknown })).toBe(false);
+      getSyncStatus(getStatusObject(NodeStatus.errorRunning, 'synced')),
+    ).toBe('error');
   });
 });
-
 const renderCard = (status: NodeStatus) =>
   render(
     <ClientCard
@@ -53,9 +40,7 @@ const renderCard = (status: NodeStatus) =>
       displayName="Nethermind"
       nodeType="Execution Client"
       iconUrl=""
-      status={getStatusObject(status, {
-        isSyncing: true,
-      } as Parameters<typeof getStatusObject>[1])}
+      status={getStatusObject(status, 'connecting')}
       stats={{ currentBlock: 0, highestBlock: 0 }}
     />,
   );
@@ -70,6 +55,6 @@ describe('ClientCard', () => {
   it('shows no sync progress before a running client reports any', () => {
     renderCard(NodeStatus.running);
     expect(screen.queryByText('InitialSyncInProgress')).toBeNull();
-    expect(screen.getByText('Running')).toBeTruthy();
+    expect(screen.getByText('health.connecting')).toBeTruthy();
   });
 });

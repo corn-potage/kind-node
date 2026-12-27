@@ -1,4 +1,28 @@
 {
+  "ClientUpdating": "Applying the client update and checking the connection…",
+  "ClientUpdateConfigured": "Update saved. KindNode will check the connection when both clients run.",
+  "ClientUpdateUnverified": "KindNode could not confirm the update. Check both clients, their network and their logs before retrying.",
+  "HealthAdvice": "Node needs attention",
+  "health": {
+    "connecting": "Connecting",
+    "synced": "Synced",
+    "syncing": "Syncing",
+    "unknown": "Unknown",
+    "stalled": "Stalled",
+    "degraded": "Degraded"
+  },
+  "healthAdvice": {
+    "rpcUnavailable": "A client is not answering. Check its logs and local HTTP port.",
+    "networkMismatch": "Check that both clients use the selected Ethereum network.",
+    "executionOffline": "The consensus client lost its execution connection. Check the Engine API endpoint and shared JWT settings.",
+    "lowPeers": "Few peers are connected. Check your connection and peer port forwarding.",
+    "lowDisk": "Less than 40 GB is free. Free space on the node drive without deleting node data.",
+    "lowMemory": "Clients are using nearly all available memory. Close unused apps or increase Podman memory.",
+    "oom": "A client ran out of memory. Free memory or increase Podman memory before restarting.",
+    "stalled": "Sync has stopped advancing for 20 minutes. Check peers, free space and the client logs.",
+    "divergentHeads": "Client heads disagree. Check the selected network and Engine API connection.",
+    "clockSkew": "A client reported a future block or slot. Check the clock on this computer."
+  },
   "AddYourFirstNode": "Add your first node",
   "AddYourFirstNodeDescription": "Node requirements and settings come next. Also, you can add more nodes later!",
   "Add Node": "Add Node",

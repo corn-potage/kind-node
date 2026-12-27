@@ -84,6 +84,9 @@ export const ClientCard = (props: ClientProps) => {
   // Only a running client can be syncing, and only once it reports progress.
   const showSyncProgress =
     status.running &&
+    (!status.health || status.health === 'syncing') &&
+    (stats.highestSlot > stats.currentSlot ||
+      stats.highestBlock > stats.currentBlock) &&
     !status.noConnection &&
     !status.synchronized &&
     ((stats.currentBlock ?? 0) > 0 || (stats.currentSlot ?? 0) > 0);
@@ -121,6 +124,16 @@ export const ClientCard = (props: ClientProps) => {
           label = '';
       }
       return <Label type="gray" label={label} />;
+    }
+    if (status.health && !status.synchronized && !showSyncProgress) {
+      return (
+        <Label
+          type={
+            ['degraded', 'stalled'].includes(status.health) ? 'orange' : 'gray'
+          }
+          label={g(`health.${status.health}`)}
+        />
+      );
     }
     const { updating, running, error, ...statusLabels } = status;
     const statusKeys = Object.keys(statusLabels).filter((k: string) => {
@@ -195,6 +208,7 @@ export const ClientCard = (props: ClientProps) => {
 
     const hasStatusLabels = Object.keys(status).some(
       (key) =>
+        key !== 'health' &&
         key !== 'updating' &&
         key !== 'running' &&
         key !== 'error' &&
@@ -230,7 +244,6 @@ export const ClientCard = (props: ClientProps) => {
           onClick();
         }
       }}
-      // biome-ignore lint: useSemanticElements
       role="presentation"
     >
       <div

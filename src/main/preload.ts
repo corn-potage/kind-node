@@ -1,4 +1,5 @@
 import { type IpcRendererEvent, contextBridge, ipcRenderer } from 'electron';
+import type { RuntimeChange } from '../common/health';
 
 import type { NodeId, RemovalOptions } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
@@ -6,7 +7,7 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
-import { CHANNELS_ARRAY } from './messenger';
+import { CHANNELS, CHANNELS_ARRAY } from './messenger';
 import type { AddNodePackageNodeService } from './nodePackageManager';
 import type { ThemeSetting } from './state/settings';
 
@@ -64,8 +65,13 @@ contextBridge.exposeInMainWorld('electron', {
       console.log(`Removed all listeners on ${channel} channel.`);
     },
   },
-  updateNodeLastSyncedBlock: (nodeId: NodeId, block: number) =>
-    ipcRenderer.invoke('updateNodeLastSyncedBlock', nodeId, block),
+  getRuntime: () => ipcRenderer.invoke('getRuntime'),
+  onRuntimeChange: (listener: (change: RuntimeChange) => void) => {
+    const wrapped = (_event: IpcRendererEvent, [change]: [RuntimeChange]) =>
+      listener(change);
+    ipcRenderer.on(CHANNELS.runtime, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.runtime, wrapped);
+  },
   getSystemFreeDiskSpace: () => ipcRenderer.invoke('getSystemFreeDiskSpace'),
   getSystemDiskSize: () => ipcRenderer.invoke('getSystemDiskSize'),
   getDebugInfo: () => ipcRenderer.invoke('getDebugInfo'),
@@ -92,8 +98,6 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('startNodePackage', nodeId),
   stopNodePackage: (nodeId: NodeId) =>
     ipcRenderer.invoke('stopNodePackage', nodeId),
-  updateNodePackage: (nodeId: NodeId, propertiesToUpdate: any) =>
-    ipcRenderer.invoke('updateNodePackage', nodeId, propertiesToUpdate),
   removeNodePackage: (nodeId: NodeId, options: RemovalOptions) =>
     ipcRenderer.invoke('removeNodePackage', nodeId, options),
   addNodePackage: async (

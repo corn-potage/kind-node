@@ -81,6 +81,8 @@ export type NodeRuntime = {
   initCommandCompleted?: boolean;
   portsAssigned?: boolean;
   networkPolicyRestartPending?: boolean;
+  /** A stopped client's new configuration still needs a live pair check. */
+  pendingHealthCheck?: boolean;
   usage: {
     diskGBs: MetricData[] | [];
     memoryBytes: MetricData[] | [];

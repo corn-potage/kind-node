@@ -21,6 +21,7 @@ export const send = (channel: string, ...args: any[]): void => {
 };
 
 export const CHANNELS = {
+  runtime: 'runtime',
   userNodes: 'userNodes',
   userNodePackages: 'userNodePackages',
   nodeLogs: 'nodeLogs',

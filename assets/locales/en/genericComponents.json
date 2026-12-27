@@ -1,4 +1,11 @@
 {
+  "health": {
+    "connecting": "Connecting",
+    "syncing": "Syncing",
+    "unknown": "Unknown",
+    "stalled": "Stalled",
+    "degraded": "Degraded"
+  },
   "AboutSecondsRemaining": "About {{seconds}} seconds remaining",
   "AboutMinutesAndSecondsRemaining": "{{minutes}} minutes and {{remainingSeconds}} seconds remaining",
   "CheckForUpdates": "Check for updates...",

@@ -41,6 +41,15 @@ export interface MetricTypesProps {
 const getStatusDetails = (statusValue: string, t: any) => {
   // console.log('statusValue', statusValue);
   switch (statusValue) {
+    case 'connecting':
+    case 'unknown':
+    case 'stalled':
+    case 'degraded':
+      return {
+        color: statusValue === 'connecting' ? sync : yellow,
+        title: t(`health.${statusValue}`),
+        label: t('Running'),
+      };
     case SYNC_STATUS.UPDATING:
       return {
         color: updating,
@@ -102,7 +111,7 @@ const getStatsDetails = (
     case 'currentBlock':
       return {
         iconId: 'slots',
-        title: `${(statsValue || 0).toLocaleString()}`,
+        title: statsValue?.toLocaleString() ?? '—',
         label:
           rpcTranslation === 'farcaster-l1'
             ? `Farcaster ${t('Messages')}`
@@ -118,7 +127,7 @@ const getStatsDetails = (
         iconId: 'peers',
         title:
           statsValue === undefined
-            ? `${0}`
+            ? '—'
             : typeof statsValue === 'string'
               ? `${(Number.parseInt(statsValue, 10) || 0).toLocaleString()}`
               : `${statsValue.toLocaleString()}`,

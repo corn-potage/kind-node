@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { PackageHealth } from '../common/health';
 import type Node from '../common/node';
 import {
   type NodeId,
@@ -17,6 +18,11 @@ import type {
   ConfigTranslationMap,
   ConfigValuesMap,
 } from '../common/nodeConfig';
+import {
+  pairConnected,
+  validateUpgrade,
+  verifyUpgrade,
+} from './clientVersionManager';
 
 import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
@@ -57,14 +63,12 @@ import {
   removePodmanNodeForStorage,
   verifyPodmanContainerOwnership,
 } from './podman/removal';
-import { checkNodePortsAndNotify } from './ports';
 import { getNodeLibrary } from './state/nodeLibrary';
 import {
   getNodePackageByServiceNodeId,
   getNodePackages,
 } from './state/nodePackages';
 import * as nodeStore from './state/nodes';
-import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
 import { addNotification } from './state/notifications.js';
 import {
@@ -138,12 +142,6 @@ export const addNodeWithStorage = async (
     throw error;
   }
 
-  setTimeout(() => {
-    const runningNode = nodeStore.getNodeBySpecId(node.spec.specId);
-    if (runningNode?.status === NodeStatus.running) {
-      checkNodePortsAndNotify(runningNode);
-    }
-  }, 600000); // 10 minutes
   return node;
 };
 
@@ -254,7 +252,6 @@ export const startNodeUnlocked = async (
     startedNode.lastError = undefined;
     nodeStore.updateNode(startedNode);
     setLastRunningTime(nodeId, 'nodeService');
-    if (getSetPortHasChanged(startedNode)) checkNodePortsAndNotify(startedNode);
     return nodeStore.getNode(nodeId) ?? startedNode;
   } catch (err) {
     logger.error(err);
@@ -403,16 +400,28 @@ export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
       throw new Error('Stop the node before changing its settings.');
     }
     const changes = validateNodeSettings(node, configValuesMap);
-    return nodeStore.updateNodeProperties(nodeId, {
-      config: {
-        ...node.config,
-        configValuesMap: {
-          ...node.config.configValuesMap,
-          ...changes,
-          dataDir: node.config.configValuesMap?.dataDir,
-        },
+    const config: Node['config'] = {
+      ...node.config,
+      configValuesMap: {
+        ...node.config.configValuesMap,
+        ...changes,
+        dataDir: node.config.configValuesMap?.dataDir,
       },
-    });
+    };
+    const pkg = getNodePackageByServiceNodeId(nodeId);
+    if (
+      pkg?.spec.specId === 'ethereum' &&
+      (config.configValuesMap.serviceVersion !==
+        node.config.configValuesMap.serviceVersion ||
+        config.configValuesMap.network !== node.config.configValuesMap.network)
+    ) {
+      validateUpgrade(pkg, { ...node, config }, getNode);
+      return nodeStore.updateNodeProperties(nodeId, {
+        config,
+        runtime: { ...node.runtime, pendingHealthCheck: true },
+      });
+    }
+    return nodeStore.updateNodeProperties(nodeId, { config });
   });
 
 export const resetNodeConfig = (nodeId: NodeId) => {
@@ -629,9 +638,45 @@ export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
   return getCheckForControllerUpdate(nodeId);
 };
 
+// A saved change to a stopped client is verified only after both clients run.
+// A successful transition clears the marker once. Normal polls never write.
+export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
+  for (const client of Object.values(snapshot.clients)) {
+    const node = getNode(client.nodeId);
+    if (
+      !node?.runtime.pendingHealthCheck ||
+      node.status !== NodeStatus.running ||
+      isNodeOperationPending(node.id)
+    )
+      continue;
+    const pkg = getNodePackageByServiceNodeId(node.id);
+    if (
+      !pkg ||
+      !pairConnected(
+        pkg,
+        snapshot,
+        node.lastStartedTimestampMs ?? 0,
+        Date.now(),
+      )
+    )
+      continue;
+    node.runtime.pendingHealthCheck = undefined;
+    nodeStore.updateNode(node);
+    addNotification(
+      NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+      node.spec.displayName,
+    );
+  }
+};
+
 export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
+  const pkg = getNodePackageByServiceNodeId(nodeId);
+  const locks = [
+    nodeId,
+    ...(pkg?.services.map((service) => service.node.id) ?? []),
+  ];
   try {
-    return await withNodeOperations([nodeId], async () => {
+    return await withNodeOperations(locks, async () => {
       try {
         return await applyNodeUpdateUnlocked(nodeId);
       } catch (error) {
@@ -667,11 +712,31 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   const restart =
     current.stoppedBy !== NodeStoppedBy.user &&
     (retryingUpdate?.restart ?? current.status === NodeStatus.running);
+  const parent = getNodePackageByServiceNodeId(nodeId);
+  const pkg = parent?.spec.specId === 'ethereum' ? parent : undefined;
+  const verifyNow =
+    restart &&
+    pkg &&
+    pkg.services.every(
+      (s) =>
+        s.node.id === nodeId ||
+        getNode(s.node.id)?.status === NodeStatus.running,
+    );
+  const restartAndCheck = async () => {
+    if (restart && getNode(nodeId).status !== NodeStatus.running)
+      await startNodeUnlocked(nodeId, { finishingUpdate: true });
+    if (verifyNow) await verifyUpgrade(pkg, Date.now());
+  };
   if (retryingUpdate && current.spec.version === retryingUpdate.targetVersion) {
     // The new config was saved. Retry the intended restart without downgrading.
-    if (restart && current.status !== NodeStatus.running) {
-      await startNodeUnlocked(nodeId, { finishingUpdate: true });
+    if (pkg) {
+      validateUpgrade(pkg, current, getNode);
+      if (!verifyNow) {
+        current.runtime.pendingHealthCheck = true;
+        nodeStore.updateNode(current);
+      }
     }
+    await restartAndCheck();
     if (current.updateAvailable) {
       const updated = nodeStore.getNode(nodeId);
       nodeStore.updateNode({ ...updated, updateAvailable: false });
@@ -690,6 +755,21 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
+  injectDefaultControllerConfig(newSpec);
+  const newConfigValuesMap = calcNewControllerConfig(
+    newSpec,
+    node.config.configValuesMap,
+  );
+  if (pkg)
+    validateUpgrade(
+      pkg,
+      {
+        ...node,
+        spec: newSpec,
+        config: { ...node.config, configValuesMap: newConfigValuesMap },
+      },
+      getNode,
+    );
   // An explicit retry may select the currently available newer spec. Save
   // its intent before continuing so another interruption is recoverable.
   const update: JournalEntry = {
@@ -720,24 +800,18 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   node.status = NodeStatus.updating;
   nodeStore.updateNode(node);
 
-  // This should always be run before calcNewControllerConfig
-  injectDefaultControllerConfig(newSpec);
-
-  // Get the new config - removes unsupported config values, etc.
-  const newConfigValuesMap = calcNewControllerConfig(
-    newSpec,
-    node.config.configValuesMap,
-  );
   node.config.configValuesMap = newConfigValuesMap;
   node.spec = newSpec;
+  if (pkg) node.runtime.pendingHealthCheck = !verifyNow;
   node.updateAvailable = false;
   if (!restart) {
     node.status = NodeStatus.stopped;
   }
   nodeStore.updateNode(node);
   saveJournalEntry({ ...update, stage: 'configured' });
-  if (restart) await startNodeUnlocked(nodeId, { finishingUpdate: true });
+  await restartAndCheck();
   finishJournalEntry(nodeId);
+  if (pkg && !verifyNow) return true;
   addNotification(
     NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
     node.spec.displayName,

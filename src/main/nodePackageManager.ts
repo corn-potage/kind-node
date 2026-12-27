@@ -14,11 +14,11 @@ import {
   isDockerNode,
 } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
-import {
-  type NodePackageSpecification,
-  type NodeSpecification,
-  isErigonNetworkUnsupported,
+import type {
+  NodePackageSpecification,
+  NodeSpecification,
 } from '../common/nodeSpec';
+import { validatePair } from './clientVersionManager';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
@@ -101,25 +101,7 @@ const createNodePackageWithStorage = async (
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  const erigon = services.find(({ spec }) => spec.specId === 'erigon');
-  if (erigon) {
-    const packageNetwork = settings.configValues?.network;
-    const clientNetwork =
-      erigon.initialConfigValues?.network ??
-      erigon.spec.execution.input?.defaultConfig?.network;
-    if (
-      isErigonNetworkUnsupported(erigon.spec, packageNetwork) ||
-      isErigonNetworkUnsupported(erigon.spec, clientNetwork)
-    ) {
-      throw new Error('The selected network is not supported by Erigon.');
-    }
-    if (
-      typeof packageNetwork === 'string' &&
-      packageNetwork !== clientNetwork
-    ) {
-      throw new Error('Erigon must use the Ethereum package network.');
-    }
-  }
+  validatePair(nodeSpec, services, settings.configValues?.network);
   const entry: JournalEntry & { kind: 'create-package' } = {
     id,
     kind: 'create-package',

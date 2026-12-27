@@ -40,7 +40,7 @@ changing code.
 | 1 | Storage safety | P0 | Implemented, runtime verification pending |
 | 2 | Node and application lifecycle, crash recovery | P0 | Initial node lifecycle implemented, follow-ups and Podman verification pending |
 | 3 | Security hardening and client version management | P0 | Hardening implemented, macOS verification and version management pending |
-| 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Pending |
+| 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Implemented, full sync and desktop verification pending |
 | 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
 | 7 | Release qualification | Release gate | Pending |
@@ -329,41 +329,41 @@ Relevant areas include `src/renderer/state/rpcExecuteTranslation.ts`,
 `src/renderer/Presentational/SidebarNodeItemWrapper/`,
 `src/main/tray.ts`, `src/main/ports.ts` and `httpReq.ts`.
 
-- [ ] Run one Ethereum health monitor in the Electron main process. Use
+- [x] Run one Ethereum health monitor in the Electron main process. Use
   Phase 2's lifecycle state to track which service clients are running.
   Poll each running client once per cycle regardless of how many views are
   open, and keep monitoring when the window closes to the tray. Cancel or
   discard in-flight results when a client stops, restarts or changes RPC
   configuration. Clean up polling on app exit.
-- [ ] Move health RPC requests into the main process and reuse the existing
+- [x] Move health RPC requests into the main process and reuse the existing
   client RPC translations. Centralize timeouts, cancellation, status checks,
   bounded retries and response validation.
-- [ ] Derive one health snapshot per Ethereum package from its execution and
+- [x] Derive one health snapshot per Ethereum package from its execution and
   consensus client readings. Include per-client availability, peer counts,
   progress, observation timestamps and detected issues. Use fresh block
   heights and slots, chain identity, sync distance, optimistic sync and
   execution-layer connectivity when evaluating package health. Keep sync
   health separate from container lifecycle state and the user's stop intent.
-- [ ] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
+- [x] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
   Require fresh evidence for a synced result. Two matching but stale heads
   are insufficient, and missing RPC data must never imply success.
-- [ ] Keep the latest snapshot in main-process memory. Give the sidebar,
+- [x] Keep the latest snapshot in main-process memory. Give the sidebar,
   node screen and client cards an initial snapshot and subsequent updates
   over typed preload IPC, keyed by package and service IDs. Have the tray
   read the same state directly. Remove the replaced renderer polling and
   health calculations so each consumer only decides how to present the data.
-- [ ] Detect prolonged stalls, low peers, insufficient disk and memory,
+- [x] Detect prolonged stalls, low peers, insufficient disk and memory,
   including container OOM exits. Surface clear recovery advice.
-- [ ] Centralize port allocation and protocol handling; verify actual OS
+- [x] Centralize port allocation and protocol handling; verify actual OS
   availability and recover from allocation conflicts.
-- [ ] Make external port checks and public RPC reference comparisons optional.
+- [x] Make external port checks and public RPC reference comparisons optional.
   Respect the selected Ethereum network. Remove unnecessary Google probes.
-- [ ] **Client upgrade checks (P0).** Have the version manager validate
+- [x] **Client upgrade checks (P0).** Have the version manager validate
   the proposed execution and consensus pair for the selected network before
   changing either client. After an upgrade, use fresh health observations
   to verify both clients respond, agree on the network and communicate with
   each other. Allow a healthy client to continue syncing.
-- [ ] **Runtime state (P1).** Keep observed container state, current resource
+- [x] **Runtime state (P1).** Keep observed container state, current resource
   usage, peers and sync progress in main-process memory. Rebuild observations
   on launch. Send changed readings by ID over IPC so routine polls avoid
   rewriting or broadcasting the entire node collection.
@@ -391,6 +391,36 @@ not produce a false sync result. Tests reject incompatible client pairs
 before installation and distinguish post-upgrade connectivity failures
 from normal sync progress. A metrics poll leaves persisted configuration
 untouched.
+
+### Phase 4 implementation and verification
+
+- The main process samples running clients every 15 seconds and cancels
+  obsolete requests. A synced package needs readings at most 30 seconds old,
+  heads at most 90 seconds old and no more than two blocks apart. Tests
+  simulate a closed window, subscription replacement, late results and
+  network failures. Check tray and window behavior in a packaged app during
+  release qualification.
+- The node screen gives recovery advice after 20 minutes without progress
+  on a stale head, five minutes below five peers, less than 40 GB free,
+  95% combined container memory use or an out-of-memory exit. Observations
+  and up to 24 hours of resource samples stay in memory. Lifecycle changes
+  and pending update verification survive restarts.
+- Local TCP and UDP probes cover the configured protocols. Podman retries
+  a bind conflict once. External port checks require the menu action and
+  public height comparisons require `KINDNODE_PUBLIC_RPC=1`.
+- Pair validation uses the bundled service options, network translations,
+  image tag syntax and private Engine API endpoint. A running pair has
+  60 seconds to demonstrate fresh connectivity after an update. Failed
+  verification keeps the update journal for retry. A stopped pair waits
+  for its next start. The existing update modal distinguishes these cases.
+- The real macOS Podman test found that Teku needed its REST interface
+  enabled inside the container. The host mapping remains on loopback.
+  Geth and Teku passed the connectivity check during startup using the
+  bundled checkpoint. Full synchronization and other pairs remain untested.
+- The bundled specifications cannot establish compatibility of every
+  arbitrary image tag. Defer the release picker until a trusted version
+  catalog and database compatibility rules are available. Image pinning
+  and rollback remain in Phases 3 and 5.
 
 ## Phase 5 — Architecture simplification
 
@@ -517,3 +547,4 @@ real hardware qualification in progress notes.
 | Phase 1 storage safety | Temporary filesystem tests and mocked Podman commands | Verify Linux and macOS container UID/GID access with isolated runtime resources |
 | Phase 2 node lifecycle | 110 unit tests with mocked Podman and in-memory state, packaged Linux build launched without Podman | Start, crash, stop and relaunch an Ethereum node against real Podman on Linux and macOS |
 | Phase 3 security hardening | 198 backend and 4 frontend tests, real Podman network test on Linux, packaged app run under Xvfb | Verify on macOS, then Phase 4 |
+| Phase 4 Ethereum health | Unit tests with mocked RPC and lifecycle, local socket probes and six real Podman network checks on macOS arm64 | Verify a full sync, a client upgrade and tray behavior in a packaged app |

@@ -30,6 +30,7 @@ export interface SidebarNodeItemProps {
    * Which icon?
    */
   iconId: NodeIconId | string;
+  iconUrl?: string;
   /**
    * What's the status?
    */

@@ -12,6 +12,7 @@ import TabContent from '../../Generics/redesign/TabContent/TabContent';
 import { Tabs } from '../../Generics/redesign/Tabs/Tabs';
 // import LabelValues from '../../Generics/redesign/LabelValues/LabelValues';
 import type {
+  ClientStatusProps,
   NodeAction,
   NodeOverviewProps,
 } from '../../Generics/redesign/consts';
@@ -29,18 +30,7 @@ export type SingleNodeContent = {
   info?: string;
   network?: string;
   iconUrl?: string;
-  status?: {
-    updating?: boolean;
-    synchronized?: boolean;
-    initialized?: boolean;
-    lowPeerCount?: boolean;
-    updateAvailable?: boolean;
-    blocksBehind?: boolean;
-    noConnection?: boolean;
-    online?: boolean;
-    stopped?: boolean;
-    error?: boolean;
-  };
+  status?: ClientStatusProps;
   stats?: {
     peers?: number;
     currentBlock?: number;

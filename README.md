@@ -65,6 +65,21 @@ KINDNODE_ENV=development
 CONTROLLER_API_URL=http://localhost:3000/api
 ```
 
+### Ethereum health checks
+
+KindNode checks each running client's local RPC every 15 seconds, even with
+the window closed to the tray. A synced result requires recent local heads,
+matching network IDs, peers and a connected execution client. If you update a
+stopped client, KindNode saves the change and checks connectivity when both
+clients run. A pair can pass that check while it is still syncing.
+
+Two external checks are optional. Set `KINDNODE_PUBLIC_RPC=1` before launching
+to compare the local block height with PublicNode for Mainnet, Sepolia or
+Hoodi. The provider receives the network requests from your IP address. The
+**Check Ports** menu action sends configured TCP port numbers to
+`port-checker.vercel.app` to check reachability from the internet. Neither
+check runs automatically with the default configuration.
+
 ### Packaging for Production
 
 To package apps for the local platform:
@@ -103,6 +118,15 @@ the list is empty, switch CI to `npm run typecheck`.
 #### Backend (Nodejs) tests
 
 `npm run test -- --config vite.main.config.ts --dir src/__tests__/node`
+
+With Podman running, the following opt-in test starts Geth and Teku with
+temporary data on a dedicated network. It requires internet access for images
+and the bundled mainnet checkpoint. Teku peer discovery is disabled. The test
+checks RPC connectivity during startup and exits before a full sync.
+
+```bash
+KINDNODE_REAL_PODMAN_TEST=1 KINDNODE_REAL_PAIR_TEST=1 npm run testCi -- podmanNetwork
+```
 
 #### End-to-end (e2e) tests
 

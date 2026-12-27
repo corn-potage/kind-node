@@ -1,5 +1,7 @@
 import ethereumv1 from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
 import gethv1 from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import { emptyRuntime } from '../../common/health';
+import type Node from '../../common/node';
 
 import {
   type UserNodePackages,
@@ -41,7 +43,7 @@ export const checkSystemHardware = (): string[] => {
 };
 
 // Multi-node
-export const getNodes = () => {
+export const getNodes = (): Node[] => {
   return [];
 };
 export const getUserNodes = (): UserNodes => {
@@ -123,7 +125,8 @@ export const stopNode = () => {};
 export const stopNodePackage = () => {};
 export const openDialogForStorageLocation = () => {};
 export const getNodesDefaultStorageLocation = () => '/user/storage/nodes/';
-export const updateNodeLastSyncedBlock = () => {};
+export const getRuntime = async () => emptyRuntime();
+export const onRuntimeChange = () => () => {};
 export const resetNodeConfig = () => {};
 export const sendNodeLogs = () => {};
 export const stopSendingNodeLogs = () => {};

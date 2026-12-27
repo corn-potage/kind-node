@@ -119,6 +119,14 @@
       "infoDescription": "KindNode requires http connections",
       "documentation": "https://docs.teku.consensys.net/en/stable/Reference/CLI/CLI-Syntax/#rest-api-enabled"
     },
+    "httpHostAddress": {
+      "displayName": "REST API address inside the container",
+      "cliConfigPrefix": "--rest-api-interface=",
+      "defaultValue": "0.0.0.0",
+      "uiControl": {
+        "type": "text"
+      }
+    },
     "httpPort": {
       "displayName": "HTTP server listening port",
       "cliConfigPrefix": "--rest-api-port=",

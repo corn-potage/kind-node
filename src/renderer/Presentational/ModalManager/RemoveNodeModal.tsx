@@ -13,6 +13,7 @@ type Props = {
 
 export const RemoveNodeModal = ({ modalOnClose }: Props) => {
   const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
+  const resources = useAppSelector((state) => state.runtime.resources);
   const userNodes = useAppSelector(selectUserNodes);
   const [keepData, setKeepData] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -82,7 +83,10 @@ export const RemoveNodeModal = ({ modalOnClose }: Props) => {
     >
       <RemoveNode
         nodeStorageUsedGBs={
-          selectedNodePackage?.runtime?.usage?.diskGBs?.[0]?.y
+          selectedNodePackage?.services.reduce(
+            (size, { node }) => size + (resources[node.id]?.[0]?.disk ?? 0),
+            0,
+          ) || undefined
         }
         storagePaths={storagePaths}
         keepData={!storagePaths || keepData}

@@ -159,7 +159,7 @@ test('a failed init command fails the start and runs again next time', async () 
     initialized: true,
   });
   expect(nodes.get('hub')?.runtime.initCommandCompleted).toBeUndefined();
-  expect(assignPortsToNode).not.toHaveBeenCalled();
+  expect(assignPortsToNode).toHaveBeenCalledOnce();
   // The init container is cleaned up even though it failed.
   expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
 
@@ -293,4 +293,19 @@ test('Reth restart stops before replacement if storage is unverified', async () 
   expect(
     commands.some((c) => c.includes('container rm') || MAIN_RUN.test(c)),
   ).toBe(false);
+});
+
+test('reallocates a port taken between the host probe and Podman bind just once', async () => {
+  const node = createNode({ initialized: true });
+  node.spec.configTranslation = {};
+  node.config.configValuesMap.httpPort = '8545';
+  vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
+    if (args[0] === 'run')
+      throw new Error('bind 127.0.0.1:8545: address already in use');
+    return '';
+  });
+  await expect(startPodmanNode(node)).rejects.toThrow('address already in use');
+  expect(assignPortsToNode).toHaveBeenCalledTimes(2);
+  expect(assignPortsToNode).toHaveBeenLastCalledWith(node, 8545);
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
 });

@@ -9,12 +9,12 @@ import {
   getSystemDiskSize,
   getSystemFreeDiskSpace,
 } from './files';
+import { getRuntime } from './health/runtime';
 import { onUserChangedLanguage } from './i18nMain';
 import {
   asBoolean,
   asConfigValues,
   asId,
-  asNonNegativeInteger,
   asOneOf,
   asOptionalBoolean,
   asOptionalString,
@@ -23,11 +23,7 @@ import {
   getField,
 } from './ipcValidation';
 import { getFailSystemRequirements } from './minSystemRequirement';
-import {
-  checkSystemHardware,
-  getMainProcessUsage,
-  updateNodeLastSyncedBlock,
-} from './monitor';
+import { checkSystemHardware, getMainProcessUsage } from './monitor';
 import {
   addNode,
   getNodeStartCommand,
@@ -53,11 +49,8 @@ import startPodman from './podman/start';
 import { updatePodman } from './podman/update';
 import { getBenchmarks } from './state/benchmark';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
-import {
-  getUserNodePackages,
-  updateNodePackageProperties,
-} from './state/nodePackages';
-import { getNodes, getUserNodes } from './state/nodes';
+import { getUserNodePackages } from './state/nodePackages';
+import { getNode, getNodes, getUserNodes } from './state/nodes';
 import {
   getNotifications,
   markAllAsRead,
@@ -127,12 +120,7 @@ const getRemovalOptions = (options: unknown) => {
 };
 
 export const initialize = () => {
-  handle('updateNodeLastSyncedBlock', (_event, nodeId, block) => {
-    return updateNodeLastSyncedBlock(
-      asId(nodeId, 'node ID'),
-      asNonNegativeInteger(block, 'block'),
-    );
-  });
+  handle('getRuntime', getRuntime);
   handle('getSystemFreeDiskSpace', () => {
     return getSystemFreeDiskSpace();
   });
@@ -185,23 +173,6 @@ export const initialize = () => {
   });
   handle('stopNodePackage', (_event, nodeId) => {
     return stopNodePackage(asId(nodeId), NodeStoppedBy.user);
-  });
-  handle('updateNodePackage', (_event, nodeId, propertiesToUpdate) => {
-    // Storage ownership and runtime paths are managed by the main process.
-    if (
-      !propertiesToUpdate ||
-      typeof propertiesToUpdate !== 'object' ||
-      Object.keys(propertiesToUpdate).length !== 1 ||
-      !Object.hasOwn(propertiesToUpdate, 'initialSyncFinished')
-    ) {
-      throw new Error('Unsupported node update.');
-    }
-    return updateNodePackageProperties(asId(nodeId), {
-      initialSyncFinished: asBoolean(
-        getField(propertiesToUpdate, 'initialSyncFinished'),
-        'initialSyncFinished',
-      ),
-    });
   });
   handle('addNode', (_event, nodeSpec, storageLocation) => {
     return addNode(
@@ -259,8 +230,10 @@ export const initialize = () => {
   handle('getCheckForControllerUpdate', (_event, nodeId) => {
     return getNodeUpdateForDisplay(asId(nodeId));
   });
-  handle('applyNodeUpdate', (_event, nodeId) => {
-    return applyNodeUpdate(asId(nodeId));
+  handle('applyNodeUpdate', async (_event, nodeId) => {
+    const id = asId(nodeId);
+    if (!(await applyNodeUpdate(id))) return false;
+    return getNode(id)?.runtime.pendingHealthCheck ? 'configured' : true;
   });
 
   // Podman

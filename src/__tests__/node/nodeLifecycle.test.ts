@@ -1,6 +1,9 @@
 import { powerMonitor } from 'electron';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import erigonSpec from '../../common/NodeSpecs/erigon/erigon-v1.0.0.json';
+import ethereum from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
+import geth from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import lighthouse from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
 import { buildCliArgs } from '../../common/nodeConfig';
@@ -9,6 +12,7 @@ import type {
   NodeSpecification,
 } from '../../common/nodeSpec';
 import { createApplicationLifecycle } from '../../main/applicationLifecycle';
+import { verifyUpgrade } from '../../main/clientVersionManager';
 import {
   catchUpContainerEvents,
   onContainerEvent,
@@ -59,6 +63,12 @@ import {
 } from '../../main/state/operationJournal';
 import store from '../../main/state/store';
 
+// These lifecycle tests simulate starts without an RPC server. Live
+// observation checks are exercised separately in the health tests.
+vi.mock('../../main/clientVersionManager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../main/clientVersionManager')>()),
+  verifyUpgrade: vi.fn(async () => {}),
+}));
 const { nodes, packages } = vi.hoisted(() => ({
   nodes: new Map<string, Node>(),
   packages: new Map<string, NodePackage>(),
@@ -185,13 +195,14 @@ const createNode = (id: string, status = NodeStatus.stopped): Node => {
 const createPackage = (status = NodeStatus.stopped) => {
   const execution = createNode('geth', status);
   const consensus = createNode('lighthouse', status);
+  execution.spec = structuredClone(geth) as NodeSpecification;
+  consensus.spec = structuredClone(lighthouse) as NodeSpecification;
+  consensus.config.configValuesMap.executionEndpoint =
+    'http://host.containers.internal';
   const nodePackage = {
     id: 'ethereum',
     nodes: [],
-    spec: {
-      specId: 'ethereum',
-      displayName: 'Ethereum',
-    } as NodePackageSpecification,
+    spec: ethereum as NodePackageSpecification,
     // Stored out of start order on purpose.
     services: [
       {
@@ -398,7 +409,7 @@ describe('starting a node package', () => {
       lastError: {
         operation: 'start',
         serviceId: 'consensusClient',
-        message: 'lighthouse could not start. bad flag',
+        message: 'Lighthouse could not start. bad flag',
       },
     });
     expect(addNotification).toHaveBeenCalledWith(
@@ -562,7 +573,7 @@ describe('container events', () => {
     });
     expect(addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'NodeRunErrorTitle' }),
-      'lighthouse',
+      'Lighthouse',
     );
 
     onContainerEvent('lighthouse-container', 'start');
@@ -652,6 +663,22 @@ describe('interrupted client updates', () => {
     expect(getJournalEntries()).toEqual([]);
   });
 
+  test('retains the journal until fresh observations verify the running pair on retry', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    vi.mocked(verifyUpgrade).mockRejectedValueOnce(new Error('No connection'));
+    await expect(applyNodeUpdate(node.id)).rejects.toThrow('No connection');
+    expect(getJournalEntries()).toMatchObject([{ stage: 'configured' }]);
+    expect(nodes.get(node.id).updateAvailable).toBe(true);
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
+    expect(verifyUpgrade).toHaveBeenCalledTimes(2);
+    expect(startPodmanNode).toHaveBeenCalledOnce();
+    expect(getJournalEntries()).toEqual([]);
+  });
+
   test('an unavailable update can be abandoned by removing the package with Keep Data', async () => {
     const node = interruptUpdate();
     vi.mocked(getCheckForControllerUpdate).mockResolvedValue(undefined);
@@ -678,6 +705,8 @@ describe('interrupted client updates', () => {
       status: NodeStatus.stopped,
       stoppedBy: NodeStoppedBy.user,
     });
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBe(true);
+    expect(verifyUpgrade).not.toHaveBeenCalled();
     expect(startPodmanNode).not.toHaveBeenCalled();
     expect(getJournalEntries()).toEqual([]);
   });
@@ -1402,4 +1431,20 @@ test('launch preserves Erigon 2 flags with the saved thorax image', async () => 
       configValuesMap: { syncMode: 'full' },
     }),
   ).toEqual(['--prune=hrtc']);
+});
+
+test('rejects an incompatible proposed pair before stopping or journalling either client', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth');
+  const incompatible = structuredClone(node.spec);
+  incompatible.version = '3.0.0';
+  incompatible.configTranslation.network = undefined;
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue(incompatible);
+  await expect(applyNodeUpdate(node.id)).rejects.toThrow(
+    'must support and use',
+  );
+  expect(stopPodmanNode).not.toHaveBeenCalled();
+  expect(startPodmanNode).not.toHaveBeenCalled();
+  expect(getJournalEntries()).toEqual([]);
+  expect(nodes.get(node.id)).toEqual(node);
 });

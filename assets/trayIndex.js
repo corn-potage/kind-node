@@ -6,6 +6,9 @@ const getIconKey = (status) => {
     case 'starting':
       return 'syncing';
     //TODO: consider camelcased strings
+    case 'degraded':
+    case 'stalled':
+    case 'unknown':
     case 'error running':
     case 'error starting':
     case 'error stopping':
@@ -38,6 +41,7 @@ ipcRenderer.on(
       ...nodePackageTrayMenu.map((item) => ({
         name: item.name,
         status: item.status,
+        text: item.text,
         action: () => ipcRenderer.send('node-package-click', item.id),
       })),
       ...(nodePackageTrayMenu.length >= 1 ? [{ separator: true }] : []),
@@ -92,7 +96,7 @@ ipcRenderer.on(
 
           const statusText = document.createElement('div');
           statusText.className = 'menu-status';
-          statusText.textContent = getStatusText(item.status);
+          statusText.textContent = item.text || getStatusText(item.status);
 
           statusIconContainer.appendChild(statusIcon);
           statusContainer.appendChild(statusIconContainer);

@@ -3,6 +3,10 @@ import type { KindNodeRpcTranslation } from '../../../common/rpcTranslation';
 import type { NodeBackgroundId } from '../../../renderer/assets/images/nodeBackgrounds';
 
 export interface ClientStatusProps {
+  health?: import('../../../common/health').HealthStatus;
+  starting?: boolean;
+  stopping?: boolean;
+  catchingUp?: boolean;
   running?: boolean;
   updating?: boolean;
   initialized?: boolean; // initial initialization is done
@@ -32,6 +36,8 @@ export interface ClientStatsProps {
 }
 
 export interface ClientProps {
+  single?: boolean;
+  serviceId?: string;
   id: NodeId;
   packageName: string;
   displayName: string;
@@ -47,6 +53,7 @@ export interface ClientProps {
 
 export type NodeAction = 'start' | 'stop' | 'logs' | 'settings';
 export interface NodeOverviewProps {
+  iconUrl?: string;
   name: NodeBackgroundId;
   nodeId: NodeId;
   displayName?: string;
@@ -57,7 +64,7 @@ export interface NodeOverviewProps {
   version?: string;
   status: ClientStatusProps;
   stats: ClientStatsProps;
-  onAction?: (action: NodeAction) => void;
+  onAction?: (action: NodeAction, nodeId?: NodeId) => void;
   description?: string;
   documentation?: {
     default?: string;

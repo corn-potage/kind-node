@@ -1,3 +1,4 @@
+import type { RuntimeChange, RuntimeState } from '../common/health';
 import type Node from '../common/node';
 import type {
   NodeId,
@@ -78,7 +79,6 @@ declare global {
       getUserNodePackages(): UserNodePackages;
       startNodePackage(nodeId: NodeId): Promise<NodePackage>;
       stopNodePackage(nodeId: NodeId): Promise<NodePackage>;
-      updateNodePackage(nodeId: NodeId, propertiesToUpdate: any): Node;
       removeNodePackage(
         nodeId: NodeId,
         options: RemovalOptions,
@@ -98,7 +98,8 @@ declare global {
       getNodeStartCommand(nodeId: NodeId): string;
       stopNode(nodeId: NodeId): Promise<Node>;
       openDialogForStorageLocation(): CheckStorageDetails;
-      updateNodeLastSyncedBlock(nodeId: NodeId, block: number): void;
+      getRuntime(): Promise<RuntimeState>;
+      onRuntimeChange(listener: (change: RuntimeChange) => void): () => void;
       resetNodeConfig(nodeId: NodeId): boolean;
       sendNodeLogs(nodeId: NodeId): void;
       stopSendingNodeLogs(nodeId?: NodeId): void;
@@ -112,7 +113,7 @@ declare global {
       getCheckForControllerUpdate(
         nodeId: NodeId,
       ): NodeSpecification | undefined;
-      applyNodeUpdate(nodeId: NodeId): boolean;
+      applyNodeUpdate(nodeId: NodeId): Promise<boolean | 'configured'>;
 
       // Podman
       getIsPodmanInstalled(): boolean;

@@ -5,14 +5,12 @@ import type React from 'react';
 import { Provider } from 'react-redux';
 import modalReducer from '../../renderer/state/modal';
 // import appStore from '../renderer/state/store';
-import { RtkqNetwork } from '../../renderer/state/network';
 import nodeReducer from '../../renderer/state/node';
 import { RtkqNodeService } from '../../renderer/state/nodeService';
 import { RtkqNotificationsService } from '../../renderer/state/notificationsService';
+import runtimeReducer from '../../renderer/state/runtime';
 // Import your own reducer
-import { RtkqExecutionWs } from '../../renderer/state/services';
 import { RtkqSettingsService } from '../../renderer/state/settingsService';
-// import { RtkqNetwork } from '../renderer/state/network';
 
 function render(
   ui: React.ReactElement,
@@ -20,11 +18,10 @@ function render(
     store = configureStore({
       reducer: {
         node: nodeReducer,
+        runtime: runtimeReducer,
         modal: modalReducer,
         [RtkqNodeService.reducerPath]: RtkqNodeService.reducer,
         [RtkqSettingsService.reducerPath]: RtkqSettingsService.reducer,
-        [RtkqExecutionWs.reducerPath]: RtkqExecutionWs.reducer,
-        [RtkqNetwork.reducerPath]: RtkqNetwork.reducer,
         [RtkqNotificationsService.reducerPath]:
           RtkqNotificationsService.reducer,
       },
@@ -34,24 +31,18 @@ function render(
         })
           .concat(RtkqNodeService.middleware)
           .concat(RtkqSettingsService.middleware)
-          .concat(RtkqExecutionWs.middleware)
-          .concat(RtkqNetwork.middleware)
           .concat(RtkqNotificationsService.middleware),
     }),
     // store = configureStore({
     //   reducer: {
     //     node: nodeReducer,
     //     [RtkqNodeService.reducerPath]: RtkqNodeService.reducer,
-    //     [RtkqExecutionWs.reducerPath]: RtkqExecutionWs.reducer,
-    //     [RtkqNetwork.reducerPath]: RtkqNetwork.reducer,
     //   },
     //   middleware: (getDefaultMiddleware) =>
     //     getDefaultMiddleware({
     //       serializableCheck: false,
     //     })
     //       .concat(RtkqNodeService.middleware)
-    //       .concat(RtkqExecutionWs.middleware)
-    //       .concat(RtkqNetwork.middleware),
     // }),
     // store: appStore,
     ...renderOptions

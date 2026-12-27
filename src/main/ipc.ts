@@ -23,7 +23,6 @@ import {
   getMainProcessUsage,
   updateNodeLastSyncedBlock,
 } from './monitor';
-import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import {
   addNode,
   getNodeStartCommand,
@@ -35,7 +34,7 @@ import {
   stopSendingNodeLogs,
   updateNodeSettings,
 } from './nodeManager';
-import { applyNodeUpdate } from './nodeManager.js';
+import { applyNodeUpdate, getNodeUpdateForDisplay } from './nodeManager.js';
 import {
   type AddNodePackageNodeService,
   addNodePackage,
@@ -233,7 +232,7 @@ export const initialize = () => {
   ipcMain.handle('getNodeLibrary', getNodeLibrary);
   ipcMain.handle('getNodePackageLibrary', getNodePackageLibrary);
   ipcMain.handle('getCheckForControllerUpdate', (_event, nodeId: NodeId) => {
-    return getCheckForControllerUpdate(nodeId);
+    return getNodeUpdateForDisplay(nodeId);
   });
   ipcMain.handle('applyNodeUpdate', (_event, nodeId: NodeId) => {
     return applyNodeUpdate(nodeId);

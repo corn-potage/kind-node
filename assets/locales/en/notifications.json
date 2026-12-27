@@ -1,4 +1,6 @@
 {
+  "NodeOperationPendingTitle": "Node operation paused",
+  "NodeOperationPendingDescription": "{{variable}}",
   "ClientSuccessfulyUpdatedTitle": "Client successfully updated",
   "ClientSuccessfulyUpdatedDescription": "{{variable}} has been updated",
   "ClientUpdateErrorTitle": "Client update error",

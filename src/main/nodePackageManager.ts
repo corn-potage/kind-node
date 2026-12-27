@@ -21,10 +21,11 @@ import {
 } from '../common/nodeSpec';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
+import { assertPlannedStorageAbsent } from './managedStorage';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import {
   type RemovalOptions,
-  addNode,
+  addNodeWithStorage,
   assertExpectedStoragePaths,
   assertOwnedStorageCanBeDeleted,
   createOperationError,
@@ -45,6 +46,15 @@ import { getContainerDetails } from './podman/podman';
 import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
+import {
+  type JournalEntry,
+  assertNoPendingOperation,
+  beginRemoval,
+  finishJournalEntry,
+  getJournalEntryForNode,
+  matchesJournalResource,
+  saveJournalEntry,
+} from './state/operationJournal';
 import { createJwtSecretAtDirs } from './util/jwtSecrets';
 
 // Created when adding a node and is used to pair a node spec and config
@@ -67,12 +77,11 @@ export const addNodePackage = (
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
   const id = randomUUID();
-  return withNodeOperations([id], () =>
-    createNodePackageWithStorage(id, nodeSpec, services, settings),
+  const serviceIds = services.map(() => randomUUID());
+  return withNodeOperations([id, ...serviceIds], () =>
+    createNodePackageWithStorage(id, serviceIds, nodeSpec, services, settings),
   );
 };
-
-type CreatedRecord = Pick<Node, 'id' | 'runtime'>;
 
 /**
  * Creates the package, its service nodes, their storage, JWT secret and spec
@@ -82,6 +91,7 @@ type CreatedRecord = Pick<Node, 'id' | 'runtime'>;
  */
 const createNodePackageWithStorage = async (
   id: NodeId,
+  serviceIds: NodeId[],
   nodeSpec: NodePackageSpecification,
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
@@ -105,10 +115,29 @@ const createNodePackageWithStorage = async (
       throw new Error('Erigon must use the Ethereum package network.');
     }
   }
-  const createdPackages: CreatedRecord[] = [];
-  const createdNodes: CreatedRecord[] = [];
+  const entry: JournalEntry & { kind: 'create-package' } = {
+    id,
+    kind: 'create-package',
+    stage: 'creating',
+    resources: [id, ...serviceIds].map((id) => ({ id })),
+  };
+  saveJournalEntry(entry);
+  const allocate = async (index: number) => {
+    const resource = entry.resources[index];
+    const storage = await createNodeStorage(
+      resource.id,
+      settings.storageLocation,
+      (dataDir) => {
+        resource.dataDir = dataDir;
+        saveJournalEntry(entry);
+      },
+    );
+    Object.assign(resource, storage);
+    saveJournalEntry(entry);
+    return storage;
+  };
   try {
-    const storage = await createNodeStorage(id, settings.storageLocation);
+    const storage = await allocate(0);
     logger.info(`adding node package with dataDir: ${storage.dataDir}`);
     const nodeRuntime: NodeRuntime = {
       ...storage,
@@ -125,13 +154,9 @@ const createNodePackageWithStorage = async (
       runtime: nodeRuntime,
       initialConfigFromUser: settings.configValues,
     });
-    // Track storage before the record so a failed add is still cleaned up.
-    createdPackages.push(nodePackage);
-    nodePackageStore.addNodePackage(nodePackage);
-
     const nodesThatRequireJwtSecret: Node[] = [];
     const nodesThatRequireFiles: Node[] = [];
-    for (const service of services) {
+    for (const [index, service] of services.entries()) {
       const nodePackageServiceSpec = nodeSpec?.execution?.services?.find(
         (serviceSpec) => serviceSpec.serviceId === service.serviceId,
       );
@@ -140,19 +165,18 @@ const createNodePackageWithStorage = async (
           `${nodeSpec.displayName} has no service ${service.serviceId}.`,
         );
       }
-      const node = await addNode(
+      const node = await addNodeWithStorage(
+        serviceIds[index],
         service.spec,
-        settings.storageLocation,
+        await allocate(index + 1),
         service.initialConfigValues,
       );
-      createdNodes.push(node);
       const serviceNode: NodeService = {
         serviceId: service.serviceId,
         serviceName: service.serviceName,
         node,
       };
       nodePackage.services.push(serviceNode);
-      nodePackageStore.updateNodePackage(nodePackage);
       if (nodePackageServiceSpec.requiresCommonJwtSecret) {
         nodesThatRequireJwtSecret.push(node);
       }
@@ -170,7 +194,7 @@ const createNodePackageWithStorage = async (
     //  dataDirs root dir
     if (nodesThatRequireFiles.length > 0) {
       const nodeSpecsPath = getNodeSpecificationsFolder();
-      await Promise.all(
+      const results = await Promise.allSettled(
         nodesThatRequireFiles.map((node) => {
           const source = path.join(
             nodeSpecsPath,
@@ -181,46 +205,115 @@ const createNodePackageWithStorage = async (
           return cp(source, node.runtime.dataDir, { recursive: true });
         }),
       );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
 
+    entry.stage = 'publishing';
+    saveJournalEntry(entry);
+    nodePackageStore.addNodePackage(nodePackage);
+    finishJournalEntry(id);
     return nodePackage;
   } catch (error) {
     logger.error(`Unable to add node package ${nodeSpec.specId}`, error);
-    const leftovers = await rollBackPackageCreation(
-      createdPackages,
-      createdNodes,
-    );
-    if (leftovers.length === 0) throw error;
-    throw new Error(
-      `${getErrorMessage(error)} Some files from this attempt could not be removed: ${leftovers.join(', ')}`,
-      { cause: error },
-    );
+    try {
+      await recoverPackageCreation(entry, 'in-process');
+    } catch (cleanupError) {
+      throw new Error(
+        `${getErrorMessage(error)} Package creation needs recovery. ${getErrorMessage(cleanupError)}`,
+        { cause: error },
+      );
+    }
+    throw error;
   }
 };
 
-/** Returns the storage paths that could not be removed. */
-const rollBackPackageCreation = async (
-  createdPackages: CreatedRecord[],
-  createdNodes: CreatedRecord[],
+/** Caller holds the package and service locks. */
+export const recoverPackageCreation = async (
+  entry: JournalEntry & { kind: 'create-package' },
+  recovery: 'in-process' | 'runtime-ready' | 'runtime-unavailable',
 ) => {
-  for (const node of createdNodes) {
-    if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
-  }
-  for (const nodePackage of createdPackages) {
-    if (nodePackageStore.getNodePackage(nodePackage.id)) {
-      nodePackageStore.removeNodePackage(nodePackage.id);
+  const [packageResource, ...services] = entry.resources;
+  const clientIds = new Set(services.map(({ id }) => id));
+  const nodePackage = nodePackageStore.getNodePackage(entry.id);
+  if (nodePackage) {
+    if (
+      entry.stage !== 'publishing' ||
+      !matchesJournalResource(nodePackage, packageResource) ||
+      nodePackage.services.length !== services.length ||
+      new Set(nodePackage.services.map(({ node }) => node.id)).size !==
+        services.length ||
+      nodePackage.services.some(({ node }) => !clientIds.has(node.id)) ||
+      services.some((resource) => {
+        const node = nodeStore.getNode(resource.id);
+        return !node || !matchesJournalResource(node, resource);
+      })
+    ) {
+      throw new Error(
+        'The package records do not match the interrupted creation.',
+      );
     }
-  }
-  const leftovers: string[] = [];
-  for (const record of [...createdNodes, ...createdPackages]) {
-    try {
-      await deleteOwnedStorage(record);
-    } catch (error) {
-      logger.error(error);
-      leftovers.push(record.runtime.dataDir);
+    for (const { id, dataDir, storageOwnership } of entry.resources) {
+      if (!dataDir || !storageOwnership)
+        throw new Error('The package has unverified storage.');
+      const { directory, markerEntry } = await assertOwnedStorageCanBeDeleted({
+        id,
+        runtime: { dataDir, storageOwnership },
+      });
+      if (!directory || !markerEntry)
+        throw new Error(`Package storage at "${dataDir}" is missing.`);
     }
+    finishJournalEntry(entry.id);
+    return;
   }
-  return leftovers;
+  if (
+    nodePackageStore
+      .getNodePackages()
+      .some((other) =>
+        other.services.some(({ node }) => clientIds.has(node.id)),
+      )
+  ) {
+    throw new Error(
+      'Another package references a client from the interrupted creation.',
+    );
+  }
+  const owned = entry.resources.flatMap(({ id, dataDir, storageOwnership }) =>
+    dataDir && storageOwnership
+      ? [{ id, runtime: { dataDir, storageOwnership } }]
+      : [],
+  );
+  for (const resource of entry.resources) {
+    const node = nodeStore.getNode(resource.id);
+    if (
+      node &&
+      (!clientIds.has(node.id) ||
+        !matchesJournalResource(node, resource) ||
+        node.lastStartedTimestampMs ||
+        node.runtime.processIds?.length ||
+        node.status === NodeStatus.running)
+    ) {
+      throw new Error(
+        'A client from the interrupted creation has changed or has been started.',
+      );
+    }
+    if (resource.dataDir && !resource.storageOwnership)
+      await assertPlannedStorageAbsent(resource.id, resource.dataDir);
+  }
+  for (const record of owned) await assertOwnedStorageCanBeDeleted(record);
+  if (owned.length && recovery === 'runtime-unavailable') {
+    throw new Error(
+      'Start Podman so KindNode can verify the interrupted setup folders are unused.',
+    );
+  }
+  if (owned.length && recovery === 'runtime-ready')
+    await assertPodmanStorageUnused(
+      owned.map(({ runtime }) => runtime.dataDir),
+    );
+  for (const record of owned) await deleteOwnedStorage(record);
+  for (const { id } of services) {
+    if (nodeStore.getNode(id)) nodeStore.removeNode(id);
+  }
+  finishJournalEntry(entry.id);
 };
 
 const SERVICE_START_ORDER = ['executionClient', 'consensusClient'];
@@ -276,6 +369,8 @@ export const startNodePackage = async (packageId: NodeId) => {
 
 const startNodePackageUnlocked = async (packageId: NodeId) => {
   assertNodeStartsAllowed();
+  for (const id of getPackageOperationIds(packageId))
+    assertNoPendingOperation(id);
   const nodePackage = nodePackageStore.getNodePackage(packageId);
   if (!nodePackage)
     throw new Error(`Unable to start node package ${packageId}. Not found.`);
@@ -424,45 +519,54 @@ export const removeNodePackage = async (
   if (!nodePackage)
     throw new Error(`Unable to remove node package ${nodeId}. Node not found.`);
 
-  const serviceNodes = getPackageServiceNodes(nodePackage);
-  assertPackageOwnsServices(nodePackage, serviceNodes);
-  return withNodeOperations(
-    [nodeId, ...serviceNodes.map(({ id }) => id)],
-    async () => {
-      const records = [nodePackage, ...serviceNodes];
-      if (options.isDeleteStorage) {
-        assertExpectedStoragePaths(records, options.expectedStoragePaths);
-        for (const record of records)
-          await assertOwnedStorageCanBeDeleted(record);
-      }
+  return withNodeOperations(getPackageOperationIds(nodeId), async () => {
+    const nodePackage = nodePackageStore.getNodePackage(nodeId);
+    if (!nodePackage)
+      throw new Error(`Node package ${nodeId} is no longer installed.`);
+    const serviceNodes = getPackageServiceNodes(nodePackage);
+    assertPackageOwnsServices(nodePackage, serviceNodes);
+    const records = [nodePackage, ...serviceNodes];
+    if (options.isDeleteStorage) {
+      assertExpectedStoragePaths(records, options.expectedStoragePaths);
+      for (const record of records)
+        await assertOwnedStorageCanBeDeleted(record);
+    }
 
-      nodePackage.stoppedBy = NodeStoppedBy.user;
-      nodePackage.status = NodeStatus.stopping;
+    const removal = beginRemoval(
+      'remove-package',
+      records,
+      options.isDeleteStorage,
+    );
+    nodePackage.stoppedBy = NodeStoppedBy.user;
+    nodePackage.status = NodeStatus.stopping;
+    nodePackageStore.updateNodePackage(nodePackage);
+    try {
+      for (const node of serviceNodes) await prepareNodeForRemoval(node);
+    } catch (error) {
+      nodePackage.status = NodeStatus.errorStopping;
       nodePackageStore.updateNodePackage(nodePackage);
-      try {
-        for (const node of serviceNodes) await prepareNodeForRemoval(node);
-      } catch (error) {
-        nodePackage.status = NodeStatus.errorStopping;
-        nodePackageStore.updateNodePackage(nodePackage);
-        throw error;
-      }
-      nodePackage.lastStoppedTimestampMs = Date.now();
-      nodePackage.status = NodeStatus.stopped;
-      nodePackageStore.updateNodePackage(nodePackage);
+      throw error;
+    }
+    nodePackage.lastStoppedTimestampMs = Date.now();
+    nodePackage.status = NodeStatus.stopped;
+    nodePackageStore.updateNodePackage(nodePackage);
 
-      if (options.isDeleteStorage) {
-        await assertPodmanStorageUnused(
-          records.map(({ runtime }) => runtime.dataDir),
-        );
-        for (const record of records) await deleteOwnedStorage(record);
-      }
+    if (options.isDeleteStorage) {
+      saveJournalEntry({ ...removal, stage: 'removing-storage' });
+      await assertPodmanStorageUnused(
+        records.map(({ runtime }) => runtime.dataDir),
+      );
+      for (const record of records) await deleteOwnedStorage(record);
+    }
 
-      for (const node of serviceNodes) {
-        if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
-      }
-      return nodePackageStore.removeNodePackage(nodeId);
-    },
-  );
+    saveJournalEntry({ ...removal, stage: 'removing-records' });
+    for (const node of serviceNodes) {
+      if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
+    }
+    const removed = nodePackageStore.removeNodePackage(nodeId);
+    finishJournalEntry(nodeId);
+    return removed;
+  });
 };
 
 const getPackageServiceNodes = (nodePackage: NodePackage) =>
@@ -630,6 +734,7 @@ export const restartStandaloneClientsStoppedByShutdown = async () => {
         ({ status, stoppedBy }) =>
           status !== NodeStatus.running && stoppedBy === NodeStoppedBy.shutdown,
       )
+      .filter(({ id }) => !getJournalEntryForNode(id))
       .map(({ id }) => startNode(id)),
   );
   logRejected('restart standalone clients', results);
@@ -642,6 +747,7 @@ export const restartNodePackagesNotStoppedByUser = async () => {
       (node) =>
         node.stoppedBy !== NodeStoppedBy.user &&
         node.status !== NodeStatus.running &&
+        !getPackageOperationIds(node.id).some(getJournalEntryForNode) &&
         !(
           node.services.length > 0 &&
           node.services.every(

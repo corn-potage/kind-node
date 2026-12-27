@@ -55,6 +55,16 @@ import * as nodeStore from './state/nodes';
 import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
 import { addNotification } from './state/notifications.js';
+import {
+  type JournalEntry,
+  assertNoPendingOperation,
+  beginRemoval,
+  finishJournalEntry,
+  getJournalEntryForNode,
+  journalResourceFor,
+  matchesJournalResource,
+  saveJournalEntry,
+} from './state/operationJournal';
 
 const EMPTY_USAGE: NodeRuntime['usage'] = {
   diskGBs: [],
@@ -70,6 +80,15 @@ export const addNode = async (
 ): Promise<Node> => {
   const id = randomUUID();
   const storage = await createNodeStorage(id, storageLocation);
+  return addNodeWithStorage(id, nodeSpec, storage, initialConfigFromUser);
+};
+
+export const addNodeWithStorage = async (
+  id: NodeId,
+  nodeSpec: NodeSpecification,
+  storage: Awaited<ReturnType<typeof createNodeStorage>>,
+  initialConfigFromUser?: ConfigValuesMap,
+): Promise<Node> => {
   const { dataDir } = storage;
   const nodeRuntime: NodeRuntime = {
     ...storage,
@@ -173,8 +192,12 @@ export const startNode = async (nodeId: NodeId) => {
 };
 
 /** Caller must hold this node's operation lock. */
-export const startNodeUnlocked = async (nodeId: NodeId): Promise<Node> => {
+export const startNodeUnlocked = async (
+  nodeId: NodeId,
+  finishingUpdate = false,
+): Promise<Node> => {
   assertNodeStartsAllowed();
+  if (!finishingUpdate) assertNoPendingOperation(nodeId);
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
   if (node.status === NodeStatus.running) {
@@ -379,7 +402,10 @@ export type RemovalOptions = {
   expectedStoragePaths?: string[];
 };
 
-type StorageRecord = Pick<Node, 'id' | 'runtime'>;
+type StorageRecord = {
+  id: NodeId;
+  runtime: Pick<NodeRuntime, 'dataDir' | 'storageOwnership'>;
+};
 
 export const assertExpectedStoragePaths = (
   records: StorageRecord[],
@@ -498,13 +524,22 @@ export const removeNode = (
       assertExpectedStoragePaths([node], options.expectedStoragePaths);
       await assertOwnedStorageCanBeDeleted(node);
     }
+    const removal = beginRemoval(
+      'remove-node',
+      [node],
+      options.isDeleteStorage,
+    );
     await prepareNodeForRemoval(node);
     if (options.isDeleteStorage) {
+      saveJournalEntry({ ...removal, stage: 'removing-storage' });
       if (isDockerNode(node))
         await assertPodmanStorageUnused([node.runtime.dataDir]);
       await deleteOwnedStorage(node);
     }
-    return nodeStore.removeNode(nodeId);
+    saveJournalEntry({ ...removal, stage: 'removing-records' });
+    const removed = nodeStore.removeNode(nodeId);
+    finishJournalEntry(nodeId);
+    return removed;
   });
 };
 
@@ -554,10 +589,67 @@ const compareSpecsAndUpdate = (
  * @param nodeId
  * @param newSpec
  */
+export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
+  const pending = getJournalEntryForNode(nodeId);
+  const node = nodeStore.getNode(nodeId);
+  if (
+    pending?.kind === 'update-client' &&
+    node &&
+    matchesJournalResource(node, pending.resources[0])
+  ) {
+    return Promise.resolve(node.spec);
+  }
+  return getCheckForControllerUpdate(nodeId);
+};
+
 export const applyNodeUpdate = (nodeId: NodeId): Promise<boolean> =>
-  withNodeOperations([nodeId], () => applyNodeUpdateUnlocked(nodeId));
+  withNodeOperations([nodeId], async () => {
+    try {
+      return await applyNodeUpdateUnlocked(nodeId);
+    } catch (error) {
+      const node = nodeStore.getNode(nodeId);
+      if (node && getJournalEntryForNode(nodeId)?.kind === 'update-client') {
+        nodeStore.updateNode({ ...node, updateAvailable: true });
+        addNotification(
+          NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
+          node.spec.displayName,
+        );
+      }
+      throw error;
+    }
+  });
 
 const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
+  assertNodeStartsAllowed();
+  const current = getNode(nodeId);
+  const pending = getJournalEntryForNode(nodeId);
+  if (
+    pending?.kind === 'update-client' &&
+    matchesJournalResource(current, pending.resources[0]) &&
+    current.spec.version === pending.targetVersion
+  ) {
+    // The new config was saved. Retry the intended restart without downgrading.
+    if (
+      pending.restart &&
+      current.stoppedBy !== NodeStoppedBy.user &&
+      current.status !== NodeStatus.running
+    ) {
+      await startNodeUnlocked(nodeId, true);
+    }
+    if (current.updateAvailable) {
+      const updated = nodeStore.getNode(nodeId);
+      nodeStore.updateNode({ ...updated, updateAvailable: false });
+    }
+    finishJournalEntry(nodeId);
+    return true;
+  }
+  if (
+    pending &&
+    (pending.kind !== 'update-client' ||
+      !matchesJournalResource(current, pending.resources[0]))
+  ) {
+    assertNoPendingOperation(nodeId);
+  }
   // todo: could put this check after stopping?
   const newSpec = await getCheckForControllerUpdate(nodeId);
   let node = getNode(nodeId);
@@ -569,7 +661,27 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
-  const isRunningBeforeUpdate = node.status === NodeStatus.running;
+  if (
+    pending?.kind === 'update-client' &&
+    pending.targetVersion !== newSpec.version
+  ) {
+    throw new Error(
+      'The available update changed since the interrupted attempt.',
+    );
+  }
+  const isRunningBeforeUpdate =
+    pending?.kind === 'update-client'
+      ? pending.restart
+      : node.status === NodeStatus.running;
+  const update: JournalEntry = {
+    kind: 'update-client',
+    stage: 'updating',
+    id: nodeId,
+    resources: [journalResourceFor(node)],
+    targetVersion: newSpec.version,
+    restart: isRunningBeforeUpdate,
+  };
+  saveJournalEntry(update);
   if (node.status !== NodeStatus.stopped) {
     try {
       await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
@@ -604,16 +716,13 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     node.status = NodeStatus.stopped;
   }
   nodeStore.updateNode(node);
-
-  // Successful update notification
+  saveJournalEntry({ ...update, stage: 'configured' });
+  if (isRunningBeforeUpdate) await startNodeUnlocked(nodeId, true);
+  finishJournalEntry(nodeId);
   addNotification(
     NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
     node.spec.displayName,
   );
-
-  if (isRunningBeforeUpdate) {
-    await startNodeUnlocked(nodeId);
-  }
 
   return true;
 };

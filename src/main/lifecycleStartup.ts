@@ -7,6 +7,7 @@ import {
   restartStandaloneClientsStoppedByShutdown,
 } from './nodePackageManager';
 import { reconcileNodePackages } from './nodePackageStatus';
+import { recoverNodeOperations } from './operationRecovery';
 import { prepareContainerRuntime, startMonitoring } from './podman/podman';
 
 /**
@@ -18,6 +19,8 @@ import { prepareContainerRuntime, startMonitoring } from './podman/podman';
 export const reconcileAndRestartNodes = async () => {
   if (areNodeStartsBlocked()) return false;
   const isRuntimeReady = await prepareContainerRuntime();
+  if (areNodeStartsBlocked()) return false;
+  await recoverNodeOperations(isRuntimeReady);
   if (areNodeStartsBlocked()) return false;
   await reconcileNodes(isRuntimeReady);
   if (areNodeStartsBlocked()) return false;

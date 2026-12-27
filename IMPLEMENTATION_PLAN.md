@@ -210,7 +210,19 @@ must preserve user data and avoid duplicate resources or partial starts.
 - Mocked checks cover concurrent quit requests, timeouts, update failures,
   and wake while managed clients are still stopping. Verify actual quit,
   update and power events with Podman on supported platforms before marking
-  the follow-up complete. Crash recovery via an operation journal is pending.
+  the follow-up complete.
+- The operation journal checkpoints package setup, node and package
+  removal, and client spec updates before writing state or touching node
+  storage. Startup checks unfinished entries before automatic restarts.
+  It can roll back unpublished setup with verified ownership and no
+  container mounts, or finish removing records after verified cleanup.
+  Interrupted storage deletion requires fresh confirmation. Interrupted
+  client updates stay paused until retried unless the new config was
+  saved and no restart was required.
+- Tests use temporary folders and mock Podman and state. Actual process
+  interruption on Linux and macOS still needs runtime verification.
+  Future storage migrations and image-version compatibility checks
+  will use the journal when those operations are implemented.
 
 - Built on the Phase 1 branch (`e08c659`, PR #8, still open). Checked on
   Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing

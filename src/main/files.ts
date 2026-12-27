@@ -59,12 +59,13 @@ export const doesFileOrDirExist = async (
 export const createNodeStorage = async (
   ownerId: NodeId,
   storageLocation?: string,
+  onPlanned?: (dataDir: string) => void,
 ) => {
   const parentPath = storageLocation ?? getNodesDirPath();
   if (parentPath === getNodesDirPath()) {
     await checkAndOrCreateDir(parentPath);
   }
-  return createManagedStorage(ownerId, parentPath);
+  return createManagedStorage(ownerId, parentPath, onPlanned);
 };
 
 type NodeStorage = Pick<NodeRuntime, 'dataDir' | 'storageOwnership'>;
@@ -76,18 +77,17 @@ const getProtectedStoragePaths = () => [
   getNodesDirPath(),
 ];
 
-export const assertNodeStorageCanBeDeleted = async (
+export const assertNodeStorageCanBeDeleted = (
   ownerId: NodeId,
   runtime: NodeStorage,
   otherStoragePaths: string[] = [],
-) => {
-  await inspectManagedStorage(
+) =>
+  inspectManagedStorage(
     ownerId,
     runtime,
     getProtectedStoragePaths(),
     otherStoragePaths,
   );
-};
 
 export const deleteNodeStorageDirectory = (
   ownerId: NodeId,

@@ -12,6 +12,8 @@ import {
 } from '../../main/containerEvents';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import {
+  applyNodeUpdate,
+  getNodeUpdateForDisplay,
   startNode,
   stopNode,
   updateNodeSettings,
@@ -34,6 +36,12 @@ import {
 import { removePodmanNodeForStorage } from '../../main/podman/removal';
 import { initialize as initializePower } from '../../main/power';
 import { addNotification } from '../../main/state/notifications';
+import {
+  finishJournalEntry,
+  getJournalEntries,
+  journalResourceFor,
+  saveJournalEntry,
+} from '../../main/state/operationJournal';
 
 const { nodes, packages } = vi.hoisted(() => ({
   nodes: new Map<string, Node>(),
@@ -91,6 +99,16 @@ vi.mock('electron', async () => {
       isOnBatteryPower: () => false,
       onBatteryPower: false,
     }),
+  };
+});
+vi.mock('../../main/state/store', () => {
+  const values = new Map<string, unknown>();
+  return {
+    default: {
+      get: (key: string) => structuredClone(values.get(key)),
+      set: (key: string, value: unknown) =>
+        values.set(key, structuredClone(value)),
+    },
   };
 });
 vi.mock('../../main/logger', () => ({
@@ -188,6 +206,7 @@ const deferred = <T = void>() => {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 beforeEach(() => {
+  for (const { id } of getJournalEntries()) finishJournalEntry(id);
   nodes.clear();
   packages.clear();
   vi.resetAllMocks();
@@ -571,6 +590,39 @@ describe('deriveNodePackageStatus', () => {
 });
 
 describe('launch', () => {
+  test('skips automatic package start after an interrupted update and supports an explicit retry', async () => {
+    createPackage();
+    const node = nodes.get('geth') as Node;
+    node.spec.version = '2.0.0';
+    saveJournalEntry({
+      id: node.id,
+      kind: 'update-client',
+      stage: 'configured',
+      resources: [journalResourceFor(node)],
+      targetVersion: node.spec.version,
+      restart: true,
+    });
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockResolvedValue({
+      State: { Running: false },
+    });
+
+    await reconcileAndRestartNodes();
+    expect(startPodmanNode).not.toHaveBeenCalled();
+    await expect(startNodePackage('ethereum')).rejects.toThrow('interrupted');
+    await expect(getNodeUpdateForDisplay(node.id)).resolves.toMatchObject({
+      version: '2.0.0',
+    });
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
+
+    expect(startPodmanNode).toHaveBeenCalledOnce();
+    expect(nodes.get(node.id)).toMatchObject({
+      status: NodeStatus.running,
+      updateAvailable: false,
+    });
+    expect(getJournalEntries()).toEqual([]);
+  });
+
   const runningContainers = (ids: string[]) =>
     vi.mocked(getContainerDetails).mockImplementation(async ([id]) => {
       if (id === 'missing-container') throw new Error('no such container');

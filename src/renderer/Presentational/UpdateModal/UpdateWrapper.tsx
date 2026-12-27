@@ -40,9 +40,14 @@ const UpdateWrapper = ({
 
   const handleUpdate = async () => {
     setIsUpdating(true);
-    await electron.applyNodeUpdate(nodeOverview.nodeId);
-    setIsUpdating(false);
-    setUpdateStatus('successfullyUpdated');
+    try {
+      if (await electron.applyNodeUpdate(nodeOverview.nodeId))
+        setUpdateStatus('successfullyUpdated');
+    } catch (error) {
+      console.error('Unable to apply the client update.', error);
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   return (

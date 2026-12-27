@@ -86,6 +86,12 @@ export const removePodmanNodeForStorage = async (node: Node) => {
   }
 };
 
+export const assertPodmanNodeRemoved = async (node: Node) => {
+  if ((await getMatchingContainerIds(node)).length) {
+    throw new Error('Podman still lists a container for this node.');
+  }
+};
+
 const containsPath = (parent: string, child: string) => {
   const relative = path.relative(parent, child);
   return (

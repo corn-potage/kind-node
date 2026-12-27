@@ -9,10 +9,9 @@ import {
   nativeTheme,
   screen,
 } from 'electron';
-import { NodeStoppedBy } from '../common/node.js';
+import { applicationLifecycle } from './applicationLifecycle';
 import logger from './logger';
-import { createWindow, fullQuit, getMainWindow } from './main';
-import { stopAllNodePackages } from './nodePackageManager.js';
+import { createWindow, getMainWindow } from './main';
 import { isLinux, isMac, isWindows } from './platform';
 import { getPodmanDetails } from './podman/details.js';
 import { getKindNodeMachine, stopMachineIfCreated } from './podman/machine';
@@ -85,9 +84,7 @@ export const setTrayMenu = () => {
           .then(async (result) => {
             if (result.response === 0) {
               // The 'Yes' button is at index 0
-              await stopAllNodePackages(NodeStoppedBy.shutdown);
-              await stopMachineIfCreated();
-              fullQuit(); // app no longer runs in the background
+              await applicationLifecycle.requestQuit();
             }
             // Do nothing if the user selects 'No'
           })
@@ -260,9 +257,7 @@ function createCustomTrayWindow() {
       .then(async (result) => {
         if (result.response === 0) {
           // The 'Yes' button is at index 0
-          await stopAllNodePackages(NodeStoppedBy.shutdown);
-          await stopMachineIfCreated();
-          fullQuit(); // app no longer runs in the background
+          await applicationLifecycle.requestQuit();
         }
         // Do nothing if the user selects 'No'
       })

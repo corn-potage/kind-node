@@ -39,9 +39,13 @@ const dailyNodeUpdateCheck = new CronJob(CRON_ONCE_A_DAY, async () => {
   logger.info('End cron dailyNodeUpdateCheck.');
 });
 
+let initialRunningTimeUpdate: ReturnType<typeof setTimeout>;
+
 export const onExit = () => {
   // Stop cron jobs on app exit
+  clearTimeout(initialRunningTimeUpdate);
   hourlyNodesNodesLastRunningTimeJob.stop();
+  dailyNodeUpdateCheck.stop();
 };
 
 export const initialize = () => {
@@ -49,7 +53,7 @@ export const initialize = () => {
   hourlyNodesNodesLastRunningTimeJob.start();
   dailyNodeUpdateCheck.start();
   // Wait 30 seconds for front end to load
-  setTimeout(() => {
+  initialRunningTimeUpdate = setTimeout(() => {
     updateNodesLastRunningTimeFunc();
   }, 30000); // 30 seconds
 };

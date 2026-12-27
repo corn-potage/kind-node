@@ -5,6 +5,21 @@ import type { NodeId } from '../common/node';
  * Each entry settles when that operation finishes and never rejects.
  */
 const queueTails = new Map<NodeId, Promise<void>>();
+let nodeStartsBlocked = false;
+
+export const setNodeStartsBlocked = (blocked: boolean) => {
+  nodeStartsBlocked = blocked;
+};
+
+export const areNodeStartsBlocked = () => nodeStartsBlocked;
+
+export const assertNodeStartsAllowed = () => {
+  if (nodeStartsBlocked) {
+    throw new Error(
+      'KindNode is suspending or shutting down. Try again when it is available.',
+    );
+  }
+};
 
 /**
  * Runs `operation` once no earlier operation holds any of `nodeIds`.

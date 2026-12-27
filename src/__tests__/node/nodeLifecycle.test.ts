@@ -466,9 +466,9 @@ describe('stopping a node package', () => {
   test('stopping all packages continues past a failure', async () => {
     createPackage(NodeStatus.running);
     vi.mocked(stopPodmanNode).mockRejectedValue(new Error('timeout'));
-    await expect(
-      stopAllNodePackages(NodeStoppedBy.shutdown),
-    ).resolves.toBeUndefined();
+    await expect(stopAllNodePackages(NodeStoppedBy.shutdown)).resolves.toBe(
+      false,
+    );
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStopping);
   });
 
@@ -665,23 +665,30 @@ describe('launch', () => {
 
 test('a powerMonitor resume waits for suspend to finish before restarting clients', async () => {
   createPackage(NodeStatus.running);
+  createNode('reth', NodeStatus.running);
   const stop = deferred<true>();
   vi.mocked(stopPodmanNode).mockReturnValue(stop.promise);
   vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
   vi.mocked(getContainerDetails)
     .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } })
     .mockResolvedValueOnce({ State: { Running: false } });
   initializePower();
 
   powerMonitor.emit('suspend');
+  const startDuringSuspend = expect(
+    startNodePackage('ethereum'),
+  ).rejects.toThrow('suspending or shutting down');
   powerMonitor.emit('resume');
-  await vi.waitFor(() => expect(stopPodmanNode).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(stopPodmanNode).toHaveBeenCalledTimes(3));
   expect(prepareContainerRuntime).not.toHaveBeenCalled();
 
   stop.resolve(true);
+  await startDuringSuspend;
   await vi.waitFor(() => {
-    expect(startPodmanNode).toHaveBeenCalledTimes(2);
+    expect(startPodmanNode).toHaveBeenCalledTimes(3);
     expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+    expect(nodes.get('reth')?.status).toBe(NodeStatus.running);
   });
 });
 

@@ -2,8 +2,8 @@ import sleep from 'await-sleep';
 import { type BrowserWindow, app, dialog } from 'electron';
 import { autoUpdateLogger } from './logger';
 
+import { applicationLifecycle } from './applicationLifecycle';
 import i18nMain from './i18nMain';
-import { setFullQuitForNextQuit } from './main';
 import { autoUpdater } from './nn-auto-updater/main';
 // import { getSetIsPreReleaseUpdatesEnabled } from './state/settings';
 
@@ -56,14 +56,9 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
         .then(async (buttonIndex) => {
           if (buttonIndex.response === 0) {
             logger.info('update accepted by user. quit and install.');
-            // todo: tell main that full quit incoming
-            setFullQuitForNextQuit(true);
-            autoUpdater.quitAndInstall();
-            dialog.showMessageBox(browserWindow, {
-              type: 'info',
-              title: t('UpdateAvailable'),
-              message: t('DownloadingUpdate'),
-            });
+            await applicationLifecycle.requestQuit(() =>
+              autoUpdater.quitAndInstall(),
+            );
           } else {
             logger.info(
               'update denied by user. install will take place on next quit.',
@@ -71,7 +66,13 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
           }
         })
         .catch((err) => {
-          console.error('error in update available dialog: ', err);
+          logger.error('Unable to install the app update.', err);
+          dialog.showErrorBox(
+            t('ErrorUpdating'),
+            t('UnableToInstallUpdate', {
+              downloadLink: 'https://github.com/corn-potage/kind-node/releases',
+            }),
+          );
         });
       // autoUpdater.quitAndInstall();
     } catch (err) {

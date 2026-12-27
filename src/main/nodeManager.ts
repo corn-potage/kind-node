@@ -29,7 +29,11 @@ import {
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
-import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
+import {
+  assertNodeStartsAllowed,
+  isNodeOperationPending,
+  withNodeOperations,
+} from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import {
   createRunCommand,
@@ -170,6 +174,7 @@ export const startNode = async (nodeId: NodeId) => {
 
 /** Caller must hold this node's operation lock. */
 export const startNodeUnlocked = async (nodeId: NodeId): Promise<Node> => {
+  assertNodeStartsAllowed();
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
   if (node.status === NodeStatus.running) {

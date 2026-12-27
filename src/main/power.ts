@@ -1,12 +1,10 @@
 import { powerMonitor, powerSaveBlocker } from 'electron';
 
-import { onResume as reconcileAndRestartNodes } from './lifecycleStartup';
+import { applicationLifecycle } from './applicationLifecycle';
 // import { getIsStartOnLogin, watchIsStartOnLogin } from './state/store';
 import logger from './logger';
-import { onShutDown as shutdownNodes } from './nodePackageManager';
 
 let id: number | undefined;
-let suspendShutdown: Promise<void> | undefined;
 export const dontSuspendSystem = () => {
   // "Block the system from entering low-power (sleep) mode."
   if (id === undefined) {
@@ -23,17 +21,19 @@ export const allowSuspendSystem = () => {
 
 export const onShutdown = () => {
   logger.info("powerMonitor.on('shutdown'). Shutting down nodes.");
-  void shutdownNodes();
+  void applicationLifecycle
+    .requestQuit()
+    .catch((error) =>
+      logger.error('Unable to quit for system shutdown.', error),
+    );
 };
 export const onSuspend = () => {
   logger.info("powerMonitor.on('suspend'). Shutting down nodes.");
-  suspendShutdown = shutdownNodes();
+  void applicationLifecycle.suspend();
 };
-export const onResume = async () => {
+export const onResume = () => {
   logger.info('onResume: Starting Podman and previously running nodes.');
-  // A quick wake can arrive while the suspend handler is still stopping nodes.
-  await suspendShutdown;
-  await reconcileAndRestartNodes();
+  return applicationLifecycle.resume();
 };
 
 export const initialize = () => {
@@ -44,16 +44,16 @@ export const initialize = () => {
   // Electron 26+ has a bug where these have to be set AFTER
   //  app.whenReady()
   // https://github.com/electron/electron/issues/40694
-  powerMonitor.on('shutdown', () => {
+  powerMonitor.on('shutdown', (event?: { preventDefault: () => void }) => {
+    // Electron documents this event argument, but its types omit it.
+    event?.preventDefault();
     onShutdown();
   });
   powerMonitor.on('suspend', () => {
     onSuspend();
   });
   powerMonitor.on('resume', () => {
-    void onResume().catch((error) =>
-      logger.error('Unable to restart nodes after resume.', error),
-    );
+    void onResume();
   });
   powerMonitor.on('on-battery', () => {
     logger.info('PowerChange: On battery!');

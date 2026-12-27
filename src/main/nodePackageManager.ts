@@ -11,6 +11,7 @@ import {
   NodeStatus,
   NodeStoppedBy,
   createNodePackage,
+  isDockerNode,
 } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
 import {
@@ -31,10 +32,11 @@ import {
   getErrorMessage,
   notifyOperationFailed,
   prepareNodeForRemoval,
+  startNode,
   startNodeUnlocked,
   stopNodeUnlocked,
 } from './nodeManager';
-import { withNodeOperations } from './nodeOperations';
+import { assertNodeStartsAllowed, withNodeOperations } from './nodeOperations';
 import {
   deriveNodePackageStatus,
   getServiceStatuses,
@@ -273,6 +275,7 @@ export const startNodePackage = async (packageId: NodeId) => {
 };
 
 const startNodePackageUnlocked = async (packageId: NodeId) => {
+  assertNodeStartsAllowed();
   const nodePackage = nodePackageStore.getNodePackage(packageId);
   if (!nodePackage)
     throw new Error(`Unable to start node package ${packageId}. Not found.`);
@@ -574,12 +577,62 @@ export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
     ),
   );
   logRejected('stopAllNodePackages', results);
+  return results.every(({ status }) => status === 'fulfilled');
 };
 
-// Stop all running nodes to prevent unclean shutdowns
-//  and mark them as stopped by a shutdown
-export const onShutDown = () => {
-  return stopAllNodePackages(NodeStoppedBy.shutdown);
+const getStandaloneContainerNodes = () => {
+  const packageServiceIds = new Set(
+    nodePackageStore
+      .getNodePackages()
+      .flatMap(({ services }) => services.map(({ node }) => node.id)),
+  );
+  return nodeStore
+    .getNodes()
+    .filter(
+      (node) => node && isDockerNode(node) && !packageServiceIds.has(node.id),
+    );
+};
+
+export const stopClientsForShutdown = async () => {
+  const [packagesStopped, standaloneResults] = await Promise.all([
+    stopAllNodePackages(NodeStoppedBy.shutdown),
+    Promise.allSettled(
+      getStandaloneContainerNodes().map(({ id }) =>
+        withNodeOperations([id], async () => {
+          const node = nodeStore.getNode(id);
+          if (
+            node?.status === NodeStatus.running ||
+            node?.status === NodeStatus.errorStopping ||
+            node?.status === NodeStatus.errorRunning
+          ) {
+            await stopNodeUnlocked(
+              id,
+              node.stoppedBy === NodeStoppedBy.user
+                ? NodeStoppedBy.user
+                : NodeStoppedBy.shutdown,
+            );
+          }
+        }),
+      ),
+    ),
+  ]);
+  logRejected('stop standalone clients', standaloneResults);
+  return (
+    packagesStopped &&
+    standaloneResults.every(({ status }) => status === 'fulfilled')
+  );
+};
+
+export const restartStandaloneClientsStoppedByShutdown = async () => {
+  const results = await Promise.allSettled(
+    getStandaloneContainerNodes()
+      .filter(
+        ({ status, stoppedBy }) =>
+          status !== NodeStatus.running && stoppedBy === NodeStoppedBy.shutdown,
+      )
+      .map(({ id }) => startNode(id)),
+  );
+  logRejected('restart standalone clients', results);
 };
 
 export const restartNodePackagesNotStoppedByUser = async () => {

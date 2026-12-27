@@ -200,6 +200,18 @@ must preserve user data and avoid duplicate resources or partial starts.
 
 ### Phase 2 verification
 
+- The application lifecycle coordinator now handles tray quit, process
+  signals, system shutdown, suspend/resume and the app installer handoff.
+  Full quit and update preparation have a 30-second budget. Full quit
+  skips VM shutdown when client stops cannot be confirmed. App updates
+  require confirmed client stops and leave the runtime available for the
+  updated app. Suspend leaves the runtime in place and resume waits for
+  pending stop work before restarting eligible clients.
+- Mocked checks cover concurrent quit requests, timeouts, update failures,
+  and wake while managed clients are still stopping. Verify actual quit,
+  update and power events with Podman on supported platforms before marking
+  the follow-up complete. Crash recovery via an operation journal is pending.
+
 - Built on the Phase 1 branch (`e08c659`, PR #8, still open). Checked on
   Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing
   warning), 110 passing unit tests (one skipped), the type check baseline (114

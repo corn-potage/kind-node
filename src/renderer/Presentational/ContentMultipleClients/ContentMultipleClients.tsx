@@ -158,11 +158,7 @@ const ContentMultipleClients = (props: {
     (clientId: string | undefined) => {
       console.log('ContentMultipleClients client on click!', clientId);
       dispatch(updateSelectedNodeId(clientId));
-      // Added a delay to navigate because NodeScreen can't handle a
-      // node change properly here after NodeScreen renders
-      setTimeout(() => {
-        navigate('/main/node');
-      }, 500);
+      navigate('/main/node');
     },
     [dispatch, navigate],
   );

@@ -194,9 +194,8 @@ export const createWindow = async () => {
  */
 
 app.on('window-all-closed', () => {
-  // Respect the OSX convention of having the application in memory even
-  // after all windows have been closed
-  if (process.platform !== 'darwin') {
+  // Keep servicing the tray and nodes when the main window closes.
+  if (process.env.NODE_ENV === 'development' && process.platform !== 'darwin') {
     requestFullQuit();
   }
 });

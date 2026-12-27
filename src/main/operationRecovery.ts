@@ -12,6 +12,7 @@ import { addNotification } from './state/notifications';
 import {
   type JournalEntry,
   finishJournalEntry,
+  getDamagedJournalScope,
   getJournalEntries,
   getJournalEntryForNode,
   matchesJournalResource,
@@ -72,6 +73,17 @@ const finishRemoval = async (
 };
 
 export const recoverNodeOperations = async (isRuntimeReady: boolean) => {
+  const damaged = getDamagedJournalScope();
+  if (damaged.unknownScope || damaged.ids.length) {
+    const affected = damaged.unknownScope
+      ? 'The affected nodes could not be identified'
+      : `Affected node IDs: ${damaged.ids.join(', ')}`;
+    logger.error(
+      `The node operation journal contains unreadable entries. ${affected}.`,
+    );
+    addNotification(NOTIFICATIONS.WARNING.NODE_OPERATION_JOURNAL_DAMAGED);
+  }
+  if (damaged.unknownScope) return;
   for (const entry of getJournalEntries()) {
     const ids = entry.resources.map(({ id }) => id);
     if (ids.some(isNodeOperationPending)) continue;

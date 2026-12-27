@@ -51,7 +51,7 @@ import {
   assertNoPendingOperation,
   beginRemoval,
   finishJournalEntry,
-  getJournalEntryForNode,
+  hasPendingJournalOperation,
   matchesJournalResource,
   saveJournalEntry,
 } from './state/operationJournal';
@@ -353,10 +353,13 @@ const recordPackageFailure = (
  * the package or its services. The package only reports running when all of
  * its services run; otherwise the failure is recorded and the promise rejects.
  */
-export const startNodePackage = async (packageId: NodeId) => {
+export const startNodePackage = async (
+  packageId: NodeId,
+  automatic = false,
+) => {
   try {
     return await withNodeOperations(getPackageOperationIds(packageId), () =>
-      startNodePackageUnlocked(packageId),
+      startNodePackageUnlocked(packageId, automatic),
     );
   } catch (error) {
     notifyOperationFailed(
@@ -367,13 +370,25 @@ export const startNodePackage = async (packageId: NodeId) => {
   }
 };
 
-const startNodePackageUnlocked = async (packageId: NodeId) => {
+const startNodePackageUnlocked = async (
+  packageId: NodeId,
+  automatic: boolean,
+) => {
   assertNodeStartsAllowed();
   for (const id of getPackageOperationIds(packageId))
     assertNoPendingOperation(id);
   const nodePackage = nodePackageStore.getNodePackage(packageId);
   if (!nodePackage)
     throw new Error(`Unable to start node package ${packageId}. Not found.`);
+  if (automatic && nodePackage.stoppedBy === NodeStoppedBy.user)
+    return nodePackage;
+
+  const servicesToStart = getServicesInStartOrder(nodePackage).filter(
+    ({ node }) =>
+      !automatic ||
+      nodeStore.getNode(node.id)?.stoppedBy !== NodeStoppedBy.user,
+  );
+  if (automatic && servicesToStart.length === 0) return nodePackage;
 
   logger.info(`Starting node package ${JSON.stringify(nodePackage)}`);
   nodePackage.status = NodeStatus.starting;
@@ -381,7 +396,7 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
   nodePackage.stoppedBy = undefined;
   nodePackageStore.updateNodePackage(nodePackage);
 
-  for (const service of getServicesInStartOrder(nodePackage)) {
+  for (const service of servicesToStart) {
     try {
       await startNodeUnlocked(service.node.id);
     } catch (error) {
@@ -423,10 +438,10 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
   );
 
   const statuses = getServiceStatuses(nodePackage);
-  if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {
-    const notRunning = nodePackage.services.find(
-      (_service, index) => statuses[index] !== NodeStatus.running,
-    );
+  const notRunning = servicesToStart.find(
+    ({ node }) => nodeStore.getNode(node.id)?.status !== NodeStatus.running,
+  );
+  if (notRunning || servicesToStart.length === 0) {
     const error = new Error(
       `${notRunning?.serviceName ?? 'A service'} stopped while the node was starting.`,
     );
@@ -440,7 +455,8 @@ const startNodePackageUnlocked = async (packageId: NodeId) => {
 
   const startedPackage =
     nodePackageStore.getNodePackage(packageId) ?? nodePackage;
-  startedPackage.status = NodeStatus.running;
+  startedPackage.status =
+    deriveNodePackageStatus(statuses) ?? NodeStatus.errorRunning;
   startedPackage.lastError = undefined;
   nodePackageStore.updateNodePackage(startedPackage);
   setLastRunningTime(packageId, 'node');
@@ -650,6 +666,16 @@ const logRejected = (
 };
 
 /** Stops packages that may still have running services, even after a failure. */
+const mayNeedShutdown = (status: NodeStatus | undefined) =>
+  status === NodeStatus.running ||
+  status === NodeStatus.errorRunning ||
+  status === NodeStatus.errorStopping ||
+  status === NodeStatus.unknown ||
+  status === NodeStatus.starting ||
+  status === NodeStatus.stopping ||
+  status === NodeStatus.updating ||
+  status === NodeStatus.removing;
+
 export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
   const results = await Promise.allSettled(
     nodePackageStore.getNodePackages().map(({ id }) =>
@@ -659,10 +685,8 @@ export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
         if (!nodePackage) return;
         const statuses = getServiceStatuses(nodePackage);
         if (
-          nodePackage.status !== NodeStatus.running &&
-          nodePackage.status !== NodeStatus.errorRunning &&
-          !statuses.includes(NodeStatus.running) &&
-          !statuses.includes(NodeStatus.errorStopping)
+          !mayNeedShutdown(nodePackage.status) &&
+          !statuses.some(mayNeedShutdown)
         ) {
           return;
         }
@@ -704,17 +728,8 @@ export const stopClientsForShutdown = async () => {
       getStandaloneContainerNodes().map(({ id }) =>
         withNodeOperations([id], async () => {
           const node = nodeStore.getNode(id);
-          if (
-            node?.status === NodeStatus.running ||
-            node?.status === NodeStatus.errorStopping ||
-            node?.status === NodeStatus.errorRunning
-          ) {
-            await stopNodeUnlocked(
-              id,
-              node.stoppedBy === NodeStoppedBy.user
-                ? NodeStoppedBy.user
-                : NodeStoppedBy.shutdown,
-            );
+          if (node && mayNeedShutdown(node.status)) {
+            await stopNodeUnlocked(id, NodeStoppedBy.shutdown);
           }
         }),
       ),
@@ -734,7 +749,7 @@ export const restartStandaloneClientsStoppedByShutdown = async () => {
         ({ status, stoppedBy }) =>
           status !== NodeStatus.running && stoppedBy === NodeStoppedBy.shutdown,
       )
-      .filter(({ id }) => !getJournalEntryForNode(id))
+      .filter(({ id }) => !hasPendingJournalOperation(id))
       .map(({ id }) => startNode(id)),
   );
   logRejected('restart standalone clients', results);
@@ -747,7 +762,7 @@ export const restartNodePackagesNotStoppedByUser = async () => {
       (node) =>
         node.stoppedBy !== NodeStoppedBy.user &&
         node.status !== NodeStatus.running &&
-        !getPackageOperationIds(node.id).some(getJournalEntryForNode) &&
+        !getPackageOperationIds(node.id).some(hasPendingJournalOperation) &&
         !(
           node.services.length > 0 &&
           node.services.every(
@@ -764,7 +779,7 @@ export const restartNodePackagesNotStoppedByUser = async () => {
     );
   }
   const results = await Promise.allSettled(
-    nodesToRestart.map(({ id }) => startNodePackage(id)),
+    nodesToRestart.map(({ id }) => startNodePackage(id, true)),
   );
   logRejected('restartNodePackagesNotStoppedByUser', results);
 };

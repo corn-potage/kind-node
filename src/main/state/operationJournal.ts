@@ -2,6 +2,7 @@ import type { NodeId, NodeRuntime } from '../../common/node';
 import store from './store';
 
 const KEY = 'operationJournalV1';
+const QUARANTINE_KEY = 'damagedOperationJournalV1';
 type Ownership = NonNullable<NodeRuntime['storageOwnership']>;
 
 export type JournalResource = {
@@ -29,13 +30,15 @@ export type JournalEntry = Operation & {
   resources: JournalResource[];
 };
 
+const isNodeId = (id: unknown): id is NodeId =>
+  typeof id === 'string' && /^[\w-]+$/.test(id);
+
 const isResource = (value: unknown): value is JournalResource => {
   if (!value || typeof value !== 'object') return false;
   const resource = value as JournalResource;
   const ownership = resource.storageOwnership;
   return (
-    typeof resource.id === 'string' &&
-    /^[\w-]+$/.test(resource.id) &&
+    isNodeId(resource.id) &&
     (resource.dataDir === undefined || typeof resource.dataDir === 'string') &&
     (ownership === undefined ||
       (typeof resource.dataDir === 'string' &&
@@ -80,43 +83,143 @@ const isEntry = (value: unknown): value is JournalEntry => {
   }
 };
 
-export const getJournalEntries = (): JournalEntry[] => {
-  const entries: unknown = store.get(KEY);
-  if (entries === undefined) return [];
-  if (
-    !Array.isArray(entries) ||
-    !entries.every(isEntry) ||
-    new Set(entries.flatMap(({ resources }) => resources.map(({ id }) => id)))
-      .size !==
-      entries.reduce((count, { resources }) => count + resources.length, 0)
-  ) {
-    throw new Error('The node operation journal could not be read safely.');
-  }
-  return entries;
+const readResourceIds = (value: unknown): NodeId[] => {
+  if (!value || typeof value !== 'object') return [];
+  const { id, resources } = value as { id?: unknown; resources?: unknown };
+  return [
+    ...new Set(
+      [
+        id,
+        ...(Array.isArray(resources)
+          ? resources.map((resource) => resource?.id)
+          : []),
+      ].filter(isNodeId),
+    ),
+  ];
 };
 
-export const getJournalEntryForNode = (id: NodeId) =>
-  getJournalEntries().find(({ resources }) =>
+const readJournal = () => {
+  const raw: unknown = store.get(KEY);
+  const records: unknown[] =
+    raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+  const ids = records.map(readResourceIds);
+  const counts = new Map<NodeId, number>();
+  for (const resourceIds of ids) {
+    for (const id of resourceIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const entries: JournalEntry[] = [];
+  const damaged: { record: unknown; ids: NodeId[] }[] = [];
+  for (const [index, record] of records.entries()) {
+    const resourceIds = ids[index];
+    if (
+      Array.isArray(raw) &&
+      isEntry(record) &&
+      resourceIds.every((id) => counts.get(id) === 1)
+    ) {
+      entries.push(record);
+    } else {
+      damaged.push({ record, ids: resourceIds });
+    }
+  }
+  return {
+    entries,
+    damaged,
+    unknownScope:
+      (raw !== undefined && !Array.isArray(raw)) ||
+      damaged.some(({ ids }) => ids.length === 0),
+  };
+};
+
+export const getJournalEntries = () => readJournal().entries;
+
+export const getDamagedJournalScope = () => {
+  const { damaged, unknownScope } = readJournal();
+  return { ids: [...new Set(damaged.flatMap(({ ids }) => ids))], unknownScope };
+};
+
+const journalIssueMessage =
+  'KindNode could not safely read a saved operation for this node. Check the recovery notification and app log.';
+
+export const getJournalEntryForNode = (id: NodeId) => {
+  const { entries, unknownScope } = readJournal();
+  if (unknownScope) return undefined;
+  return entries.find(({ resources }) =>
     resources.some((resource) => resource.id === id),
   );
+};
+
+export const hasPendingJournalOperation = (id: NodeId) => {
+  const { entries, damaged, unknownScope } = readJournal();
+  return (
+    unknownScope ||
+    damaged.some((entry) => entry.ids.includes(id)) ||
+    entries.some(({ resources }) =>
+      resources.some((resource) => resource.id === id),
+    )
+  );
+};
 
 export const saveJournalEntry = (entry: JournalEntry) => {
-  const other = getJournalEntries().filter(({ id }) => id !== entry.id);
+  const { entries, damaged, unknownScope } = readJournal();
+  if (!isEntry(entry))
+    throw new Error('Cannot record an invalid node operation.');
   const ids = new Set(entry.resources.map(({ id }) => id));
+  const keepDataRemoval =
+    (entry.kind === 'remove-package' || entry.kind === 'remove-node') &&
+    !entry.deleteStorage &&
+    entry.stage === 'stopping';
+  const overlapping = damaged.filter((record) =>
+    record.ids.some((id) => ids.has(id)),
+  );
   if (
-    !isEntry(entry) ||
-    other.some(({ resources }) => resources.some(({ id }) => ids.has(id)))
+    unknownScope ||
+    overlapping.some(
+      ({ ids: affected }) =>
+        !keepDataRemoval || !affected.every((id) => ids.has(id)),
+    )
   ) {
-    throw new Error('Cannot record overlapping node operations.');
+    throw new Error(journalIssueMessage);
   }
-  store.set(KEY, [...other, entry]);
+  const other = entries.filter((existing) => {
+    if (existing.id === entry.id) return false;
+    const [client] = existing.resources;
+    if (!existing.resources.some(({ id }) => ids.has(id))) return true;
+    // An explicit removal that keeps data can cancel an interrupted update.
+    if (
+      keepDataRemoval &&
+      existing.kind === 'update-client' &&
+      entry.resources.some(
+        (resource) =>
+          resource.id === client.id && sameStorage(resource, client),
+      )
+    )
+      return false;
+    throw new Error('Cannot record overlapping node operations.');
+  });
+  if (overlapping.length) {
+    const saved: unknown = store.get(QUARANTINE_KEY);
+    store.set(QUARANTINE_KEY, [
+      ...(Array.isArray(saved) ? saved : []),
+      ...overlapping.map(({ record }) => record),
+    ]);
+  }
+  store.set(KEY, [
+    ...other,
+    ...damaged
+      .filter((record) => !overlapping.includes(record))
+      .map(({ record }) => record),
+    entry,
+  ]);
 };
 
 export const finishJournalEntry = (id: NodeId) => {
-  store.set(
-    KEY,
-    getJournalEntries().filter((entry) => entry.id !== id),
-  );
+  const { entries, damaged } = readJournal();
+  if (entries.some((entry) => entry.id === id)) {
+    store.set(KEY, [
+      ...entries.filter((entry) => entry.id !== id),
+      ...damaged.map(({ record }) => record),
+    ]);
+  }
 };
 
 export const assertNoPendingOperation = (id: NodeId) => {
@@ -125,6 +228,7 @@ export const assertNoPendingOperation = (id: NodeId) => {
       'An interrupted node operation needs attention before this client can start. See notifications and logs for details.',
     );
   }
+  if (hasPendingJournalOperation(id)) throw new Error(journalIssueMessage);
 };
 
 export const journalResourceFor = ({
@@ -136,18 +240,20 @@ export const journalResourceFor = ({
   storageOwnership: runtime.storageOwnership,
 });
 
+const sameStorage = (current: JournalResource, resource: JournalResource) =>
+  current.id === resource.id &&
+  current.dataDir === resource.dataDir &&
+  current.storageOwnership?.parentPath ===
+    resource.storageOwnership?.parentPath &&
+  current.storageOwnership?.parentInode ===
+    resource.storageOwnership?.parentInode &&
+  current.storageOwnership?.directoryInode ===
+    resource.storageOwnership?.directoryInode;
+
 export const matchesJournalResource = (
   record: { id: NodeId; runtime: NodeRuntime },
   resource: JournalResource,
-) =>
-  record.id === resource.id &&
-  record.runtime.dataDir === resource.dataDir &&
-  record.runtime.storageOwnership?.parentPath ===
-    resource.storageOwnership?.parentPath &&
-  record.runtime.storageOwnership?.parentInode ===
-    resource.storageOwnership?.parentInode &&
-  record.runtime.storageOwnership?.directoryInode ===
-    resource.storageOwnership?.directoryInode;
+) => sameStorage(journalResourceFor(record), resource);
 
 export const beginRemoval = (
   kind: 'remove-node' | 'remove-package',
@@ -156,8 +262,14 @@ export const beginRemoval = (
 ) => {
   const [root] = records;
   const previous = getJournalEntryForNode(root.id);
+  const replacesUpdate =
+    !deleteStorage &&
+    kind === 'remove-node' &&
+    previous?.kind === 'update-client' &&
+    matchesJournalResource(root, previous.resources[0]);
   if (
     previous &&
+    !replacesUpdate &&
     (previous.id !== root.id ||
       previous.kind !== kind ||
       previous.resources.length !== records.length ||

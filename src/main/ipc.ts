@@ -1,10 +1,11 @@
-import { app, ipcMain } from 'electron';
+import { ipcMain } from 'electron';
 import { type NodeId, type NodePackage, NodeStoppedBy } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
+import { applicationLifecycle } from './applicationLifecycle';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
 import { openDialogForStorageLocation } from './dialog';
@@ -130,7 +131,7 @@ export const initialize = () => {
   ipcMain.handle('runBenchmark', runBenchmark);
 
   ipcMain.handle('getFailSystemRequirements', getFailSystemRequirements);
-  ipcMain.handle('closeApp', () => app.quit());
+  ipcMain.handle('closeApp', () => applicationLifecycle.requestQuit());
 
   // Multi-nodegetUserNodes
   ipcMain.handle('getNodes', getNodes);

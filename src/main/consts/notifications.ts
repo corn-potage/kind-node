@@ -47,6 +47,12 @@ export const NOTIFICATIONS = Object.freeze({
     },
   },
   WARNING: {
+    NODE_OPERATION_JOURNAL_DAMAGED: {
+      title: 'NodeOperationJournalDamagedTitle',
+      description: 'NodeOperationJournalDamagedDescription',
+      status: STATUS.WARNING,
+      limit: TIME.HOUR,
+    },
     NODE_OPERATION_PENDING: {
       title: 'NodeOperationPendingTitle',
       description: 'NodeOperationPendingDescription',

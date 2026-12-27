@@ -104,9 +104,31 @@ describe('application shutdown', () => {
     expect(install).not.toHaveBeenCalled();
     expect(lifecycle.isExitAllowed()).toBe(false);
     expect(dependencies.blockNodeStarts).toHaveBeenLastCalledWith(false);
+    await vi.waitFor(() =>
+      expect(dependencies.resumeNodes).toHaveBeenCalledOnce(),
+    );
 
     await lifecycle.requestQuit(install);
     expect(install).toHaveBeenCalledOnce();
+  });
+
+  test('reconciles after timed-out stops settle without calling the installer', async () => {
+    vi.useFakeTimers();
+    const { dependencies, lifecycle } = setup();
+    const stop = Promise.withResolvers<boolean>();
+    const install = vi.fn();
+    dependencies.stopClients.mockReturnValue(stop.promise);
+    const failed = expect(lifecycle.requestQuit(install)).rejects.toThrow(
+      'timed out',
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await failed;
+    expect(install).not.toHaveBeenCalled();
+    expect(dependencies.resumeNodes).not.toHaveBeenCalled();
+
+    stop.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dependencies.resumeNodes).toHaveBeenCalledOnce();
   });
 
   test('reconciles clients if the installer fails after they stopped', async () => {

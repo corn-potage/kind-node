@@ -198,6 +198,10 @@ export const startNodeUnlocked = async (
 ): Promise<Node> => {
   assertNodeStartsAllowed();
   if (!finishingUpdate) assertNoPendingOperation(nodeId);
+  const parentPackage = getNodePackages().find((nodePackage) =>
+    nodePackage?.services.some(({ node }) => node.id === nodeId),
+  );
+  if (parentPackage) assertNoPendingOperation(parentPackage.id);
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
   if (node.status === NodeStatus.running) {
@@ -268,9 +272,11 @@ export const stopNodeUnlocked = async (
 ): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to stop node ${nodeId}. Node not found.`);
+  const stopReason =
+    node.stoppedBy === NodeStoppedBy.user ? NodeStoppedBy.user : stoppedBy;
   if (node.status === NodeStatus.stopped) {
     // Already stopped: only record who wants it to stay stopped.
-    node.stoppedBy = stoppedBy;
+    node.stoppedBy = stopReason;
     nodeStore.updateNode(node);
     return node;
   }
@@ -278,7 +284,7 @@ export const stopNodeUnlocked = async (
   logger.info(`Stopping node ${JSON.stringify(node)}`);
   node.status = NodeStatus.stopping;
   node.lastStoppedTimestampMs = Date.now();
-  node.stoppedBy = stoppedBy;
+  node.stoppedBy = stopReason;
   nodeStore.updateNode(node);
 
   try {
@@ -602,38 +608,46 @@ export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
   return getCheckForControllerUpdate(nodeId);
 };
 
-export const applyNodeUpdate = (nodeId: NodeId): Promise<boolean> =>
-  withNodeOperations([nodeId], async () => {
-    try {
-      return await applyNodeUpdateUnlocked(nodeId);
-    } catch (error) {
-      const node = nodeStore.getNode(nodeId);
-      if (node && getJournalEntryForNode(nodeId)?.kind === 'update-client') {
-        nodeStore.updateNode({ ...node, updateAvailable: true });
-        addNotification(
-          NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
-          node.spec.displayName,
-        );
+export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
+  try {
+    return await withNodeOperations([nodeId], async () => {
+      try {
+        return await applyNodeUpdateUnlocked(nodeId);
+      } catch (error) {
+        const node = nodeStore.getNode(nodeId);
+        if (node && getJournalEntryForNode(nodeId)?.kind === 'update-client') {
+          nodeStore.updateNode({ ...node, updateAvailable: true });
+          addNotification(
+            NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
+            node.spec.displayName,
+          );
+        }
+        throw error;
       }
-      throw error;
-    }
-  });
+    });
+  } finally {
+    refreshNodePackageStatusForService(nodeId);
+  }
+};
 
 const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   assertNodeStartsAllowed();
   const current = getNode(nodeId);
+  if (!current)
+    throw new Error(`Unable to update node ${nodeId}. Node not found.`);
   const pending = getJournalEntryForNode(nodeId);
-  if (
+  const retryingUpdate =
     pending?.kind === 'update-client' &&
-    matchesJournalResource(current, pending.resources[0]) &&
-    current.spec.version === pending.targetVersion
-  ) {
+    matchesJournalResource(current, pending.resources[0])
+      ? pending
+      : undefined;
+  if (!retryingUpdate) assertNoPendingOperation(nodeId);
+  const restart =
+    current.stoppedBy !== NodeStoppedBy.user &&
+    (retryingUpdate?.restart ?? current.status === NodeStatus.running);
+  if (retryingUpdate && current.spec.version === retryingUpdate.targetVersion) {
     // The new config was saved. Retry the intended restart without downgrading.
-    if (
-      pending.restart &&
-      current.stoppedBy !== NodeStoppedBy.user &&
-      current.status !== NodeStatus.running
-    ) {
+    if (restart && current.status !== NodeStatus.running) {
       await startNodeUnlocked(nodeId, true);
     }
     if (current.updateAvailable) {
@@ -642,13 +656,6 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     }
     finishJournalEntry(nodeId);
     return true;
-  }
-  if (
-    pending &&
-    (pending.kind !== 'update-client' ||
-      !matchesJournalResource(current, pending.resources[0]))
-  ) {
-    assertNoPendingOperation(nodeId);
   }
   // todo: could put this check after stopping?
   const newSpec = await getCheckForControllerUpdate(nodeId);
@@ -661,25 +668,15 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
-  if (
-    pending?.kind === 'update-client' &&
-    pending.targetVersion !== newSpec.version
-  ) {
-    throw new Error(
-      'The available update changed since the interrupted attempt.',
-    );
-  }
-  const isRunningBeforeUpdate =
-    pending?.kind === 'update-client'
-      ? pending.restart
-      : node.status === NodeStatus.running;
+  // An explicit retry may select the currently available newer spec. Save
+  // its intent before continuing so another interruption is recoverable.
   const update: JournalEntry = {
     kind: 'update-client',
     stage: 'updating',
     id: nodeId,
     resources: [journalResourceFor(node)],
     targetVersion: newSpec.version,
-    restart: isRunningBeforeUpdate,
+    restart,
   };
   saveJournalEntry(update);
   if (node.status !== NodeStatus.stopped) {
@@ -712,12 +709,12 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   node.config.configValuesMap = newConfigValuesMap;
   node.spec = newSpec;
   node.updateAvailable = false;
-  if (!isRunningBeforeUpdate) {
+  if (!restart) {
     node.status = NodeStatus.stopped;
   }
   nodeStore.updateNode(node);
   saveJournalEntry({ ...update, stage: 'configured' });
-  if (isRunningBeforeUpdate) await startNodeUnlocked(nodeId, true);
+  if (restart) await startNodeUnlocked(nodeId, true);
   finishJournalEntry(nodeId);
   addNotification(
     NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,

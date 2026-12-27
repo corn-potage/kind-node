@@ -69,7 +69,10 @@ export const createApplicationLifecycle = (
     });
   };
 
-  const prepareToQuit = async (forUpdate: boolean) => {
+  const prepareToQuit = async (
+    forUpdate: boolean,
+    stoppingClients: Promise<boolean>,
+  ) => {
     let stage = 'stopping clients';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
@@ -82,7 +85,7 @@ export const createApplicationLifecycle = (
           }, timeoutMs);
         }),
         (async () => {
-          const stopped = await dependencies.stopClients();
+          const stopped = await stoppingClients;
           if (timedOut) return;
           if (!stopped) throw new Error('Some clients could not be stopped.');
           stage = 'waiting for startup or power transition';
@@ -103,10 +106,11 @@ export const createApplicationLifecycle = (
   const requestQuit = (installUpdate?: () => void | Promise<void>) => {
     if (quitWork) return quitWork;
     dependencies.blockNodeStarts(true);
+    const stoppingClients = Promise.resolve().then(dependencies.stopClients);
     quitWork = Promise.resolve()
       .then(async () => {
         try {
-          await prepareToQuit(installUpdate !== undefined);
+          await prepareToQuit(installUpdate !== undefined, stoppingClients);
         } catch (error) {
           logger.error('Application shutdown did not complete cleanly.', error);
           if (installUpdate) throw error;
@@ -116,11 +120,17 @@ export const createApplicationLifecycle = (
         else dependencies.quitApp();
       })
       .catch((error) => {
-        const installFailed = installUpdate && exitAllowed;
         exitAllowed = false;
         quitWork = undefined;
         dependencies.blockNodeStarts(powerState === 'suspended');
-        if (installFailed && powerState === 'active') void resume();
+        if (installUpdate) {
+          // A timed-out stop can still complete. Reconcile after it settles so
+          // recovery does not miss clients that stop late.
+          const recoverClients = () => {
+            if (!quitWork && powerState === 'active') void resume();
+          };
+          void stoppingClients.then(recoverClients, recoverClients);
+        }
         throw error;
       });
     return quitWork;

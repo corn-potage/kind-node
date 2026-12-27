@@ -76,7 +76,7 @@
         "controlTranslations": [
           {
             "value": "Mainnet",
-            "config": "mainnet --checkpoint-sync-url https://mainnet.checkpoint.sigp.io"
+            "config": "mainnet --checkpoint-sync-url https://beaconstate.ethstaker.cc"
           },
           {
             "value": "Sepolia",
@@ -84,7 +84,7 @@
           },
           {
             "value": "Hoodi",
-            "config": "hoodi --checkpoint-sync-url https://hoodi.checkpoint.sigp.io"
+            "config": "hoodi --checkpoint-sync-url https://checkpoint-sync.hoodi.ethpandaops.io"
           }
         ]
       }

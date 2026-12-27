@@ -615,6 +615,17 @@ const compareSpecsAndUpdate = (
     // If the keys are different, overwrite node.spec.configTranslation
     if (areKeysDifferent) {
       node.spec.configTranslation = nodeLibraryConfigTranslation;
+    } else if (
+      node.spec.rpcTranslation === 'eth-l1-beacon' &&
+      nodeLibraryConfigTranslation.checkpointSyncUrl &&
+      nodeLibraryConfigTranslation.network
+    ) {
+      // Network presets can change providers without adding or removing keys.
+      // Keep the saved network and any explicit checkpoint in configValuesMap.
+      node.spec.configTranslation.network =
+        nodeLibraryConfigTranslation.network;
+      node.spec.configTranslation.checkpointSyncUrl =
+        nodeLibraryConfigTranslation.checkpointSyncUrl;
     }
   }
 };

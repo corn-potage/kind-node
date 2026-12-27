@@ -87,7 +87,7 @@
       },
       "hideFromUserAfterStart": true,
       "addNodeFlow": "advanced",
-      "documentation": "https://docs.teku.consensys.io/get-started/checkpoint-start"
+      "documentation": "https://docs.teku.consensys.com/get-started/checkpoint-start"
     },
     "p2pPorts": {
       "displayName": "P2P port (UDP and TCP)",

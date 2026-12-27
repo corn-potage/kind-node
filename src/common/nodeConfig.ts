@@ -155,7 +155,7 @@ export const buildCliArgs = ({
           const selected =
             configKey === 'network' && configValuesMap.checkpointSyncUrl
               ? preset.replace(
-                  /\s+--(?:checkpoint-sync-url|checkpointSyncUrl)(?:=|\s+)\S+/gu,
+                  /\s+--(?:checkpoint-sync-url|checkpointSyncUrl|genesis-beacon-api-url)(?:=|\s+)\S+/gu,
                   '',
                 )
               : preset;

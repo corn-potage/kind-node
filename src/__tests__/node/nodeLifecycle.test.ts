@@ -166,7 +166,10 @@ vi.mock('../../main/podman/removal', () => ({
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
-  getNodeLibrary: () => ({ erigon: erigonSpec }),
+  getNodeLibrary: () => ({
+    erigon: erigonSpec,
+    [lighthouse.specId]: lighthouse,
+  }),
 }));
 vi.mock('../../main/state/notifications', () => ({
   addNotification: vi.fn(),
@@ -872,6 +875,27 @@ describe('launch', () => {
       if (id === 'missing-container') throw new Error('no such container');
       return containerDetails(ids.includes(id));
     });
+
+  test('refreshes old checkpoint presets without replacing the selected network or override', async () => {
+    createPackage(NodeStatus.stopped);
+    const node = nodes.get('lighthouse');
+    const control = node.spec.configTranslation.network.uiControl;
+    if (control.type !== 'select/single')
+      throw new Error('Expected network selector');
+    control.controlTranslations[0].config =
+      'mainnet --checkpoint-sync-url https://old.example';
+    node.config.configValuesMap.network = 'Mainnet';
+    node.config.configValuesMap.checkpointSyncUrl = 'https://custom.example';
+    await reconcileAndRestartNodes();
+    const saved = nodes.get('lighthouse');
+    expect(saved.spec.configTranslation.network).toEqual(
+      lighthouse.configTranslation.network,
+    );
+    expect(saved.config.configValuesMap).toMatchObject({
+      network: 'Mainnet',
+      checkpointSyncUrl: 'https://custom.example',
+    });
+  });
 
   test('restarts a package after reconciling, only starting stopped clients', async () => {
     createPackage(NodeStatus.running);

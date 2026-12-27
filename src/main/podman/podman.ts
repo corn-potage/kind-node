@@ -15,6 +15,7 @@ import {
   updateNode as storeUpdateNode,
 } from '../state/nodes';
 import { portArgs, portBindings } from './portBindings';
+import { initialStateArg, prepareTekuCheckpoint } from './tekuCheckpoint';
 
 import {
   assertContainerReference,
@@ -489,6 +490,7 @@ export const getNodePrivateNetwork = (node: Node) =>
 export const createRunArgs = (
   node: Node,
   network: PrivateNetwork | undefined = getNodePrivateNetwork(node),
+  checkpointDirectory?: string,
 ): string[] => {
   const { input } = node.spec.execution as PodmanExecution;
   const containerInputArgs = createContainerInputArgs(node, network);
@@ -531,6 +533,19 @@ export const createRunArgs = (
       excludeConfigKeys,
     }),
   ];
+  if (checkpointDirectory) {
+    const index = nodeArgs.findIndex((arg) =>
+      arg.startsWith('--checkpoint-sync-url='),
+    );
+    if (node.spec.specId !== 'teku-beacon' || index < 0)
+      throw new Error('Invalid Teku checkpoint arguments.');
+    nodeArgs[index] = initialStateArg;
+    const mount = assertVolumePath(checkpointDirectory);
+    containerInputArgs.push(
+      '-v',
+      `${mount}:/kindnode-checkpoint:ro${isLinux() ? ',z' : ''}`,
+    );
+  }
   const envArgs = [
     ...buildCliArgs({
       configValuesMap,
@@ -737,43 +752,54 @@ export const startPodmanNode = async (
 
   const network = getNodePrivateNetwork(node);
   // Reject malformed CLI input before removing the previous container.
-  createRunArgs(node, network);
+  const args = createRunArgs(node, network);
   if (network) await ensurePrivateNetwork(network);
-  // Start and retry must apply the same ownership checks as the migration.
-  await removePodmanNodeForStorage(node);
+  const checkpoint = await prepareTekuCheckpoint(node, args, runCommand);
+  try {
+    // Start and retry must apply the same ownership checks as the migration.
+    await removePodmanNodeForStorage(node);
 
-  // A host process may take a port between the probe and Podman bind,
-  // or the conflict may only be visible inside the VM. Retry once.
-  let candidate = node;
-  let conflict: number | undefined;
-  for (let attempt = 0; ; attempt++) {
-    if (node.spec.configTranslation || !candidate.runtime.initialized)
-      candidate = await assignPortsToNode(candidate, conflict);
-    try {
-      candidate = await runInitCommandStage(candidate);
-      if (!candidate.runtime.initialized) {
-        candidate.runtime.initialized = true;
-        candidate.runtime.portsAssigned = true;
-        storeUpdateNode(candidate);
-      }
-      const containerId = await runCommand(
-        createRunArgs(candidate, getNodePrivateNetwork(candidate)),
-      );
-      return [containerId];
-    } catch (error) {
-      const message = String(error);
-      if (
-        attempt ||
-        !/address already in use|port is already allocated|EADDRINUSE/iu.test(
-          message,
+    // A host process may take a port between the probe and Podman bind,
+    // or the conflict may only be visible inside the VM. Retry once.
+    let candidate = node;
+    let conflict: number | undefined;
+    for (let attempt = 0; ; attempt++) {
+      if (node.spec.configTranslation || !candidate.runtime.initialized)
+        candidate = await assignPortsToNode(candidate, conflict);
+      try {
+        candidate = await runInitCommandStage(candidate);
+        if (!candidate.runtime.initialized) {
+          candidate.runtime.initialized = true;
+          candidate.runtime.portsAssigned = true;
+          storeUpdateNode(candidate);
+        }
+        const containerId = await runCommand(
+          createRunArgs(
+            candidate,
+            getNodePrivateNetwork(candidate),
+            checkpoint?.directory,
+          ),
+        );
+        checkpoint?.discardAfterStartup();
+        return [containerId];
+      } catch (error) {
+        const message = String(error);
+        if (
+          attempt ||
+          !/address already in use|port is already allocated|EADDRINUSE/iu.test(
+            message,
+          )
         )
-      )
-        throw error;
-      conflict = portBindings(candidate, !network).find(({ port }) =>
-        message.match(/\d+/gu)?.includes(String(port)),
-      )?.port;
-      await removePodmanNodeForStorage(candidate);
+          throw error;
+        conflict = portBindings(candidate, !network).find(({ port }) =>
+          message.match(/\d+/gu)?.includes(String(port)),
+        )?.port;
+        await removePodmanNodeForStorage(candidate);
+      }
     }
+  } catch (error) {
+    await checkpoint?.discard();
+    throw error;
   }
 };
 

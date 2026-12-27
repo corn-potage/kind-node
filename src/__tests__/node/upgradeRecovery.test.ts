@@ -12,7 +12,10 @@ import {
   setUpgradedClientExitHandler,
 } from '../../main/containerEvents';
 import { getRetainedImageReference } from '../../main/containers/containerSpec';
-import { startNodeContainer } from '../../main/containers/nodeContainers';
+import {
+  getImageVersion,
+  startNodeContainer,
+} from '../../main/containers/nodeContainers';
 import {
   type ContainerRuntime,
   type ContainerSpec,
@@ -380,5 +383,40 @@ describe('a client exiting during its checks', () => {
 
     expect(handler).toHaveBeenCalledWith(node.id);
     expect(nodes.get(node.id)?.status).toBe(NodeStatus.errorRunning);
+  });
+});
+
+describe('image versions', () => {
+  const identity = (labels: Record<string, string>) => ({
+    id: 'sha256:x',
+    digests: [] as string[],
+    labels,
+  });
+
+  it('prefers a version tag, then the image’s own version label', () => {
+    expect(
+      getImageVersion(identity({ version: '1.17.12-stable' }), 'geth:v1.16.0'),
+    ).toBe('v1.16.0');
+    expect(
+      getImageVersion(identity({ version: '1.17.12-stable' }), 'geth:stable'),
+    ).toBe('1.17.12-stable');
+    expect(
+      getImageVersion(
+        identity({ 'org.opencontainers.image.version': 'v2.0.1' }),
+        'client:latest',
+      ),
+    ).toBe('v2.0.1');
+  });
+
+  it('ignores the version a base image labelled', () => {
+    // Lighthouse images carry Ubuntu's labels.
+    const ubuntu = {
+      'org.opencontainers.image.ref.name': 'ubuntu',
+      'org.opencontainers.image.version': '24.04.1',
+    };
+    expect(getImageVersion(identity(ubuntu), 'lighthouse:latest')).toBe(
+      undefined,
+    );
+    expect(getImageVersion(identity({}), 'client:latest')).toBe(undefined);
   });
 });

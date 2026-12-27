@@ -111,17 +111,26 @@ export const prepareNodeStart = async (node: Node) => {
   return image;
 };
 
-const VERSION_LABELS = ['org.opencontainers.image.version', 'version'];
+const OCI_VERSION = 'org.opencontainers.image.version';
 
-/** The client version of an image, from its labels or its tag. */
+/**
+ * The client version of an image: its tag when the tag is a version,
+ * otherwise a version label. Labels are inherited from the base image, and
+ * Ubuntu labels its own release as the image version, so the OCI label only
+ * counts when the image doesn't also carry the base image's name.
+ */
 export const getImageVersion = (identity: ImageIdentity, reference: string) => {
-  for (const label of VERSION_LABELS) {
-    const value = identity.labels[label];
-    if (parseClientVersion(value)) return value;
-  }
   const name = reference.slice(reference.lastIndexOf('/') + 1);
   const tag = name.includes(':') ? name.slice(name.indexOf(':') + 1) : '';
-  return parseClientVersion(tag) ? tag : undefined;
+  if (parseClientVersion(tag)) return tag;
+  const { labels } = identity;
+  const candidates = [
+    labels.version,
+    labels['org.opencontainers.image.ref.name']
+      ? undefined
+      : labels[OCI_VERSION],
+  ];
+  return candidates.find((value) => parseClientVersion(value));
 };
 
 /**

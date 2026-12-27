@@ -1,12 +1,14 @@
 import { app, nativeTheme } from 'electron';
 import { getArch } from '../arch';
-import { sendMessageOnThemeChange } from '../docker/messageFrontEnd';
 import logger from '../logger';
+import { CHANNELS, send } from '../messenger';
 import { getPlatform, isLinux } from '../platform';
 
 import { setAllowPrerelease } from '../updater';
 import { setOpenAtLoginLinux } from '../util/linuxAutostartFile';
 import store from './store';
+
+const sendMessageOnThemeChange = () => send(CHANNELS.theme, 'themeChange');
 
 // export type Settings = Record<string, string | object | boolean>;
 export const SETTINGS_KEY = 'settings';
@@ -192,16 +194,7 @@ export const getSetIsDeveloperModeEnabled = (
 
 // listen to OS theme updates
 nativeTheme.on('updated', () => {
-  console.log("nativeTheme.on('updated')");
   const settings = getSettings();
-
-  // bug: nativeTheme.shouldUseDarkColors stays true when OS theme changes to light and
-  // NN is set to dark mode
-  console.log(
-    'nativeTheme shouldUseDarkColors vs settings.osIsDarkMode',
-    nativeTheme.shouldUseDarkColors,
-    settings.osIsDarkMode,
-  );
   // if the user theme setting is 'auto', notify the front end of the change
   if (settings.appThemeSetting === 'auto') {
     sendMessageOnThemeChange();

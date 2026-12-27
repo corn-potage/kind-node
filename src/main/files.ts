@@ -117,7 +117,6 @@ export const getSystemFreeDiskSpace = async (
   // https://github.com/Alex-D/check-disk-space/issues/30
   // @ts-ignore:next-line
   const diskSpace = await checkDiskSpace(pathToCheck);
-  console.log('diskSpace: ', diskSpace);
   const freeInGBs = diskSpace.free * 1e-9;
   return freeInGBs;
 };

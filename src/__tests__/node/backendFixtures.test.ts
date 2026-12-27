@@ -4,7 +4,6 @@ import Store from 'electron-store';
 import { expect, onTestFinished, vi } from 'vitest';
 import { getAllContainerMetrics } from '../../main/podman/metrics';
 import { runCommand } from '../../main/podman/podman';
-import { callJsonRpc } from '../../renderer/jsonRpcClient';
 import { mockFetch } from '../fixtures/http';
 import { mockContainerCommands, test } from './fixtures/backend';
 
@@ -74,7 +73,17 @@ test('returns scripted RPC and HTTP responses and rejects unmatched requests', a
     fetchSpy.mockRestore();
   });
 
-  await expect(callJsonRpc('eth_blockNumber', [])).resolves.toEqual({
+  const rpcResponse = await fetch('http://localhost:9545', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'id',
+      jsonrpc: '2.0',
+      method: 'eth_blockNumber',
+      params: [],
+    }),
+  });
+  await expect(rpcResponse.json()).resolves.toEqual({
     id: 'id',
     jsonrpc: '2.0',
     result: '0x10',

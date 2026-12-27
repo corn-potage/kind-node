@@ -158,11 +158,8 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
   try {
     if (isDockerNode(node)) {
       const dockerNode = node;
-      console.log('creating node start command');
       // startPodmanNode(dockerNode);
       const startCommand = createRunCommandForDisplay(dockerNode);
-      console.log('created node start command', startCommand);
-
       return startCommand;
     }
   } catch (err) {

@@ -53,9 +53,5 @@ export const setOpenAtLoginLinux = async (shouldOpenAtStartup: boolean) => {
   ];
   logger.info(`setOpenAtLoginLinux(fileContents):  ${fileContents}`);
   await checkAndOrCreateDir(NN_DESKTOP_DIR_PATH);
-  const writeResult = await writeFileSync(
-    NN_DESKTOP_FILE_PATH,
-    fileContents.join('\n'),
-  );
-  console.log('writeResult', writeResult);
+  writeFileSync(NN_DESKTOP_FILE_PATH, fileContents.join('\n'));
 };

@@ -27,7 +27,6 @@ export const openDialogForStorageLocation = async (): Promise<
     defaultPath,
     properties: ['openDirectory'],
   });
-  console.log('dir select result: ', result);
   if (result.canceled) {
     return;
   }

@@ -124,34 +124,6 @@ const watchPodmanEvents = async () => {
   });
 
   rl.on('line', (log: string) => {
-    console.log('podmanWatchProcess event::::::', log);
-    /**
-     * {"Name":"hyperledger/besu:latest",
-     *    "Status":"pull","Time":"2023-03-07T11:24:33.736404783-08:00","Type":"image",
-     *      "Attributes":{"podId":""}}
-              {
-              "ID":"1fb9cc9d810b1481cd0e4a380f1b47a4f3ff1b3771a069f3a382e0f90bfc6bb4",
-              "Image":"hyperledger/besu:latest",
-              "Name":"besu",
-              "Status":"start",
-              "Time":"2023-03-07T11:26:30.597007105-08:00",
-              "Type":"container",
-              "Attributes":{
-                  "org.label-schema.build-date":"2023-02-17T08:07Z",
-                  "org.label-schema.description":"Enterprise Ethereum client",
-                  "org.label-schema.name":"Besu",
-                  "org.label-schema.schema-version":"1.0",
-                  "org.label-schema.url":"https://besu.hyperledger.org/",
-                  "org.label-schema.vcs-ref":"79c1a97f",
-                  "org.label-schema.vcs-url":"https://github.com/hyperledger/besu.git",
-                  "org.label-schema.vendor":"Hyperledger",
-                  "org.label-schema.version":"23.1.0",
-                  "org.opencontainers.image.ref.name":"ubuntu",
-                  "org.opencontainers.image.version":"20.04",
-                  "podId":""
-              }
-        }
-     */
     // a die without a stop or kill is a crash
     try {
       const podmanEvent = JSON.parse(log);

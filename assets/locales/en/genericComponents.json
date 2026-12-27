@@ -2,6 +2,7 @@
   "health": {
     "connecting": "Connecting",
     "syncing": "Syncing",
+    "synced": "Synced",
     "unknown": "Unknown",
     "stalled": "Stalled",
     "degraded": "Degraded"

@@ -164,6 +164,33 @@ test('observes a stalled sync, low peers and subsequent recovery', () => {
   expect(snapshot(data, later, history).status).toBe('syncing');
 });
 
+test('keeps sync and health separate when low peers degrade the pair', () => {
+  const data = observations();
+  const history = new Map<string, Progress>();
+  data[0].reading.peers = 2;
+  snapshot(data, now, history);
+
+  const later = now + 5 * 60_000;
+  for (const { reading } of data) {
+    reading.observedAt = later;
+    reading.timestamp += 5 * 60;
+  }
+  data[1].reading.current += 25;
+  data[1].reading.target += 25;
+  expect(snapshot(data, later, history)).toMatchObject({
+    status: 'degraded',
+    syncStatus: 'synced',
+    issues: ['lowPeers'],
+    clients: { el: { status: 'degraded', syncStatus: 'synced' } },
+  });
+  data[0].reading.syncing = true;
+  expect(snapshot(data, later, history)).toMatchObject({
+    status: 'degraded',
+    syncStatus: 'syncing',
+    clients: { el: { status: 'degraded', syncStatus: 'syncing' } },
+  });
+});
+
 test('reports resource pressure and OOM without changing lifecycle state', () => {
   const data = observations();
   data[0].resource = { at: now, freeDisk: 4, memory: 55 };

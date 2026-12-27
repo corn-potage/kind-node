@@ -35,6 +35,7 @@ export interface MetricTypesProps {
   statsType?: MetricStats;
   statsValue?: string | number;
   info?: string;
+  syncStatus?: import('../../../../common/health').SyncStatus;
   rpcTranslation?: KindNodeRpcTranslation;
 }
 
@@ -164,6 +165,7 @@ export const MetricTypes = ({
   statsValue,
   info,
   rpcTranslation,
+  syncStatus,
 }: MetricTypesProps) => {
   const { t: g } = useTranslation('genericComponents');
   const isStatusStatsType = statsType === 'status';
@@ -171,6 +173,13 @@ export const MetricTypes = ({
   let details = {};
   if (isStatusStatsType) {
     details = getStatusDetails(statsValue as string, g);
+    if (statsValue === 'degraded' && syncStatus && syncStatus !== 'unknown') {
+      details = {
+        color: yellow,
+        title: g(`health.${syncStatus}`),
+        label: g('health.degraded'),
+      };
+    }
   } else if (statsType) {
     details = getStatsDetails(
       statsType,

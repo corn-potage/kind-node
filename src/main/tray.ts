@@ -119,13 +119,20 @@ const getOpenKindNodeMenu = () => {
 };
 
 const trayHealth = (pkg: NodePackage) => {
+  const health = getRuntime().packages[pkg.id];
   const state =
     pkg.status === NodeStatus.running && pkg.spec.specId === 'ethereum'
-      ? (getRuntime().packages[pkg.id]?.status ?? 'unknown')
+      ? (health?.status ?? 'unknown')
       : undefined;
+  const text = state ? i18n.t(`health.${state}`) : pkg.status;
   return {
     status: state ?? pkg.status,
-    text: state ? i18n.t(`health.${state}`) : pkg.status,
+    text:
+      state === 'degraded' &&
+      health?.syncStatus &&
+      health.syncStatus !== 'unknown'
+        ? `${i18n.t(`health.${health.syncStatus}`)} · ${text}`
+        : text,
     alert:
       pkg.status.includes('error') ||
       state === 'degraded' ||

@@ -51,6 +51,7 @@ export const evaluate = (
       available: !!data,
       reading: data,
       status: 'unknown',
+      syncStatus: 'unknown',
       issues,
     };
     clients[nodeId] = client;
@@ -64,8 +65,9 @@ export const evaluate = (
     )
       issues.push('lowDisk');
     if (!data) {
-      if (now - started < 60000) client.status = 'connecting';
+      if (now - started < 60000) client.syncStatus = 'connecting';
       else issues.push('rpcUnavailable');
+      client.status = issues.length ? 'degraded' : client.syncStatus;
       progress.delete(nodeId);
       continue;
     }
@@ -95,16 +97,19 @@ export const evaluate = (
           Math.abs(seconds - slotTime) <= 90 &&
           Math.abs(data.timestamp - slotTime) <= 12));
     if (now - sample.since >= stallMs && !recentHead) issues.push('stalled');
-    if (issues.includes('stalled')) client.status = 'stalled';
-    else if (issues.length) client.status = 'degraded';
-    else if (
-      data.syncing ||
-      data.optimistic ||
-      data.distance > 1 ||
-      data.target > data.current + 1
+    const validNetwork =
+      !issues.includes('networkMismatch') && !issues.includes('clockSkew');
+    if (
+      validNetwork &&
+      !issues.includes('stalled') &&
+      (data.syncing ||
+        data.optimistic ||
+        data.distance > 1 ||
+        data.target > data.current + 1)
     )
-      client.status = 'syncing';
+      client.syncStatus = 'syncing';
     else if (
+      validNetwork &&
       recentHead &&
       data.peers > 0 &&
       (!beacon ||
@@ -112,8 +117,11 @@ export const evaluate = (
           data.executionOffline === false &&
           data.distance !== undefined))
     )
-      client.status = 'synced';
-    else if (data.peers === 0) client.status = 'connecting';
+      client.syncStatus = 'synced';
+    else if (validNetwork && data.peers === 0) client.syncStatus = 'connecting';
+    if (issues.includes('stalled')) client.status = 'stalled';
+    else if (issues.length) client.status = 'degraded';
+    else client.status = client.syncStatus;
   }
   const all = Object.values(clients);
   const issues = [...new Set(all.flatMap((client) => client.issues))];
@@ -136,6 +144,7 @@ export const evaluate = (
     network,
     observedAt: now,
     status: 'unknown',
+    syncStatus: 'unknown',
     clients,
     issues,
     referenceBlock,
@@ -143,19 +152,27 @@ export const evaluate = (
   const block = execution?.reading?.block;
   const payload = beacon?.reading?.block;
   if (
-    pair.every((c) => c?.status === 'synced') &&
+    pair.every((c) => c?.syncStatus === 'synced') &&
     (Math.abs(block - payload) > 2 || referenceBlock > block + 5)
   )
     issues.push('divergentHeads');
-  if (issues.includes('stalled')) result.status = 'stalled';
-  else if (issues.length) result.status = 'degraded';
-  else if (pair.some((c) => c?.status === 'connecting'))
-    result.status = 'connecting';
-  else if (pair.every((c) => c?.status === 'synced')) result.status = 'synced';
+  if (pair.some((c) => c?.syncStatus === 'connecting'))
+    result.syncStatus = 'connecting';
+  else if (
+    pair.every((c) => c?.syncStatus === 'synced') &&
+    !issues.includes('divergentHeads')
+  )
+    result.syncStatus = 'synced';
   else if (
     pair.every((c) => c?.available) &&
-    pair.some((c) => c.status === 'syncing')
+    !issues.includes('stalled') &&
+    !issues.includes('networkMismatch') &&
+    !issues.includes('clockSkew') &&
+    pair.some((c) => c.syncStatus === 'syncing')
   )
-    result.status = 'syncing';
+    result.syncStatus = 'syncing';
+  if (issues.includes('stalled')) result.status = 'stalled';
+  else if (issues.length) result.status = 'degraded';
+  else result.status = result.syncStatus;
   return result;
 };

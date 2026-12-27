@@ -1,5 +1,7 @@
 import type { NodeStatus } from './node';
 
+export type SyncStatus = 'connecting' | 'syncing' | 'synced' | 'unknown';
+
 export type HealthStatus =
   | 'connecting'
   | 'syncing'
@@ -40,6 +42,7 @@ export type ClientHealth = {
   available: boolean;
   reading?: Reading;
   status: HealthStatus;
+  syncStatus: SyncStatus;
   issues: HealthIssue[];
 };
 export type PackageHealth = {
@@ -47,6 +50,7 @@ export type PackageHealth = {
   network: string;
   observedAt: number;
   status: HealthStatus;
+  syncStatus: SyncStatus;
   issues: HealthIssue[];
   clients: Record<string, ClientHealth>;
   referenceBlock?: number;

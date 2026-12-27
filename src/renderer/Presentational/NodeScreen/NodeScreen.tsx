@@ -170,6 +170,7 @@ const NodeScreen = () => {
     status,
     client?.status,
     selectedNode.updateAvailable,
+    client?.syncStatus,
   );
   const nodeContent: SingleNodeContent = {
     nodeId: selectedNode.id,

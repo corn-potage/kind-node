@@ -29,7 +29,10 @@ describe('shared health', () => {
     ).toBe('error');
   });
 });
-const renderCard = (status: NodeStatus) =>
+const renderCard = (
+  status: NodeStatus,
+  overrides: Partial<React.ComponentProps<typeof ClientCard>> = {},
+) =>
   render(
     <ClientCard
       id="nethermind-1"
@@ -42,10 +45,29 @@ const renderCard = (status: NodeStatus) =>
       iconUrl=""
       status={getStatusObject(status, 'connecting')}
       stats={{ currentBlock: 0, highestBlock: 0 }}
+      {...overrides}
     />,
   );
 
 describe('ClientCard', () => {
+  it('keeps the sync progress visible alongside a peer warning', () => {
+    renderCard(NodeStatus.running, {
+      status: getStatusObject(NodeStatus.running, 'degraded', false, 'syncing'),
+      stats: { currentBlock: 18, highestBlock: 100 },
+      issues: ['lowPeers'],
+    });
+    expect(screen.getByText('LowPeerCount')).toBeTruthy();
+    expect(screen.getByText('InitialSyncInProgress')).toBeTruthy();
+  });
+
+  it('shows synchronized alongside a peer warning', () => {
+    renderCard(NodeStatus.running, {
+      status: getStatusObject(NodeStatus.running, 'degraded', false, 'synced'),
+      issues: ['lowPeers'],
+    });
+    expect(screen.getByText('LowPeerCount')).toBeTruthy();
+    expect(screen.getByText('Synchronized')).toBeTruthy();
+  });
   it('shows an error, not sync progress, for a client that died', () => {
     renderCard(NodeStatus.errorRunning);
     expect(screen.getByText('Error')).toBeTruthy();

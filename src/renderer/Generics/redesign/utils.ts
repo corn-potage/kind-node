@@ -5,9 +5,11 @@ export const getStatusObject = (
   status: NodeStatus,
   health: ClientStatusProps['health'] = 'unknown',
   updateAvailable = false,
+  syncStatus?: ClientStatusProps['syncStatus'],
 ): ClientStatusProps => {
   return {
     health: status === NodeStatus.running ? health : undefined,
+    syncStatus: status === NodeStatus.running ? syncStatus : undefined,
     [SYNC_STATUS.REMOVING]: status === NodeStatus.removing,
     [SYNC_STATUS.STARTING]:
       status === NodeStatus.starting || status === NodeStatus.created,

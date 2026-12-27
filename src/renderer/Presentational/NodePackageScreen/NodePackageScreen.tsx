@@ -127,10 +127,12 @@ const NodePackageScreen = () => {
       version: reading?.version ?? '',
       nodeType: service.serviceName,
       serviceId: service.serviceId,
+      issues: client?.issues,
       status: getStatusObject(
         node.status,
         client?.status,
         node.updateAvailable,
+        client?.syncStatus,
       ),
       stats:
         service.serviceId === 'consensusClient'
@@ -155,7 +157,7 @@ const NodePackageScreen = () => {
     screenType: 'nodePackage',
     rpcTranslation: spec.rpcTranslation,
     info: [spec.displayTagline, network].filter(Boolean).join(' '),
-    status: getStatusObject(status, health?.status),
+    status: getStatusObject(status, health?.status, false, health?.syncStatus),
     stats: {
       diskUsageGBs: disk,
       memoryUsagePercent: memory,

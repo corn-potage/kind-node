@@ -3,6 +3,7 @@ import type { KindNodeRpcTranslation } from '../../../common/rpcTranslation';
 import type { NodeBackgroundId } from '../../../renderer/assets/images/nodeBackgrounds';
 
 export interface ClientStatusProps {
+  syncStatus?: import('../../../common/health').SyncStatus;
   health?: import('../../../common/health').HealthStatus;
   starting?: boolean;
   stopping?: boolean;
@@ -36,6 +37,7 @@ export interface ClientStatsProps {
 }
 
 export interface ClientProps {
+  issues?: import('../../../common/health').HealthIssue[];
   single?: boolean;
   serviceId?: string;
   id: NodeId;

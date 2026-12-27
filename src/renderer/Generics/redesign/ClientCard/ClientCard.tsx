@@ -36,6 +36,7 @@ export const ClientCard = (props: ClientProps) => {
     onClick,
     stats,
     iconUrl,
+    issues,
     single,
   } = props;
 
@@ -82,9 +83,16 @@ export const ClientCard = (props: ClientProps) => {
   //     stats.highestBlock - stats.currentBlock > 10);
 
   // Only a running client can be syncing, and only once it reports progress.
+  const degraded = status.health === 'degraded';
+  const warningLabel =
+    issues?.length === 1 && issues[0] === 'lowPeers'
+      ? g('LowPeerCount')
+      : g('health.degraded');
   const showSyncProgress =
     status.running &&
-    (!status.health || status.health === 'syncing') &&
+    (!status.health ||
+      status.health === 'syncing' ||
+      (degraded && status.syncStatus === 'syncing')) &&
     (stats.highestSlot > stats.currentSlot ||
       stats.highestBlock > stats.currentBlock) &&
     !status.noConnection &&
@@ -127,12 +135,27 @@ export const ClientCard = (props: ClientProps) => {
     }
     if (status.health && !status.synchronized && !showSyncProgress) {
       return (
-        <Label
-          type={
-            ['degraded', 'stalled'].includes(status.health) ? 'orange' : 'gray'
-          }
-          label={g(`health.${status.health}`)}
-        />
+        <div className={clientLabels}>
+          {status.updateAvailable && (
+            <Label type="purple" label={g('UpdateAvailable')} />
+          )}
+          <Label
+            type={
+              ['degraded', 'stalled'].includes(status.health)
+                ? 'orange'
+                : 'gray'
+            }
+            label={degraded ? warningLabel : g(`health.${status.health}`)}
+          />
+          {degraded && status.syncStatus === 'synced' && (
+            <Label type="green" label={g('Synchronized')} />
+          )}
+          {degraded &&
+            (status.syncStatus === 'syncing' ||
+              status.syncStatus === 'connecting') && (
+              <Label type="gray" label={g(`health.${status.syncStatus}`)} />
+            )}
+        </div>
       );
     }
     const { updating, running, error, ...statusLabels } = status;
@@ -160,8 +183,9 @@ export const ClientCard = (props: ClientProps) => {
 
     return (
       <>
-        {statusKeys.length > 0 && (
+        {(statusKeys.length > 0 || degraded) && (
           <div className={clientLabels}>
+            {degraded && <Label type="orange" label={warningLabel} />}
             {statusKeys.map((key) => {
               const labelDetails = getLabelDetails(key);
               return (
@@ -215,7 +239,7 @@ export const ClientCard = (props: ClientProps) => {
         status[key as keyof ClientStatusProps],
     );
 
-    if (showSyncProgress && hasStatusLabels) {
+    if (showSyncProgress && (hasStatusLabels || degraded)) {
       return 132; // Height when both sync progress and labels are shown
     }
 

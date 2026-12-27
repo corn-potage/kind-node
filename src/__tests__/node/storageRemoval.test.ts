@@ -443,3 +443,45 @@ test('refuses to remove a package service still referenced by another package', 
   expect(packages.size).toBe(2);
   expect(nodes.has(node.id)).toBe(true);
 });
+
+test('refuses to replace Reth with testnet data outside its bind mount', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const id = 'a'.repeat(64);
+  const node = await createServiceFixture(storage.selectedStorage, 'reth', id);
+  const target = '/root/.local/share/reth/mainnet';
+  const cmd = ['node', '--chain', 'hoodi'];
+  let source = node.runtime.dataDir;
+  let present = true;
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'ps')
+      return present ? `${id} ${getContainerName(node)}` : '';
+    if (args[1] === 'inspect')
+      return JSON.stringify({
+        Config: { Cmd: cmd },
+        Mounts: [{ Type: 'bind', Source: source, Destination: target }],
+      });
+    if (args[1] === 'rm') present = false;
+    return '';
+  });
+  const { removePodmanNodeForStorage } = await import(
+    '../../main/podman/removal'
+  );
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  expect(runPodman.mock.calls.map(([args]) => args[0])).toEqual([
+    'ps',
+    'container',
+  ]);
+  cmd.length = 0;
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('verify');
+  cmd.push('node', '--chain=sepolia');
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  cmd.push('--datadir', target);
+  source = storage.userData;
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  expect(present).toBe(true);
+  source = node.runtime.dataDir;
+  await removePodmanNodeForStorage(node);
+  expect(present).toBe(false);
+});

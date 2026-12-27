@@ -1,6 +1,7 @@
 import {
   appendValueToPrefix,
   quoteArgForDisplay,
+  splitCliInput,
   splitTrustedArgs,
   unwrapShellQuotes,
 } from './commandArgs';
@@ -97,7 +98,8 @@ type BuildCliConfigOptions = {
  * Builds process arguments for the node config values using the config
  * translations in the node spec. Flags and select options come from the
  * bundled spec and are split into arguments; values the user typed or chose
- * (text, file paths) always stay a single argument and are never parsed.
+ * (text, file paths) stay a single argument. Only the additional CLI field
+ * accepts a list of user arguments.
  *
  * Exclude config keys is used when starting a node with podman to avoid the
  * dataDir key, because the dataDir is used for the container volume mount.
@@ -141,13 +143,23 @@ export const buildCliArgs = ({
       ).join(joinStr);
       currentArgs = splitTrustedArgs(`${firstPrefix}${joined}`);
     } else if (typeof configValue === 'string') {
-      if (uiControl.type === 'select/single') {
+      if (configKey === 'cliInput') {
+        currentArgs = splitCliInput(configValue);
+      } else if (uiControl.type === 'select/single') {
         const cliConfigs = getConfigFromValue(
           configValue,
           uiControl.controlTranslations,
         );
         if (cliConfigs.length > 0) {
-          currentArgs = splitTrustedArgs(`${firstPrefix}${cliConfigs[0]}`);
+          const preset = cliConfigs[0];
+          const selected =
+            configKey === 'network' && configValuesMap.checkpointSyncUrl
+              ? preset.replace(
+                  /\s+--(?:checkpoint-sync-url|checkpointSyncUrl)(?:=|\s+)\S+/gu,
+                  '',
+                )
+              : preset;
+          currentArgs = splitTrustedArgs(`${firstPrefix}${selected}`);
         } else {
           console.error(
             `Unable to add config value during buildCliArgs. No configs found for ${configValue}`,

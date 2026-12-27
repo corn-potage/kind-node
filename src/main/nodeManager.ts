@@ -18,7 +18,7 @@ import type {
   ConfigValuesMap,
 } from '../common/nodeConfig';
 
-import type { NodeSpecification } from '../common/nodeSpec';
+import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
 import {
   assertNodeStorageCanBeDeleted,
@@ -255,9 +255,11 @@ export const stopNodeUnlocked = async (
 ): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to stop node ${nodeId}. Node not found.`);
+  const stopReason =
+    node.stoppedBy === NodeStoppedBy.user ? NodeStoppedBy.user : stoppedBy;
   if (node.status === NodeStatus.stopped) {
     // Already stopped: only record who wants it to stay stopped.
-    node.stoppedBy = stoppedBy;
+    node.stoppedBy = stopReason;
     nodeStore.updateNode(node);
     return node;
   }
@@ -265,7 +267,7 @@ export const stopNodeUnlocked = async (
   logger.info(`Stopping node ${JSON.stringify(node)}`);
   node.status = NodeStatus.stopping;
   node.lastStoppedTimestampMs = Date.now();
-  node.stoppedBy = stoppedBy;
+  node.stoppedBy = stopReason;
   nodeStore.updateNode(node);
 
   try {
@@ -772,9 +774,16 @@ const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
   const current = nodeStore.getNode(node.id);
   if (!current || isNodeOperationPending(node.id)) return;
   current.status = status;
-  const libraryTranslation =
-    getNodeLibrary()?.[current.spec.specId]?.configTranslation;
-  compareSpecsAndUpdate(current, libraryTranslation);
+  const bundled = getNodeLibrary()?.[current.spec.specId];
+  // A saved image and its flags must move together. In particular a
+  // thorax/erigon 2.x installation cannot consume erigontech's 3.x flags.
+  if (
+    bundled &&
+    (bundled.execution as DockerExecution).imageName ===
+      (current.spec.execution as DockerExecution).imageName
+  ) {
+    compareSpecsAndUpdate(current, bundled.configTranslation);
+  }
   nodeStore.updateNode(current);
 };
 

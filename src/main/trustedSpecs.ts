@@ -90,6 +90,14 @@ export const resolveAddNodePackageRequest = (
     };
   });
 
+  for (const definition of serviceDefinitions) {
+    if (definition.required && !seenServiceIds.has(definition.serviceId)) {
+      throw new Error(
+        `${packageSpec.displayName} requires ${definition.name ?? definition.serviceId}.`,
+      );
+    }
+  }
+
   const settingsObject =
     settings === undefined ? {} : asPlainObject(settings, 'settings');
   return {

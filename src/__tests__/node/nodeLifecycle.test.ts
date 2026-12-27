@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import erigonSpec from '../../common/NodeSpecs/erigon/erigon-v1.0.0.json';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
+import { buildCliArgs } from '../../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -117,7 +119,7 @@ vi.mock('../../main/podman/removal', () => ({
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
-  getNodeLibrary: () => ({}),
+  getNodeLibrary: () => ({ erigon: erigonSpec }),
 }));
 vi.mock('../../main/state/notifications', () => ({
   addNotification: vi.fn(),
@@ -627,6 +629,32 @@ describe('launch', () => {
     expect(startPodmanNode).toHaveBeenCalledTimes(2);
   });
 
+  test('migration and shutdown preserve an individual client stop until a manual start', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+    vi.mocked(getContainerDetails).mockImplementation(async ([id]) =>
+      containerDetails(id === 'lighthouse-container', false),
+    );
+    await reconcileAndRestartNodes();
+    expect(vi.mocked(preparePodmanStart).mock.calls.map(([n]) => n.id)).toEqual(
+      ['lighthouse'],
+    );
+    expect(
+      vi.mocked(removePodmanNodeForStorage).mock.calls.map(([n]) => n.id),
+    ).toEqual(['lighthouse']);
+    expect(vi.mocked(startPodmanNode).mock.calls.map(([n]) => n.id)).toEqual([
+      'lighthouse',
+    ]);
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorRunning);
+    await stopAllNodePackages(NodeStoppedBy.shutdown);
+    expect(nodes.get('geth')?.stoppedBy).toBe(NodeStoppedBy.user);
+    vi.mocked(getContainerDetails).mockResolvedValue(containerDetails(true));
+    await startNodePackage('ethereum');
+    expect(nodes.get('geth')?.stoppedBy).toBeUndefined();
+    expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  });
+
   test('leaves a healthy legacy client in place if its sibling record is missing', async () => {
     createPackage(NodeStatus.running);
     nodes.delete('lighthouse');
@@ -906,4 +934,30 @@ describe('saving settings', () => {
     await starting;
     await expect(save).rejects.toThrow('Stop the node');
   });
+});
+
+test('launch preserves Erigon 2 flags with the saved thorax image', async () => {
+  const node = createNode('erigon');
+  node.spec.execution = {
+    ...erigonSpec.execution,
+    imageName: 'docker.io/thorax/erigon',
+    defaultImageTag: '2.59.3',
+  } as NodeSpecification['execution'];
+  node.spec.configTranslation = {
+    syncMode: {
+      displayName: 'Sync mode',
+      uiControl: {
+        type: 'select/single',
+        controlTranslations: [{ value: 'full', config: '--prune=hrtc' }],
+      },
+    },
+  };
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  await reconcileAndRestartNodes();
+  expect(
+    buildCliArgs({
+      configTranslationMap: nodes.get('erigon')?.spec.configTranslation,
+      configValuesMap: { syncMode: 'full' },
+    }),
+  ).toEqual(['--prune=hrtc']);
 });

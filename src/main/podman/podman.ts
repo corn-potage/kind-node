@@ -620,6 +620,10 @@ export const createRunArgs = (
 
   const nodeArgs = [
     ...splitTrustedArgs(input?.docker?.forcedRawNodeInput),
+    // Also covers saved specs created before testnet storage was pinned.
+    ...(node.spec.specId === 'reth'
+      ? ['--datadir', '/root/.local/share/reth/mainnet']
+      : []),
     ...buildCliArgs({
       configValuesMap,
       configTranslationMap: node.spec.configTranslation,
@@ -848,6 +852,8 @@ export const startPodmanNode = async (
   storeUpdateNode(node);
 
   const network = getNodePrivateNetwork(node);
+  // Reject malformed CLI input before removing the previous container.
+  createRunArgs(node, network);
   if (network) await ensurePrivateNetwork(network);
   // Start and retry must apply the same ownership checks as the migration.
   await removePodmanNodeForStorage(node);

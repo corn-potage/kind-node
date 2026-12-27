@@ -288,10 +288,16 @@ const startNodePackageUnlocked = async (
     return nodePackage;
   }
 
-  const services = getServicesInStartOrder(nodePackage);
+  const servicesToStart = getServicesInStartOrder(nodePackage).filter(
+    ({ node }) =>
+      !resumeOnLaunch ||
+      nodeStore.getNode(node.id)?.stoppedBy !== NodeStoppedBy.user,
+  );
+  if (resumeOnLaunch && servicesToStart.length === 0) return nodePackage;
+
   let preparedImages: Map<NodeId, string> | undefined;
   try {
-    const serviceNodes = services.map(({ node, serviceName }) => {
+    const serviceNodes = servicesToStart.map(({ node, serviceName }) => {
       const current = nodeStore.getNode(node.id);
       if (!current) throw new Error(`The ${serviceName} record is missing.`);
       return current;
@@ -320,7 +326,16 @@ const startNodePackageUnlocked = async (
   nodePackage.stoppedBy = undefined;
   nodePackageStore.updateNodePackage(nodePackage);
 
-  for (const service of services) {
+  // An explicit package start supersedes the previous stop for *every*
+  // client, even if the first start fails before we reach its siblings.
+  if (!resumeOnLaunch) {
+    for (const { node } of servicesToStart) {
+      const current = nodeStore.getNode(node.id);
+      if (current?.stoppedBy === NodeStoppedBy.user)
+        nodeStore.updateNode({ ...current, stoppedBy: undefined });
+    }
+  }
+  for (const service of servicesToStart) {
     try {
       await startNodeUnlocked(
         service.node.id,
@@ -365,10 +380,10 @@ const startNodePackageUnlocked = async (
   );
 
   const statuses = getServiceStatuses(nodePackage);
-  if (deriveNodePackageStatus(statuses) !== NodeStatus.running) {
-    const notRunning = nodePackage.services.find(
-      (_service, index) => statuses[index] !== NodeStatus.running,
-    );
+  const notRunning = servicesToStart.find(
+    ({ node }) => nodeStore.getNode(node.id)?.status !== NodeStatus.running,
+  );
+  if (notRunning || servicesToStart.length === 0) {
     const error = new Error(
       `${notRunning?.serviceName ?? 'A service'} stopped while the node was starting.`,
     );
@@ -382,7 +397,8 @@ const startNodePackageUnlocked = async (
 
   const startedPackage =
     nodePackageStore.getNodePackage(packageId) ?? nodePackage;
-  startedPackage.status = NodeStatus.running;
+  startedPackage.status =
+    deriveNodePackageStatus(statuses) ?? NodeStatus.errorRunning;
   startedPackage.lastError = undefined;
   nodePackageStore.updateNodePackage(startedPackage);
   setLastRunningTime(packageId, 'node');

@@ -167,13 +167,9 @@ export const buildInstallScript = (
   appName: string,
 ): string => {
   if (packageManager === 'dpkg') {
-    return toScript(
-      [
-        ['dpkg', '-i', packagePath],
-        ['apt-get', 'install', '-f', '-y'],
-      ],
-      ' || ',
-    );
+    // apt installs the verified local file and resolves its dependencies in
+    // one transaction. A successful repair alone would not prove installation.
+    return toScript([['apt-get', 'install', '-y', '--', packagePath]], '');
   }
   if (packageType === 'rpm') {
     if (packageManager === 'dnf' || packageManager === 'yum') {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import gethSpec from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
 import lighthouseSpec from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
+import reth from '../../common/NodeSpecs/reth/reth-v1.0.0.json';
 import {
   appendValueToPrefix,
   formatCommandForDisplay,
@@ -11,6 +12,7 @@ import {
 } from '../../common/commandArgs';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, createNode } from '../../common/node';
+import { injectDefaultControllerConfig } from '../../common/node-spec-tool/injectDefaultControllerConfig';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
 import {
@@ -71,6 +73,37 @@ const valueAfter = (args: string[], flag: string) =>
   args[args.indexOf(flag) + 1];
 
 describe('trusted spec arguments', () => {
+  it('passes extra client flags individually and keeps quoted strings and URL punctuation literal', () => {
+    const node = nodeFromSpec(gethSpec, '/fixture', {
+      cliInput:
+        '--verbosity 4 --cache 2048 --identity "two words" --url https://example.test/?a=1&b=$value',
+    });
+    injectDefaultControllerConfig(node.spec);
+    const args = createRunArgs(node);
+    const index = args.indexOf('--verbosity');
+    expect(index).toBeGreaterThan(0);
+    expect(args.slice(index, index + 8)).toEqual([
+      '--verbosity',
+      '4',
+      '--cache',
+      '2048',
+      '--identity',
+      'two words',
+      '--url',
+      'https://example.test/?a=1&b=$value',
+    ]);
+  });
+
+  it('rejects an unfinished quote in additional CLI flags without echoing input', () => {
+    const node = nodeFromSpec(gethSpec, '/fixture', {
+      cliInput: '--secret "unfinished',
+    });
+    injectDefaultControllerConfig(node.spec);
+    expect(() => createRunArgs(node)).toThrow(
+      /^Unclosed quote in node arguments\.$/,
+    );
+  });
+
   it('splits flags and keeps quoted values together', () => {
     expect(
       splitTrustedArgs(
@@ -347,4 +380,29 @@ describe('every Ethereum client pair', () => {
       expect(clArgs.join(' ')).not.toContain('host.containers.internal');
     },
   );
+});
+
+it('uses a custom checkpoint instead of the network fallback', () => {
+  const args = createRunArgs(
+    nodeFromSpec(lighthouseSpec, '/data/lh', {
+      network: 'Mainnet',
+      checkpointSyncUrl: 'https://example.test/custom',
+    }),
+  );
+  expect(args.filter((arg) => arg === '--checkpoint-sync-url')).toHaveLength(1);
+  expect(valueAfter(args, '--checkpoint-sync-url')).toBe(
+    'https://example.test/custom',
+  );
+});
+
+it.each(
+  reth.configTranslation.network.uiControl.controlTranslations.map(
+    ({ value }) => value,
+  ),
+)('Reth %s uses the mounted folder for its database', (network) => {
+  const args = createRunArgs(nodeFromSpec(reth, '/data/reth', { network }));
+  expect(valueAfter(args, '--chain')).toBe(network.toLowerCase());
+  const target = reth.execution.input.docker.containerVolumePath;
+  expect(valueAfter(args, '-v')).toContain(`:${target}`);
+  expect(valueAfter(args, '--datadir')).toBe(target);
 });

@@ -16,7 +16,17 @@ const SHELL_SYNTAX = /[$`;|&<>()\r\n]/u;
  * on shell syntax such as `$(...)`, pipes or redirects, because nothing
  * would expand it.
  */
-export const splitTrustedArgs = (input: string | undefined): string[] => {
+export const splitTrustedArgs = (input: string | undefined) =>
+  tokenizeArgs(input, true);
+
+// Additional CLI flags are passed directly to the client, never to a shell.
+// Preserve literal punctuation (including '&' in URLs) without expanding it.
+export const splitCliInput = (input: string) => tokenizeArgs(input, false);
+
+const tokenizeArgs = (
+  input: string | undefined,
+  rejectShellSyntax: boolean,
+): string[] => {
   if (!input) return [];
   const args: string[] = [];
   let current = '';
@@ -49,7 +59,7 @@ export const splitTrustedArgs = (input: string | undefined): string[] => {
         current = '';
         hasToken = false;
       }
-    } else if (SHELL_SYNTAX.test(char)) {
+    } else if (rejectShellSyntax && SHELL_SYNTAX.test(char)) {
       throw new Error(`Unsupported shell syntax in node arguments: ${input}`);
     } else {
       current += char;
@@ -57,7 +67,7 @@ export const splitTrustedArgs = (input: string | undefined): string[] => {
     }
   }
   if (quote) {
-    throw new Error(`Unclosed quote in node arguments: ${input}`);
+    throw new Error('Unclosed quote in node arguments.');
   }
   if (hasToken) args.push(current);
   return args;

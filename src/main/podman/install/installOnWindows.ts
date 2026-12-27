@@ -66,14 +66,14 @@ const installOnWindows = async (version: string): Promise<any> => {
     }
 
     return true;
-  } catch (err: any) {
-    console.log(err);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
     logger.error(err);
     logger.info('Unable to install podman.');
-    if (err.includes('system reboot is required')) {
+    if (message.includes('system reboot is required')) {
       return { error: 'Please reboot your computer.' };
     }
-    return { error: `Unable to install Podman. ${err}` };
+    return { error: `Unable to install Podman. ${message}` };
   }
 };
 

@@ -137,6 +137,24 @@ describe('specs from requests', () => {
     expect(request.settings.storageLocation).toBe('/Volumes/Node SSD');
   });
 
+  it.each([
+    { missing: 'both clients', services: [] },
+    {
+      missing: 'consensus',
+      services: [{ serviceId: 'executionClient', spec: { specId: 'geth' } }],
+    },
+    {
+      missing: 'execution',
+      services: [
+        { serviceId: 'consensusClient', spec: { specId: 'lighthouse-beacon' } },
+      ],
+    },
+  ])('rejects an Ethereum package missing $missing', ({ services }) => {
+    expect(() =>
+      resolveAddNodePackageRequest({ specId: 'ethereum' }, services, {}),
+    ).toThrow('requires');
+  });
+
   it('refuses a client in the wrong service or a repeated service', () => {
     expect(() =>
       resolveAddNodePackageRequest(

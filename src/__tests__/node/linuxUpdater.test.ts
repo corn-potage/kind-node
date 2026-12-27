@@ -1,13 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  relaunch: vi.fn(),
+  quit: vi.fn(),
+  spawnSync: vi.fn(),
   version: '0.7.0',
   packageType: 'deb',
   downloadFile: vi.fn(),
 }));
 
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawnSync: mocks.spawnSync,
+}));
 vi.mock('electron', () => ({
-  app: { getVersion: () => mocks.version, getPath: () => '/tmp' },
+  app: {
+    relaunch: mocks.relaunch,
+    quit: mocks.quit,
+    name: 'KindNode',
+    getVersion: () => mocks.version,
+    getPath: () => '/tmp',
+  },
 }));
 vi.mock('../../main/logger', () => ({ default: { info: vi.fn() } }));
 vi.mock('../../main/main', () => ({ setFullQuitForNextQuit: vi.fn() }));
@@ -15,9 +28,10 @@ vi.mock('../../main/files', () => ({ getNNDirPath: () => '/does-not-exist' }));
 vi.mock('../../main/downloadFile', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   downloadFile: mocks.downloadFile,
+  sha256OfFile: async () => 'a'.repeat(64),
 }));
 vi.mock('../../main/nn-auto-updater/findPackageManager', () => ({
-  findPackageManager: vi.fn(),
+  findPackageManager: async () => 'dpkg',
   findPackageType: async () => mocks.packageType,
 }));
 
@@ -115,6 +129,23 @@ describe('Linux updater', () => {
     expect(mocks.downloadFile.mock.calls[0][0]).toBe(`${RELEASES}/${expected}`);
   });
 
+  it('propagates a failed Debian install without relaunching or treating a repair as success', async () => {
+    mocks.downloadFile.mockResolvedValue('/tmp/k_amd64.deb');
+    await check('v0.8.0', ['k_amd64.deb']);
+    mocks.spawnSync.mockImplementation((tool, args) => {
+      if (tool === 'which') return { status: 0, stdout: '/usr/bin/pkexec' };
+      return args.at(-1) === 'apt-get install -y -- /tmp/k_amd64.deb'
+        ? { status: 100, stderr: 'installation failed' }
+        : { status: 0 };
+    });
+    const { quitAndInstall } = await import(
+      '../../main/nn-auto-updater/githubReleases'
+    );
+    await expect(quitAndInstall()).rejects.toThrow('installation failed');
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+    expect(mocks.quit).not.toHaveBeenCalled();
+  });
+
   it('refuses a release file without a SHA-256 digest', async () => {
     const emit = await check('v0.8.0', ['kind-node_amd64.deb'], null);
     expect(emit).toHaveBeenLastCalledWith('error', expect.any(Error));
@@ -138,9 +169,7 @@ describe('Linux update install command', () => {
       "/home/a b/it's $(x).deb",
       'KindNode',
     );
-    expect(script).toBe(
-      "dpkg -i '/home/a b/it'\\''s $(x).deb' || apt-get install -f -y",
-    );
+    expect(script).toBe("apt-get install -y -- '/home/a b/it'\\''s $(x).deb'");
     expect(buildSudoArgs('/usr/bin/pkexec', script, 'KindNode')).toEqual([
       '--disable-internal-agent',
       '/bin/bash',

@@ -41,7 +41,7 @@ changing code.
 | 2 | Node and application lifecycle, crash recovery | P0 | Initial node lifecycle implemented, follow-ups and Podman verification pending |
 | 3 | Security hardening and client version management | P0 | Hardening implemented, macOS verification and version management pending |
 | 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Implemented, full sync and desktop verification pending |
-| 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Pending |
+| 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Implemented, real client upgrade on desktop pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
 | 7 | Release qualification | Release gate | Pending |
 
@@ -427,28 +427,28 @@ untouched.
 Move reusable application logic into testable modules while retaining the
 current renderer design.
 
-- [ ] Define a minimal container runtime interface and migrate existing
+- [x] Define a minimal container runtime interface and migrate existing
   Podman operations behind it.
-- [ ] Consolidate port, volume, environment, initialization and normal
+- [x] Consolidate port, volume, environment, initialization and normal
   startup builders.
-- [ ] Normalize package records around service/node IDs and resolve current
+- [x] Normalize package records around service/node IDs and resolve current
   state through shared selectors. Test migration and rollback.
-- [ ] **State storage (P1).** Keep durable configuration, storage ownership,
+- [x] **State storage (P1).** Keep durable configuration, storage ownership,
   installed versions, user intent and recovery records in `electron-store`.
   Move historical resource and sync samples into bounded time-series
   storage with explicit retention and batched writes. Migrate legacy records
   with backup and rollback tests. Treat old observations as historical data.
-- [ ] **Client upgrade recovery (P0).** Use the Phase 2 journal to stage
+- [x] **Client upgrade recovery (P0).** Use the Phase 2 journal to stage
   upgrades and retain the previous image identity. Check database format
   compatibility before upgrading or downgrading. If Phase 4 checks fail,
   restore the previous version only when it can safely open the current
   data. Otherwise preserve the data and provide a repair path.
-- [ ] Build on the lifecycle and health boundaries from Phases 2 and 4.
+- [x] Build on the lifecycle and health boundaries from Phases 2 and 4.
   Consolidate remaining renderer-to-main calls behind typed IPC and shared
   application modules.
-- [ ] Strengthen domain types, reduce circular dependencies and eliminate
+- [x] Strengthen domain types, reduce circular dependencies and eliminate
   the TypeScript diagnostics without blanket suppressions.
-- [ ] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
+- [x] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
   obsolete logging and the vendored ethers library. Remove or isolate
   obsolete code after checking dependencies, licenses and compatibility.
 
@@ -475,6 +475,66 @@ construction and health logic, a passing TypeScript check and no regression
 of the supported UI workflows. Verify bounded history growth and migration
 from older records. Test interrupted upgrades, safe rollback and refusal
 to downgrade after an incompatible database change.
+
+### Phase 5 implementation and verification
+
+- **Removed code.** Docker support, the PM2 manager, unused GitHub and
+  utility helpers, the vendored ethers build, the JSON-RPC translation layer
+  and unused renderer components were unreferenced. `docker-cli-js`,
+  `iconv-lite`, `electron-log` and `update-electron-app` were removed. Hidden
+  node packages stay hidden, not deleted.
+- **Container runtime.** `src/main/containers/runtime.ts` defines the
+  operations KindNode needs (prepare, pull, inspect, tag, run, stop, remove,
+  networks, events, stats). `podmanRuntime` implements them with argument
+  arrays. Run and initialization specs come from one builder
+  (`containerSpec.ts`), with client quirks in `clientQuirks.ts`.
+- **Records by ID.** A package service stores only `{ id }` of its client.
+  `src/common/nodeSelectors.ts` resolves services for the main process and
+  the UI. `storeMigrations.ts` versions the saved state: it migrates in
+  memory, validates, writes a private backup next to `config.json`, saves,
+  verifies and restores the original on any failure, keeping three backups.
+  A client copy whose own record was missing becomes retained storage, so
+  storage deletion still avoids its folder.
+- **History.** Resource samples (24 hours at most one a minute) and sync
+  samples (7 days, one per 5 minutes) live in
+  `userData/history/timeseries-v1.json`, written at most once a minute and
+  on quit. Old `usage` arrays move there once. Samples from before a restart
+  are marked historical and never shown as current. Sync milestones from the
+  renderer's local storage move to the main process.
+- **Upgrade recovery.** Each client records the image it runs and the
+  newest version that opened its data. Before a version change KindNode
+  checks known data format boundaries (Erigon 2 and 3), keeps the previous
+  image under `localhost/kindnode-previous/<id>:previous` and saves the
+  change before the container starts. A floating tag that moves is
+  tracked the same way, and a moved tag that cannot open the data keeps
+  the previous image. When the new version fails to start, exits during its
+  checks or fails the pair check, KindNode goes back only if the new
+  version never ran, reports the same version or uses the same image.
+  Otherwise it stops the client, keeps the data and leaves a repair path.
+  A running pair has 3 minutes to pass. After that the check continues in
+  the background, with one notice after 30 minutes, instead of rolling back
+  a slow database migration.
+- **IPC.** `src/common/ipc.ts` defines every call and message with its
+  types. Handlers must return the contract's types, the preload bridge is
+  built from the channel list and `window.electron` is typed from it. The
+  contract found three bugs: listeners received messages wrapped in an
+  array, the Podman permission message used a different name than the
+  installer expected, and a Podman update never reported completion.
+- **Types.** `npm run typecheck` passes with no suppressions, and CI runs it
+  instead of the baseline. madge finds 14 cycles, from 47 before this
+  phase. Counting only imports that run, 3 remain, in the Podman CLI and VM
+  code.
+- **Verification.** 381 backend tests (one skipped) and 19 frontend tests.
+  An opt-in real Podman test checks that the previous image survives a
+  moved tag. The existing real network test passed. A packaged Linux build
+  with Podman 4.9 migrated a saved state written in the old format (backup
+  created, history imported), showed the package with its clients, started
+  Geth (version read from its image), and stopped it on quit.
+- **Found, not fixed here.** The bundled Lighthouse spec uses the
+  `latest-modern` tag, which still points at Lighthouse v5.2.1 from June
+  2024. That image rejects `--network hoodi` and cannot follow current
+  forks. A real client upgrade, a rollback with a large database and the
+  macOS VM remain untested.
 
 ## Phase 6 — Runtime and storage evaluation
 
@@ -548,3 +608,4 @@ real hardware qualification in progress notes.
 | Phase 2 node lifecycle | 110 unit tests with mocked Podman and in-memory state, packaged Linux build launched without Podman | Start, crash, stop and relaunch an Ethereum node against real Podman on Linux and macOS |
 | Phase 3 security hardening | 198 backend and 4 frontend tests, real Podman network test on Linux, packaged app run under Xvfb | Verify on macOS, then Phase 4 |
 | Phase 4 Ethereum health | Unit tests with mocked RPC and lifecycle, local socket probes and six real Podman network checks on macOS arm64 | Verify a full sync, a client upgrade and tray behavior in a packaged app |
+| Phase 5 architecture and upgrade recovery | 381 backend and 19 frontend tests, real Podman image retention and network tests, packaged Linux app migrating old records and starting Geth | Update the Lighthouse tag, then verify a real client upgrade and rollback on Linux and macOS |

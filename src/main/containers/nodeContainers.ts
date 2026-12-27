@@ -1,5 +1,14 @@
+import {
+  checkDataCompatibility,
+  newerVersion,
+  parseClientVersion,
+} from '../../common/dataCompatibility';
 import type Node from '../../common/node';
-import { NodeStatus, getContainerName } from '../../common/node';
+import {
+  type ImageRecord,
+  NodeStatus,
+  getContainerName,
+} from '../../common/node';
 import logger from '../logger';
 import { assignPortsToNode } from '../ports';
 import { getNodePackageByServiceNodeId } from '../state/nodePackages';
@@ -13,6 +22,8 @@ import {
   buildInitSpec,
   buildRunSpec,
   getImageReference,
+  getRetainedImageReference,
+  getRunImage,
   needsInitCommand,
 } from './containerSpec';
 import {
@@ -21,7 +32,7 @@ import {
   getPrivateNetworkName,
 } from './networkPolicy';
 import { portBindings } from './portBindings';
-import { getContainerRuntime } from './runtime';
+import { type ImageIdentity, getContainerRuntime } from './runtime';
 
 /**
  * Container operations for one node, written against the container runtime
@@ -94,10 +105,149 @@ export const prepareNodeStart = async (node: Node) => {
   const network = getNodeNetwork(node);
   buildRunSpec(node, network);
   if (needsInitCommand(node)) buildInitSpec(node, network);
-  const image = getImageReference(node);
+  const image = getRunImage(node);
   const runtime = getContainerRuntime();
   if (!(await runtime.imageExists(image))) await runtime.pullImage(image);
   return image;
+};
+
+const VERSION_LABELS = ['org.opencontainers.image.version', 'version'];
+
+/** The client version of an image, from its labels or its tag. */
+export const getImageVersion = (identity: ImageIdentity, reference: string) => {
+  for (const label of VERSION_LABELS) {
+    const value = identity.labels[label];
+    if (parseClientVersion(value)) return value;
+  }
+  const name = reference.slice(reference.lastIndexOf('/') + 1);
+  const tag = name.includes(':') ? name.slice(name.indexOf(':') + 1) : '';
+  return parseClientVersion(tag) ? tag : undefined;
+};
+
+/**
+ * Makes the client's image available and identifies it. A tag such as
+ * `latest` is pulled on every start. When the pull fails but the image is
+ * already present, the client starts with the local image.
+ */
+type ResolvedImage = { image: ImageRecord; before?: ImageRecord };
+
+const resolveClientImage = async (
+  node: Node,
+  preparedImage: string | undefined,
+): Promise<ResolvedImage> => {
+  const runtime = getContainerRuntime();
+  const pinned = node.runtime.pinnedImageId;
+  if (pinned) {
+    const identity = await runtime.inspectImage(pinned).catch((error) => {
+      throw new Error(
+        `The previous ${node.spec.displayName} version that KindNode went back to is no longer available. Update the client to continue.`,
+        { cause: error },
+      );
+    });
+    return {
+      image: {
+        reference: pinned,
+        id: identity.id,
+        version:
+          node.runtime.image?.id === identity.id
+            ? node.runtime.image.version
+            : getImageVersion(identity, ''),
+      },
+    };
+  }
+  const reference = getImageReference(node);
+  const identify = (identity: ImageIdentity): ImageRecord => ({
+    reference,
+    id: identity.id,
+    version: getImageVersion(identity, reference),
+  });
+  // A client started before KindNode recorded images last ran the local one.
+  const before =
+    !node.runtime.image &&
+    (await runtime.imageExists(reference).catch((): false => false))
+      ? identify(await runtime.inspectImage(reference))
+      : undefined;
+  if (preparedImage !== reference) {
+    node.status = NodeStatus.updating;
+    storeUpdateNode(node);
+    try {
+      await runtime.pullImage(reference);
+    } catch (error) {
+      if (!(await runtime.imageExists(reference))) throw error;
+      logger.error(
+        `Could not pull ${reference}. Starting with the local image.`,
+        error,
+      );
+    }
+  }
+  return { image: identify(await runtime.inspectImage(reference)), before };
+};
+
+/**
+ * Checks that the image can open the client's data and records a version
+ * change, so it can be verified and, if it fails, undone. The previous image
+ * gets a KindNode tag so a moved tag or an image prune can't remove it.
+ */
+const stageImage = async (node: Node, { image, before }: ResolvedImage) => {
+  const runtime = getContainerRuntime();
+  const previous = node.runtime.image ?? before;
+  const changed = !!previous && previous.id !== image.id;
+  const compatibility = checkDataCompatibility(
+    node.spec.specId,
+    node.runtime.dataVersion,
+    image.version,
+  );
+  if (!compatibility.compatible) {
+    // A moved tag must not take a client to data it can't open. Keep the
+    // version it had, which an update with new settings can't do.
+    if (
+      changed &&
+      !node.runtime.upgrade?.from.spec &&
+      (await runtime.imageExists(previous.id))
+    ) {
+      logger.error(
+        `${compatibility.reason} Keeping ${node.spec.displayName} ${previous.version ?? previous.id}.`,
+      );
+      node.runtime.pinnedImageId = previous.id;
+      return previous;
+    }
+    throw new Error(compatibility.reason);
+  }
+  if (changed) {
+    node.runtime.upgrade = {
+      from: { ...previous, specVersion: node.spec.version },
+      startedAtMs: Date.now(),
+      ran: false,
+      ...node.runtime.upgrade,
+      to: { ...image, specVersion: node.spec.version },
+    };
+    await runtime
+      .tagImage(previous.id, getRetainedImageReference(node))
+      .catch((error) =>
+        logger.error('Unable to keep the previous client image', error),
+      );
+  } else if (node.runtime.upgrade) {
+    node.runtime.upgrade = {
+      ...node.runtime.upgrade,
+      to: { ...node.runtime.upgrade.to, ...image },
+    };
+  }
+  return image;
+};
+
+/**
+ * Records that the image is about to open the client's data. Saved before
+ * the container starts, so an interrupted start is treated as having run.
+ */
+const recordImageRun = (node: Node, image: ImageRecord) => {
+  node.runtime.image = image;
+  node.runtime.dataVersion = newerVersion(
+    node.runtime.dataVersion,
+    image.version,
+  );
+  if (node.runtime.upgrade)
+    node.runtime.upgrade = { ...node.runtime.upgrade, ran: true };
+  storeUpdateNode(node);
 };
 
 /**
@@ -149,12 +299,10 @@ export const startNodeContainer = async (
   await runtime.prepare();
   ensureContainerEventWatch();
 
-  const image = getImageReference(node);
-  if (preparedImage !== image) {
-    node.status = NodeStatus.updating;
-    storeUpdateNode(node);
-    await runtime.pullImage(image);
-  }
+  const image = await stageImage(
+    node,
+    await resolveClientImage(node, preparedImage),
+  );
 
   node.status = NodeStatus.starting;
   storeUpdateNode(node);
@@ -165,6 +313,7 @@ export const startNodeContainer = async (
   if (network) await ensurePackageNetwork(network);
   // Start and retry must apply the same ownership checks as the migration.
   await removeNodeContainers(node);
+  recordImageRun(node, image);
 
   // A host process may take a port between the probe and the engine's bind,
   // or the conflict may only be visible inside the VM. Retry once.

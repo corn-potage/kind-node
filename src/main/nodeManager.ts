@@ -10,6 +10,7 @@ import {
   NodeStoppedBy,
   createNode,
   getContainerName,
+  getImageTag,
   isDockerNode,
 } from '../common/node';
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
@@ -25,8 +26,10 @@ import {
 } from './clientVersionManager';
 import { publish } from './health/runtime';
 
+import { checkDataCompatibility } from '../common/dataCompatibility';
 import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
+import { setUpgradedClientExitHandler } from './containerEvents';
 import { getStorageSubdirectories } from './containers/clientQuirks';
 import {
   onExit as onExitContainerMonitoring,
@@ -38,6 +41,10 @@ import {
   removeNodeContainers,
   verifyContainerOwnership,
 } from './containers/containerOwnership';
+import {
+  getImageReference,
+  getRetainedImageReference,
+} from './containers/containerSpec';
 import {
   NETWORK_POLICY_LABEL,
   NETWORK_POLICY_VERSION,
@@ -51,6 +58,7 @@ import {
   startNodeContainer,
   stopNodeContainer,
 } from './containers/nodeContainers';
+import { getContainerRuntime } from './containers/runtime';
 import {
   assertNodeStorageCanBeDeleted,
   checkAndOrCreateDir,
@@ -89,6 +97,14 @@ import {
 } from './state/operationJournal';
 import { getRetainedStoragePaths } from './state/retainedStorage';
 import { assertStoreMigrated } from './state/store';
+import {
+  applyRollback,
+  assessRollback,
+  completeUpgrade,
+  isUpgradeUnverified,
+  markNeedsRepair,
+  rollbackMessage,
+} from './upgradeRecovery';
 
 const EMPTY_USAGE: NodeRuntime['usage'] = {
   diskGBs: [],
@@ -209,6 +225,8 @@ const assertParentPackageAvailable = (nodeId: NodeId) => {
   if (parentPackage) assertNoPendingOperation(parentPackage.id);
 };
 
+const HEALTH_CHECKED = new Set(['eth-l1', 'eth-l1-beacon']);
+
 /** Caller must hold this node's operation lock. */
 export const startNodeUnlocked = async (
   nodeId: NodeId,
@@ -232,11 +250,21 @@ export const startNodeUnlocked = async (
   }
 
   logger.info(`Starting node ${JSON.stringify(node)}`);
+  if (node.runtime.upgrade?.failure) {
+    // Starting a client that needs repair retries its new version.
+    node.runtime.upgrade = {
+      ...node.runtime.upgrade,
+      failure: undefined,
+      noticeTimestampMs: undefined,
+      startedAtMs: Date.now(),
+    };
+  }
   node.status = NodeStatus.starting;
   node.lastStartedTimestampMs = Date.now();
   node.stoppedBy = undefined;
   nodeStore.updateNode(node);
 
+  const wasPinned = node.runtime.pinnedImageId;
   try {
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only start nodes that run in Podman.');
@@ -252,6 +280,19 @@ export const startNodeUnlocked = async (
     startedNode.lastError = undefined;
     nodeStore.updateNode(startedNode);
     setLastRunningTime(nodeId, 'nodeService');
+    // Without health checks, a running container is the only check there is.
+    if (
+      isUpgradeUnverified(startedNode) &&
+      !HEALTH_CHECKED.has(startedNode.spec.rpcTranslation)
+    )
+      finishUpgrade(startedNode);
+    if (startedNode.runtime.pinnedImageId && !wasPinned) {
+      // A moved tag pointed at a version that can't open this data.
+      addNotification(
+        NOTIFICATIONS.WARNING.CLIENT_VERSION_KEPT,
+        startedNode.spec.displayName,
+      );
+    }
     return nodeStore.getNode(nodeId) ?? startedNode;
   } catch (err) {
     logger.error(err);
@@ -259,11 +300,110 @@ export const startNodeUnlocked = async (
     failedNode.status = NodeStatus.errorStarting;
     failedNode.lastError = createOperationError('start', err);
     nodeStore.updateNode(failedNode);
+    if (isUpgradeUnverified(failedNode)) {
+      const recovered = await recoverFailedUpgradeUnlocked(
+        nodeId,
+        getErrorMessage(err),
+      );
+      if (recovered?.status === NodeStatus.running) return recovered;
+    }
     throw new Error(
       `${node.spec.displayName} could not start. ${getErrorMessage(err)}`,
       { cause: err },
     );
   }
+};
+
+/**
+ * Handles a new client version that failed its checks: goes back to the
+ * previous version if it can safely open the current data and starts it,
+ * otherwise keeps the data, stops the client and records how to repair it.
+ * Returns the restarted client after a rollback. Caller holds the lock.
+ */
+export const recoverFailedUpgradeUnlocked = async (
+  nodeId: NodeId,
+  cause: string,
+): Promise<Node | undefined> => {
+  const node = nodeStore.getNode(nodeId);
+  if (!node || !isUpgradeUnverified(node)) return undefined;
+  const { upgrade } = node.runtime;
+  if (
+    [NodeStatus.running, NodeStatus.starting, NodeStatus.updating].includes(
+      node.status,
+    )
+  ) {
+    await stopNodeContainer(node).catch((error) =>
+      logger.error('Unable to stop the client that failed its checks', error),
+    );
+    node.status = NodeStatus.stopped;
+  }
+
+  const runtime = getContainerRuntime();
+  const changedImage = !!upgrade.from.id && upgrade.from.id !== upgrade.to.id;
+  const retained =
+    changedImage &&
+    (await runtime.imageExists(upgrade.from.id).catch((): false => false));
+  let decision = assessRollback(upgrade);
+  // Without its image, only a previous spec with its own tag can go back.
+  const previousTag = upgrade.from.spec && {
+    ...node,
+    spec: upgrade.from.spec,
+    config: { ...node.config, configValuesMap: upgrade.from.configValuesMap },
+  };
+  if (
+    decision.safe &&
+    changedImage &&
+    !retained &&
+    (!previousTag || getImageReference(previousTag) === getImageReference(node))
+  ) {
+    decision = {
+      safe: false,
+      reason: 'The previous image is no longer available.',
+    };
+  }
+  if (!decision.safe) {
+    nodeStore.updateNode(markNeedsRepair(node, cause, decision.reason));
+    addNotification(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_NEEDS_REPAIR,
+      node.spec.displayName,
+    );
+    return undefined;
+  }
+
+  const message = rollbackMessage(node, cause);
+  const restored = applyRollback(node, retained ? upgrade.from.id : undefined);
+  restored.lastError = createOperationError('start', message);
+  nodeStore.updateNode(restored);
+  // The retained tag stays while the client runs its previous image.
+  addNotification(NOTIFICATIONS.WARNING.CLIENT_ROLLED_BACK, message);
+  try {
+    return await startNodeUnlocked(nodeId, { finishingUpdate: true });
+  } catch (error) {
+    logger.error('The previous client version did not start either', error);
+    return undefined;
+  }
+};
+
+/** A client still checking its new version stopped by itself. */
+const onUpgradedClientExit = (nodeId: NodeId) => {
+  withNodeOperations([nodeId], () =>
+    recoverFailedUpgradeUnlocked(nodeId, 'it stopped unexpectedly'),
+  )
+    .catch((error) =>
+      logger.error('Unable to recover the client after its update', error),
+    )
+    .finally(() => refreshNodePackageStatusForService(nodeId));
+};
+setUpgradedClientExitHandler(onUpgradedClientExit);
+
+/** Clears a verified version change and lets go of the retained image. */
+const finishUpgrade = (node: Node, reportedVersion?: string) => {
+  const completed = completeUpgrade(node, reportedVersion);
+  nodeStore.updateNode(completed);
+  getContainerRuntime()
+    .untagImage(getRetainedImageReference(node))
+    .catch((): undefined => undefined);
+  return completed;
 };
 
 /**
@@ -637,30 +777,66 @@ export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
   return getCheckForControllerUpdate(nodeId);
 };
 
-// A saved change to a stopped client is verified only after both clients run.
-// A successful transition clears the marker once. Normal polls never write.
+const UNVERIFIED_UPGRADE_NOTICE_MS = 30 * 60 * 1000;
+
+const clientAnswered = (
+  client: PackageHealth['clients'][string],
+  since: number,
+) =>
+  client.available &&
+  client.containerStatus === NodeStatus.running &&
+  !!client.reading &&
+  client.reading.observedAt >= since;
+
+// A saved change to a stopped client, or a new client version, is confirmed
+// once the client answers live checks: the pair check for a package,
+// otherwise a reading of its own. A successful check clears the marker once.
+// Normal polls never write.
 export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
+  const now = Date.now();
   for (const client of Object.values(snapshot.clients)) {
     const node = getNode(client.nodeId);
+    const upgrading = isUpgradeUnverified(node);
     if (
-      !node?.runtime.pendingHealthCheck ||
+      !node ||
+      (!node.runtime.pendingHealthCheck && !upgrading) ||
       node.status !== NodeStatus.running ||
       isNodeOperationPending(node.id)
     )
       continue;
+    const since = node.lastStartedTimestampMs ?? 0;
     const pkg = getNodePackageByServiceNodeId(node.id);
-    if (
-      !pkg ||
-      !pairConnected(
-        pkg,
-        snapshot,
-        node.lastStartedTimestampMs ?? 0,
-        Date.now(),
-      )
-    )
+    const verified = pkg
+      ? pairConnected(pkg, snapshot, since, now)
+      : clientAnswered(client, since);
+    if (!verified) {
+      const { upgrade } = node.runtime;
+      if (
+        upgrading &&
+        !upgrade.noticeTimestampMs &&
+        now - upgrade.startedAtMs > UNVERIFIED_UPGRADE_NOTICE_MS
+      ) {
+        // Opening or migrating a large database can take a long time. Say
+        // so once, and keep checking rather than rolling back.
+        nodeStore.updateNode({
+          ...node,
+          runtime: {
+            ...node.runtime,
+            upgrade: { ...upgrade, noticeTimestampMs: now },
+          },
+        });
+        addNotification(
+          NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+          node.spec.displayName,
+        );
+      }
       continue;
-    node.runtime.pendingHealthCheck = undefined;
-    nodeStore.updateNode(node);
+    }
+    const confirmed = upgrading
+      ? finishUpgrade(node, client.reading?.version)
+      : node;
+    confirmed.runtime.pendingHealthCheck = undefined;
+    nodeStore.updateNode(confirmed);
     addNotification(
       NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
       node.spec.displayName,
@@ -699,6 +875,8 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
   }
 };
 
+type UpdateOutcome = 'verified' | 'pending' | 'rolledBack';
+
 const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   assertNodeStartsAllowed();
   const current = getNode(nodeId);
@@ -725,10 +903,62 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         s.node.id === nodeId ||
         getNode(s.node.id)?.status === NodeStatus.running,
     );
-  const restartAndCheck = async () => {
-    if (restart && getNode(nodeId).status !== NodeStatus.running)
-      await startNodeUnlocked(nodeId, { finishingUpdate: true });
-    if (verifyNow) await verifyUpgrade(pkg, Date.now());
+  // Starts the new version and checks it. A failure goes back to the
+  // previous version when that is safe, otherwise leaves a repair path.
+  const restartAndCheck = async (
+    targetVersion: string,
+  ): Promise<UpdateOutcome> => {
+    // A rollback restores the previous spec or pins the previous image.
+    const rolledBack = () => {
+      const latest = getNode(nodeId);
+      return (
+        latest?.spec.version !== targetVersion || !!latest.runtime.pinnedImageId
+      );
+    };
+    try {
+      if (restart && getNode(nodeId).status !== NodeStatus.running) {
+        await startNodeUnlocked(nodeId, { finishingUpdate: true });
+        if (rolledBack()) return 'rolledBack';
+      }
+      if (!verifyNow) return 'pending';
+      let result: Awaited<ReturnType<typeof verifyUpgrade>>;
+      try {
+        result = await verifyUpgrade(pkg, Date.now());
+      } catch (error) {
+        await recoverFailedUpgradeUnlocked(nodeId, getErrorMessage(error));
+        if (rolledBack()) return 'rolledBack';
+        throw error;
+      }
+      if (result === 'pending') {
+        addNotification(
+          NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+          getNode(nodeId).spec.displayName,
+        );
+        return 'pending';
+      }
+      const verified = getNode(nodeId);
+      if (isUpgradeUnverified(verified)) finishUpgrade(verified);
+      return 'verified';
+    } catch (error) {
+      // A rollback or a repair ends the update. The person can start or
+      // update the client again.
+      if (rolledBack() || getNode(nodeId)?.runtime.upgrade?.failure)
+        finishJournalEntry(nodeId);
+      throw error;
+    }
+  };
+  const finish = (outcome: UpdateOutcome) => {
+    finishJournalEntry(nodeId);
+    if (outcome === 'rolledBack') return false;
+    const updated = nodeStore.getNode(nodeId);
+    if (updated.updateAvailable)
+      nodeStore.updateNode({ ...updated, updateAvailable: false });
+    if (outcome === 'verified')
+      addNotification(
+        NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+        updated.spec.displayName,
+      );
+    return true;
   };
   if (retryingUpdate && current.spec.version === retryingUpdate.targetVersion) {
     // The new config was saved. Retry the intended restart without downgrading.
@@ -739,18 +969,18 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         nodeStore.updateNode(current);
       }
     }
-    await restartAndCheck();
-    if (current.updateAvailable) {
-      const updated = nodeStore.getNode(nodeId);
-      nodeStore.updateNode({ ...updated, updateAvailable: false });
-    }
-    finishJournalEntry(nodeId);
-    return true;
+    return finish(await restartAndCheck(current.spec.version));
   }
   // todo: could put this check after stopping?
-  const newSpec = await getCheckForControllerUpdate(nodeId);
+  const availableSpec = await getCheckForControllerUpdate(nodeId);
   let node = getNode(nodeId);
-  if (newSpec === undefined) {
+  // After going back to a previous image, an update without a newer spec
+  // retries the image the spec's tag points at, keeping the settings.
+  const retryingImage =
+    !!node.runtime.pinnedImageId &&
+    (availableSpec === undefined ||
+      availableSpec.version === node.spec.version);
+  if (availableSpec === undefined && !retryingImage) {
     logger.error('Unable to update node. No newer controller found.');
     addNotification(
       NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
@@ -758,11 +988,11 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
-  injectDefaultControllerConfig(newSpec);
-  const newConfigValuesMap = calcNewControllerConfig(
-    newSpec,
-    node.config.configValuesMap,
-  );
+  const newSpec = retryingImage ? node.spec : availableSpec;
+  if (!retryingImage) injectDefaultControllerConfig(newSpec);
+  const newConfigValuesMap = retryingImage
+    ? node.config.configValuesMap
+    : calcNewControllerConfig(newSpec, node.config.configValuesMap);
   if (pkg)
     validateUpgrade(
       pkg,
@@ -773,6 +1003,17 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       },
       getNode,
     );
+  // Refuse a version that can't open the data before stopping anything.
+  const compatibility = checkDataCompatibility(
+    newSpec.specId,
+    node.runtime.dataVersion,
+    getImageTag({
+      ...node,
+      spec: newSpec,
+      config: { ...node.config, configValuesMap: newConfigValuesMap },
+    }),
+  );
+  if (!compatibility.compatible) throw new Error(compatibility.reason);
   // An explicit retry may select the currently available newer spec. Save
   // its intent before continuing so another interruption is recoverable.
   const update: JournalEntry = {
@@ -803,6 +1044,23 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   node.status = NodeStatus.updating;
   nodeStore.updateNode(node);
 
+  // What to restore if the new version fails. An earlier unverified change
+  // keeps the version that last passed its checks.
+  const earlier = node.runtime.upgrade?.from;
+  node.runtime.upgrade = {
+    from: {
+      ...(earlier ?? node.runtime.image),
+      specVersion: earlier?.specVersion ?? node.spec.version,
+      spec: earlier?.spec ?? structuredClone(node.spec),
+      configValuesMap:
+        earlier?.configValuesMap ??
+        structuredClone(node.config.configValuesMap),
+    },
+    to: { specVersion: newSpec.version },
+    startedAtMs: Date.now(),
+    ran: false,
+  };
+  node.runtime.pinnedImageId = undefined;
   node.config.configValuesMap = newConfigValuesMap;
   node.spec = newSpec;
   if (pkg) node.runtime.pendingHealthCheck = !verifyNow;
@@ -812,15 +1070,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   }
   nodeStore.updateNode(node);
   saveJournalEntry({ ...update, stage: 'configured' });
-  await restartAndCheck();
-  finishJournalEntry(nodeId);
-  if (pkg && !verifyNow) return true;
-  addNotification(
-    NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
-    node.spec.displayName,
-  );
-
-  return true;
+  return finish(await restartAndCheck(newSpec.version));
 };
 
 /**

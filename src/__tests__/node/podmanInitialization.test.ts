@@ -113,6 +113,7 @@ const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
 
 const INIT_RUN = / run -q --name /;
 const MAIN_RUN = / run -q -d /;
+const IMAGE = JSON.stringify({ Id: 'sha256:image', RepoDigests: [] });
 const commands: string[] = [];
 const mockPodman = (failures: RegExp[] = []) =>
   vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
@@ -121,6 +122,7 @@ const mockPodman = (failures: RegExp[] = []) =>
     if (failures.some((failure) => failure.test(command))) {
       throw new Error(`failed: ${command}`);
     }
+    if (command.startsWith(' image inspect ')) return IMAGE;
     return MAIN_RUN.test(command) ? 'container-id' : '';
   });
 
@@ -308,7 +310,7 @@ test('reallocates a port taken between the host probe and Podman bind just once'
   vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
     if (args[0] === 'run')
       throw new Error('bind 127.0.0.1:8545: address already in use');
-    return '';
+    return args[0] === 'image' && args[1] === 'inspect' ? IMAGE : '';
   });
   await expect(startPodmanNode(node)).rejects.toThrow('address already in use');
   expect(assignPortsToNode).toHaveBeenCalledTimes(2);

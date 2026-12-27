@@ -78,7 +78,11 @@ export type ContainerUsage = {
 };
 
 /** A local image: its ID and any registry digests it is known by. */
-export type ImageIdentity = { id: string; digests: string[] };
+export type ImageIdentity = {
+  id: string;
+  digests: string[];
+  labels: Record<string, string>;
+};
 
 export type NetworkListing = {
   id: string;
@@ -117,6 +121,10 @@ export interface ContainerRuntime {
   pullImage(reference: string): Promise<void>;
   /** Rejects if the image is not available locally. */
   inspectImage(reference: string): Promise<ImageIdentity>;
+  /** Adds a tag, which keeps the image when its original tag moves. */
+  tagImage(id: string, reference: string): Promise<void>;
+  /** Removes one tag. The image stays while other tags or containers use it. */
+  untagImage(reference: string): Promise<void>;
 
   listNetworks(): Promise<NetworkListing[]>;
   createNetwork(name: string, labels: Record<string, string>): Promise<void>;

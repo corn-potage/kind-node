@@ -9,7 +9,11 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
-import { pairConnected, verifyUpgrade } from '../../main/clientVersionManager';
+import {
+  UPGRADE_CHECK_WAIT_MS,
+  pairConnected,
+  verifyUpgrade,
+} from '../../main/clientVersionManager';
 import {
   type Observation,
   type Progress,
@@ -284,13 +288,26 @@ test('upgrade waits for new observations, allows sync and rejects disconnected p
   const result = verifyUpgrade(pkg, now);
   publish({ kind: 'health', id: 'eth', value: disconnected });
   publish({ kind: 'health', id: 'eth', value: fresh });
-  await expect(result).resolves.toBeUndefined();
-  const timeout = expect(verifyUpgrade(pkg, now)).rejects.toThrow(
-    'Could not verify',
-  );
+  await expect(result).resolves.toBe('verified');
+
+  // A pair that is still opening its database is checked again later,
+  // not treated as a failed update.
+  const slow = verifyUpgrade(pkg, now);
   publish({ kind: 'health', id: 'eth', value: disconnected });
   await vi.advanceTimersByTimeAsync(60000);
-  await timeout;
+  publish({ kind: 'health', id: 'eth', value: disconnected });
+  await vi.advanceTimersByTimeAsync(UPGRADE_CHECK_WAIT_MS - 60000);
+  await expect(slow).resolves.toBe('pending');
+  expect(vi.getTimerCount()).toBe(0);
+
+  // A client that stops is a definite failure.
+  const crashed = structuredClone(observations());
+  crashed[0].containerStatus = NodeStatus.errorRunning;
+  const failed = expect(verifyUpgrade(pkg, now)).rejects.toThrow(
+    'a client stopped unexpectedly',
+  );
+  publish({ kind: 'health', id: 'eth', value: snapshot(crashed) });
+  await failed;
   expect(vi.getTimerCount()).toBe(0);
 });
 

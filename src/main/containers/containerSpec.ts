@@ -43,6 +43,17 @@ export const getImageReference = (node: Node) => {
   return imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
 };
 
+/**
+ * The image a container runs: the retained image after going back to a
+ * previous version, otherwise the spec's image and tag.
+ */
+export const getRunImage = (node: Node) =>
+  node.runtime.pinnedImageId ?? getImageReference(node);
+
+/** The tag that keeps a client's previous image while an update is checked. */
+export const getRetainedImageReference = (node: Node) =>
+  `localhost/kindnode-previous/${node.id.toLowerCase()}:previous`;
+
 /** The spec's init command still has to run before the client starts. */
 export const needsInitCommand = (node: Node) =>
   Boolean(
@@ -125,7 +136,7 @@ export const buildRunSpec = (
   };
   return {
     name: getContainerName(node),
-    image: getImageReference(node),
+    image: getRunImage(node),
     detached: true,
     env: [
       ...toEnvEntries(
@@ -155,7 +166,7 @@ export const buildInitSpec = (
   const { input } = execution(node);
   return {
     name: getContainerName(node),
-    image: getImageReference(node),
+    image: getRunImage(node),
     detached: false,
     env: [],
     ...buildMountsAndPorts(node, network),

@@ -163,26 +163,44 @@ export const pairConnected = (
   });
 };
 
+/** How long an update waits for the pair check before checking later. */
+export const UPGRADE_CHECK_WAIT_MS = 3 * 60 * 1000;
+
+/**
+ * Waits for an updated client pair to connect. Resolves 'verified' when it
+ * does, or 'pending' when the pair is still running but hasn't answered yet,
+ * as opening a large database can take longer than this wait. Rejects only on
+ * a definite failure: a client stopped, or the clients disagree on the
+ * network.
+ */
 export const verifyUpgrade = (pkg: NodePackage, after: number) =>
-  new Promise<void>((resolve, reject) => {
-    const finish = (error?: string) => {
+  new Promise<'verified' | 'pending'>((resolve, reject) => {
+    const finish = (result: 'verified' | 'pending' | Error) => {
       clearInterval(timer);
       unsubscribe();
-      if (error) reject(new Error(error));
-      else resolve();
+      if (result instanceof Error) reject(result);
+      else resolve(result);
     };
     const timer = setInterval(() => {
-      if (areNodeStartsBlocked() || Date.now() - after >= 60000)
-        finish(
-          'Could not verify the updated client pair. Check both clients and retry the update.',
-        );
+      if (areNodeStartsBlocked())
+        finish(new Error('KindNode is stopping its nodes.'));
+      else if (Date.now() - after >= UPGRADE_CHECK_WAIT_MS) finish('pending');
     }, 1000);
     const unsubscribe = subscribeRuntime((change) => {
       if (change.kind !== 'health' || change.id !== pkg.id || !change.value)
         return;
       const snapshot = change.value;
+      const stopped =
+        snapshot.observedAt >= after &&
+        Object.values(snapshot.clients).some((client) =>
+          [NodeStatus.errorRunning, NodeStatus.errorStarting].includes(
+            client.containerStatus,
+          ),
+        );
       if (snapshot.issues.includes('networkMismatch'))
-        finish('Updated clients disagree on the Ethereum network.');
-      else if (pairConnected(pkg, snapshot, after, Date.now())) finish();
+        finish(new Error('the clients disagree on the Ethereum network'));
+      else if (stopped) finish(new Error('a client stopped unexpectedly'));
+      else if (pairConnected(pkg, snapshot, after, Date.now()))
+        finish('verified');
     });
   });

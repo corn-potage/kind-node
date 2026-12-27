@@ -7,6 +7,15 @@ import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import * as nodeStore from './state/nodes';
 import { addNotification } from './state/notifications';
 
+let upgradedClientExitHandler: ((nodeId: string) => void) | undefined;
+
+/** Called when a client exits while its new version is being checked. */
+export const setUpgradedClientExitHandler = (
+  handler: (nodeId: string) => void,
+) => {
+  upgradedClientExitHandler = handler;
+};
+
 const findNodeByContainerId = (containerId: string): Node | undefined =>
   nodeStore
     .getNodes()
@@ -51,7 +60,13 @@ export const onContainerEvent = (
   }
   nodeStore.updateNode(node);
   refreshNodePackageStatusForService(node.id);
-  if (event === 'died' && !hasPendingOperation) {
+  if (
+    event === 'died' &&
+    node.runtime.upgrade &&
+    !node.runtime.upgrade.failure
+  ) {
+    upgradedClientExitHandler?.(node.id);
+  } else if (event === 'died' && !hasPendingOperation) {
     addNotification(
       NOTIFICATIONS.WARNING.NODE_RUN_ERROR,
       node.spec.displayName,

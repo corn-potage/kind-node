@@ -75,6 +75,13 @@ const fakeRuntime = () => {
       return spec.detached ? 'container-id' : '';
     }),
     stop: vi.fn(async (_reference: string) => {}),
+    inspectImage: vi.fn(async (_reference: string) => ({
+      id: 'sha256:image-1',
+      digests: [] as string[],
+      labels: {} as Record<string, string>,
+    })),
+    tagImage: vi.fn(async (_id: string, _reference: string) => {}),
+    untagImage: vi.fn(async (_reference: string) => {}),
   };
   setContainerRuntime(runtime as unknown as ContainerRuntime);
   return { runtime, runs };

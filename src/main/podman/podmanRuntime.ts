@@ -178,7 +178,14 @@ export const podmanRuntime: ContainerRuntime = {
             (digest: unknown): digest is string => typeof digest === 'string',
           )
         : [],
+      labels: stringRecord(value.Labels ?? value.Config?.Labels),
     };
+  },
+  tagImage: async (id, reference) => {
+    await runCommand(['tag', id, reference]);
+  },
+  untagImage: async (reference) => {
+    await runCommand(['untag', reference]);
   },
 
   listNetworks: async (): Promise<NetworkListing[]> => {

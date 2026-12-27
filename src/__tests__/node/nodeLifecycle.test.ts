@@ -13,6 +13,7 @@ import type {
 } from '../../common/nodeSpec';
 import { createApplicationLifecycle } from '../../main/applicationLifecycle';
 import { verifyUpgrade } from '../../main/clientVersionManager';
+import { NOTIFICATIONS } from '../../main/consts/notifications';
 import {
   catchUpContainerEvents,
   onContainerEvent,
@@ -178,6 +179,9 @@ vi.mock('../../main/containers/containerOwnership', () => ({
 setContainerRuntime({
   displayName: 'Podman',
   prepare: () => prepareContainerRuntime(),
+  imageExists: async () => true,
+  tagImage: async () => {},
+  untagImage: async () => {},
 } as unknown as ContainerRuntime);
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
@@ -270,9 +274,12 @@ beforeEach(() => {
   nodes.clear();
   packages.clear();
   vi.resetAllMocks();
-  vi.mocked(startPodmanNode).mockImplementation(async (node) => [
-    `${node.id}-container`,
-  ]);
+  vi.mocked(startPodmanNode).mockImplementation(async (node) => {
+    // Like a real start, record that a new version opened the data.
+    const current = nodes.get(node.id);
+    if (current?.runtime.upgrade) current.runtime.upgrade.ran = true;
+    return [`${node.id}-container`];
+  });
   vi.mocked(stopPodmanNode).mockResolvedValue();
   vi.mocked(preparePodmanStart).mockImplementation(
     async ({ id }) => `${id}-image`,
@@ -678,7 +685,7 @@ describe('interrupted client updates', () => {
     expect(getJournalEntries()).toEqual([]);
   });
 
-  test('retains the journal until fresh observations verify the running pair on retry', async () => {
+  test('a new version that fails its checks after running is stopped for repair', async () => {
     const node = interruptUpdate();
     vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
       ...node.spec,
@@ -686,17 +693,53 @@ describe('interrupted client updates', () => {
     });
     vi.mocked(verifyUpgrade).mockImplementationOnce(async () => {
       expect(getRuntime().updates.ethereum).toBe(node.id);
-      throw new Error('No connection');
+      throw new Error('a client stopped unexpectedly');
     });
-    await expect(applyNodeUpdate(node.id)).rejects.toThrow('No connection');
+    await expect(applyNodeUpdate(node.id)).rejects.toThrow(
+      'a client stopped unexpectedly',
+    );
     expect(getRuntime().updates.ethereum).toBeUndefined();
-    expect(getJournalEntries()).toMatchObject([{ stage: 'configured' }]);
-    expect(nodes.get(node.id).updateAvailable).toBe(true);
-    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
-    expect(verifyUpgrade).toHaveBeenCalledTimes(2);
-    expect(getRuntime().updates.ethereum).toBeUndefined();
-    expect(startPodmanNode).toHaveBeenCalledOnce();
+    // The update is over, so the person can act on the client.
     expect(getJournalEntries()).toEqual([]);
+    const failed = nodes.get(node.id) as Node;
+    // The previous version may not read data the new one opened.
+    expect(failed.spec.version).toBe('2.0.0');
+    expect(failed.status).toBe(NodeStatus.stopped);
+    expect(failed.stoppedBy).toBe(NodeStoppedBy.user);
+    expect(failed.runtime.upgrade?.failure?.message).toContain(
+      'remove it and add it again to sync from scratch',
+    );
+    expect(addNotification).toHaveBeenCalledWith(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_NEEDS_REPAIR,
+      failed.spec.displayName,
+    );
+
+    // Starting it again retries the new version and checks it again.
+    await startNode(node.id);
+    const retried = nodes.get(node.id) as Node;
+    expect(retried.status).toBe(NodeStatus.running);
+    expect(retried.runtime.upgrade).toMatchObject({ ran: true });
+    expect(retried.runtime.upgrade?.failure).toBeUndefined();
+  });
+
+  test('an update still opening its database is checked later', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    vi.mocked(verifyUpgrade).mockResolvedValueOnce('pending');
+    await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
+    expect(getJournalEntries()).toEqual([]);
+    expect(nodes.get(node.id)?.status).toBe(NodeStatus.running);
+    expect(nodes.get(node.id)?.runtime.upgrade).toMatchObject({
+      to: { specVersion: '2.0.0' },
+      from: { specVersion: '1.0.0' },
+    });
+    expect(addNotification).toHaveBeenCalledWith(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+      node.spec.displayName,
+    );
   });
 
   test('an unavailable update can be abandoned by removing the package with Keep Data', async () => {
@@ -1365,10 +1408,11 @@ test('a damaged package removal blocks a child update before any changes', async
   }
 });
 
-test('a queued package start cannot hide a failed client update', async () => {
+test('a new version that fails to start goes back to the previous version', async () => {
   createPackage(NodeStatus.running);
   const node = nodes.get('geth') as Node;
   node.spec.version = '1.0.0';
+  node.config.configValuesMap.serviceVersion = 'v1.0.0';
   vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
     ...node.spec,
     version: '2.0.0',
@@ -1379,10 +1423,50 @@ test('a queued package start cannot hide a failed client update', async () => {
   await vi.waitFor(() => expect(startPodmanNode).toHaveBeenCalledOnce());
   const starting = startNodePackage('ethereum');
   start.reject(new Error('bad start'));
-  await expect(updating).rejects.toThrow('bad start');
-  await expect(starting).rejects.toThrow('interrupted');
-  expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
-  expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+
+  // The new version never opened the data, so going back is safe.
+  await expect(updating).resolves.toBe(false);
+  const restored = nodes.get('geth') as Node;
+  expect(restored.spec.version).toBe('1.0.0');
+  expect(restored.config.configValuesMap.serviceVersion).toBe('v1.0.0');
+  expect(restored.status).toBe(NodeStatus.running);
+  expect(restored.updateAvailable).toBe(true);
+  expect(restored.runtime.upgrade).toBeUndefined();
+  expect(addNotification).toHaveBeenCalledWith(
+    NOTIFICATIONS.WARNING.CLIENT_ROLLED_BACK,
+    expect.stringContaining('bad start'),
+  );
+  expect(getJournalEntries()).toEqual([]);
+  // A package start queued behind the update sees the restored client.
+  await starting;
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+});
+
+test('retrying a version that failed goes back to the image that worked', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.runtime.pinnedImageId = 'sha256:old';
+  node.runtime.image = { reference: 'sha256:old', id: 'sha256:old' };
+  node.updateAvailable = true;
+  // A pinned client with no newer spec retries the image its tag names.
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue(node.spec);
+  vi.mocked(startPodmanNode).mockRejectedValueOnce(new Error('bad start'));
+
+  await expect(applyNodeUpdate('geth')).resolves.toBe(false);
+
+  const restored = nodes.get('geth') as Node;
+  expect(restored.runtime.pinnedImageId).toBe('sha256:old');
+  expect(restored.status).toBe(NodeStatus.running);
+  expect(restored.updateAvailable).toBe(true);
+  expect(addNotification).toHaveBeenCalledWith(
+    NOTIFICATIONS.WARNING.CLIENT_ROLLED_BACK,
+    expect.stringContaining('bad start'),
+  );
+  expect(addNotification).not.toHaveBeenCalledWith(
+    NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+    expect.anything(),
+  );
+  expect(getJournalEntries()).toEqual([]);
 });
 
 test('an update timeout restores stopped packages while another stop is stalled', async () => {

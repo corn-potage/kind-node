@@ -20,6 +20,7 @@ import { setDefaultContainerRuntime } from './containers/runtime';
 import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import { subscribeRuntime } from './health/runtime';
+import { startHistoryRecording } from './history/recorder';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
 import { setTrustedRenderer } from './ipcValidation';
@@ -35,6 +36,7 @@ import { isLinux } from './platform';
 import { podmanRuntime } from './podman/podmanRuntime';
 import * as power from './power';
 import * as processExit from './processExit';
+import { noteSyncStatus, restoreSyncMilestones } from './state/syncMilestones';
 import * as systemInfo from './systemInfo';
 import * as tray from './tray';
 import * as updater from './updater';
@@ -262,10 +264,14 @@ app.once('will-quit', () => {
 const initialize = () => {
   logger.info('Initializing main process work...');
   ipc.initialize();
+  restoreSyncMilestones();
+  app.once('will-quit', startHistoryRecording());
   const unsubscribe = subscribeRuntime((change) => {
     send(CHANNELS.runtime, change);
-    if (change.kind === 'health' && change.value)
+    if (change.kind === 'health' && change.value) {
       confirmDeferredUpdates(change.value);
+      noteSyncStatus(change.value);
+    }
   });
   app.once('will-quit', unsubscribe);
   power.initialize();

@@ -91,9 +91,9 @@ describe('saved state migration', () => {
 
     const result = runStoreMigrations(store, STORE_MIGRATIONS, { now });
 
-    expect(result).toMatchObject({ status: 'migrated', from: 1, to: 2 });
+    expect(result).toMatchObject({ status: 'migrated', from: 1, to: 3 });
     const migrated = store.store as ReturnType<typeof legacyState>;
-    expect(migrated[STORE_SCHEMA_KEY as never]).toBe(2);
+    expect(migrated[STORE_SCHEMA_KEY as never]).toBe(3);
     expect(migrated.userNodePackages.nodes['pkg-1'].services).toEqual([
       {
         serviceId: 'executionClient',
@@ -150,7 +150,7 @@ describe('saved state migration', () => {
       runStoreMigrations(openStore(storage.userData), STORE_MIGRATIONS, {
         now: now + 1000,
       }),
-    ).toEqual({ status: 'current', version: 2 });
+    ).toEqual({ status: 'current', version: 3 });
     expect(openStore(storage.userData).store).toEqual(migrated);
     expect(listStoreBackups(store.path)).toHaveLength(1);
   });
@@ -159,9 +159,9 @@ describe('saved state migration', () => {
     const store = openStore(storage.userData);
     expect(runStoreMigrations(store, STORE_MIGRATIONS, { now })).toMatchObject({
       status: 'migrated',
-      to: 2,
+      to: 3,
     });
-    expect(store.get(STORE_SCHEMA_KEY)).toBe(2);
+    expect(store.get(STORE_SCHEMA_KEY)).toBe(3);
   });
 
   test('leaves state from a newer KindNode untouched', async ({ storage }) => {
@@ -182,8 +182,8 @@ describe('saved state migration', () => {
     await storage.writeConfig(legacy);
     const store = openStore(storage.userData);
     const breaking: StoreMigration = {
-      version: 3,
-      description: 'fails validation after the first migration ran',
+      version: 4,
+      description: 'fails validation after the earlier migrations ran',
       migrate: (data) => ({ ...data, userNodes: 'broken' }),
       validate: (data) => {
         if (typeof data.userNodes !== 'object') throw new Error('Unreadable');
@@ -274,5 +274,72 @@ describe('saved state migration', () => {
     const backups = listStoreBackups(store.path);
     expect(backups).toHaveLength(3);
     expect(backups[0]).toContain('2026-12-27T10-00-04');
+  });
+
+  test('moves saved resource samples out of node records', async ({
+    storage,
+  }) => {
+    const legacy = legacyState(storage.selectedStorage);
+    legacy.userNodes.nodes['geth-1'].runtime.usage = {
+      cpuPercent: [
+        { x: now - 1000, y: 12.5 },
+        { x: now - 2000, y: Number.NaN },
+      ],
+      memoryBytes: [{ x: now - 1000, y: 40 }],
+      diskGBs: [
+        { x: now - 1000, y: 120 },
+        { x: now - 2000, y: 119 },
+      ],
+      syncedBlock: 21_000_000,
+    };
+    await storage.writeConfig(legacy);
+    const store = openStore(storage.userData);
+    const imported = new Map<string, unknown>();
+
+    runStoreMigrations(store, STORE_MIGRATIONS, {
+      now,
+      importResourceHistory: (id, samples) => imported.set(id, samples),
+    });
+
+    expect(imported).toEqual(
+      new Map([
+        [
+          'geth-1',
+          [
+            { at: now - 1000, cpu: 12.5, memory: 40, disk: 120 },
+            { at: now - 2000, disk: 119 },
+          ],
+        ],
+      ]),
+    );
+    const { userNodes } = store.store as ReturnType<typeof legacyState>;
+    expect(userNodes.nodes['geth-1'].runtime.usage).toEqual({
+      diskGBs: [],
+      memoryBytes: [],
+      cpuPercent: [],
+      syncedBlock: 0,
+    });
+  });
+
+  test('a failed history import still empties the saved samples', async ({
+    storage,
+  }) => {
+    const legacy = legacyState(storage.selectedStorage);
+    legacy.userNodes.nodes['teku-1'].runtime.usage.diskGBs = [
+      { x: now - 1000, y: 10 },
+    ];
+    await storage.writeConfig(legacy);
+    const store = openStore(storage.userData);
+
+    expect(
+      runStoreMigrations(store, STORE_MIGRATIONS, {
+        now,
+        importResourceHistory: () => {
+          throw new Error('ENOSPC');
+        },
+      }),
+    ).toMatchObject({ status: 'migrated' });
+    const { userNodes } = store.store as ReturnType<typeof legacyState>;
+    expect(userNodes.nodes['teku-1'].runtime.usage.diskGBs).toEqual([]);
   });
 });

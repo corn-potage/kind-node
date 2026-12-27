@@ -26,6 +26,7 @@ import {
   removePackageNetwork,
 } from './containers/nodeContainers';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
+import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
 import { setLastRunningTime } from './node/setLastRunningTime';
@@ -64,6 +65,10 @@ import {
   matchesJournalResource,
   saveJournalEntry,
 } from './state/operationJournal';
+import {
+  recordSyncMilestone,
+  removeSyncMilestones,
+} from './state/syncMilestones';
 import { createJwtSecretAtDirs } from './util/jwtSecrets';
 
 // Created when adding a node and is used to pair a node spec and config
@@ -204,6 +209,11 @@ const createNodePackageWithStorage = async (
     saveJournalEntry(entry);
     nodePackageStore.addNodePackage(nodePackage);
     finishJournalEntry(id);
+    recordSyncMilestone(
+      id,
+      nodePackage.config.configValuesMap?.network ?? 'Mainnet',
+      'initial',
+    );
     return nodePackage;
   } catch (error) {
     logger.error(`Unable to add node package ${nodeSpec.specId}`, error);
@@ -608,6 +618,8 @@ export const removeNodePackage = async (
     );
     const removed = nodePackageStore.removeNodePackage(nodeId);
     finishJournalEntry(nodeId);
+    removeSyncMilestones(nodeId);
+    forgetHistory(records.map(({ id }) => id));
     return removed;
   });
 };

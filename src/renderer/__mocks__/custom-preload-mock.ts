@@ -126,6 +126,7 @@ export const stopNodePackage = () => {};
 export const openDialogForStorageLocation = () => {};
 export const getNodesDefaultStorageLocation = () => '/user/storage/nodes/';
 export const getRuntime = async () => emptyRuntime();
+export const importLegacySyncHistory = async (): Promise<string[]> => [];
 export const onRuntimeChange = () => () => {};
 export const resetNodeConfig = () => {};
 export const sendNodeLogs = () => {};

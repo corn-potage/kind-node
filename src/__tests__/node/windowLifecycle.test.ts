@@ -17,6 +17,7 @@ vi.mock('../../main/applicationLifecycle', () => ({
 }));
 vi.mock('../../main/corsMiddleware', () => ({}));
 vi.mock('../../main/cronJobs', () => ({}));
+vi.mock('../../main/history/recorder', () => ({}));
 vi.mock('../../main/i18nMain', () => ({}));
 vi.mock('../../main/ipc', () => ({}));
 vi.mock('../../main/logger', () => ({ default: { info: vi.fn() } }));
@@ -27,6 +28,7 @@ vi.mock('../../main/nodeManager', () => ({}));
 vi.mock('../../main/platform', () => ({}));
 vi.mock('../../main/power', () => ({}));
 vi.mock('../../main/processExit', () => ({}));
+vi.mock('../../main/state/syncMilestones', () => ({}));
 vi.mock('../../main/systemInfo', () => ({}));
 vi.mock('../../main/tray', () => ({}));
 vi.mock('../../main/updater', () => ({}));

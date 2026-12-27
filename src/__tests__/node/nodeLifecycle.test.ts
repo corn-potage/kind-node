@@ -130,6 +130,7 @@ vi.mock('electron', async () => {
     }),
   };
 });
+vi.mock('../../main/history/recorder', () => ({ forgetHistory: vi.fn() }));
 vi.mock('../../main/state/store', async () =>
   (await import('../fixtures/memoryStore')).memoryStoreModule(),
 );

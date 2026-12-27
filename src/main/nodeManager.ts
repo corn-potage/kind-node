@@ -57,6 +57,7 @@ import {
   createNodeStorage,
   deleteNodeStorageDirectory,
 } from './files';
+import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
@@ -572,6 +573,7 @@ export const removeNode = (
     saveJournalEntry({ ...removal, stage: 'removing-records' });
     const removed = nodeStore.removeNode(nodeId);
     finishJournalEntry(nodeId);
+    forgetHistory([nodeId]);
     return removed;
   });
 };

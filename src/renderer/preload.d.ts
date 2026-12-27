@@ -99,6 +99,8 @@ declare global {
       stopNode(nodeId: NodeId): Promise<Node>;
       openDialogForStorageLocation(): CheckStorageDetails;
       getRuntime(): Promise<RuntimeState>;
+      /** Moves sync milestones from local storage. Returns imported keys. */
+      importLegacySyncHistory(entries: [string, string][]): Promise<string[]>;
       onRuntimeChange(listener: (change: RuntimeChange) => void): () => void;
       resetNodeConfig(nodeId: NodeId): boolean;
       sendNodeLogs(nodeId: NodeId): void;

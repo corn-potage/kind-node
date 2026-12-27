@@ -3,6 +3,7 @@ import '@vanilla-extract/css/disableRuntimeStyles';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyRuntime } from '../../common/health';
 import { NodeStatus } from '../../common/node';
 import { ClientCard } from '../../renderer/Generics/redesign/ClientCard/ClientCard';
 import { Header } from '../../renderer/Generics/redesign/Header/Header';
@@ -13,11 +14,8 @@ import {
   getSyncStatus,
 } from '../../renderer/Generics/redesign/utils';
 import Update from '../../renderer/Presentational/UpdateModal/Update';
-import {
-  recordInitialSync,
-  recordSync,
-  syncHistory,
-} from '../../renderer/state/syncHistory';
+import type { RootState } from '../../renderer/state/store';
+import { selectSyncMilestone } from '../../renderer/state/syncHistory';
 
 vi.mock('../../renderer/state/hooks', () => ({
   useAppDispatch: () => vi.fn(),
@@ -126,27 +124,22 @@ it('distinguishes an unavailable container from an unknown RPC reading', () => {
 });
 
 it('treats returning clients as catching up and keeps other packages independent', () => {
-  recordInitialSync('one', 'Mainnet');
-  recordInitialSync('two', 'Mainnet');
-  recordSync({
-    packageId: 'one',
-    network: 'Mainnet',
-    status: 'synced',
-    syncStatus: 'synced',
-    observedAt: 1,
-    clients: {},
-    issues: [],
-  });
+  const state = {
+    runtime: {
+      ...emptyRuntime(),
+      sync: { 'one:Mainnet': 'synced', 'two:Mainnet': 'initial' },
+    },
+  } as unknown as RootState;
   const status = getStatusObject(
     NodeStatus.running,
     'syncing',
     false,
     'syncing',
-    syncHistory('one', 'Mainnet'),
+    selectSyncMilestone(state, 'one', 'Mainnet'),
   );
   expect(getSyncStatus(status)).toBe('catchingUp');
-  expect(syncHistory('two', 'Mainnet')).toBe('initial');
-  expect(syncHistory('one', 'Sepolia')).toBeNull();
+  expect(selectSyncMilestone(state, 'two', 'Mainnet')).toBe('initial');
+  expect(selectSyncMilestone(state, 'one', 'Sepolia')).toBeNull();
   const { container } = renderCard(NodeStatus.running, {
     status,
     stats: { currentBlock: 999, highestBlock: 1001 },

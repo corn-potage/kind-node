@@ -38,6 +38,12 @@ test('buffers deltas during startup and replaces the subscription and snapshot o
   await initialize(store.dispatch);
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(store.getState().resources).toEqual({ cl: [{ at: 5 }] });
+  // A changed client keeps its samples as history only.
   bridge.onRuntimeChange.mock.calls[1][0]({ kind: 'resources', id: 'cl' });
+  expect(store.getState().resources.cl).toEqual([{ at: 5, historical: true }]);
+  bridge.onRuntimeChange.mock.calls[1][0]({
+    kind: 'resourceHistory',
+    id: 'cl',
+  });
   expect(store.getState()).toEqual(emptyRuntime());
 });

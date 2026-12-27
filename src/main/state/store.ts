@@ -1,4 +1,5 @@
 import Store from 'electron-store';
+import { getHistory } from '../history/recorder';
 import {
   STORE_MIGRATIONS,
   type StoreData,
@@ -9,7 +10,16 @@ import {
 const store = new Store<StoreData>();
 
 // Before any module reads the saved state or watches it for changes.
-const migration = runStoreMigrations(store, STORE_MIGRATIONS);
+const history = getHistory();
+const migration = runStoreMigrations(store, STORE_MIGRATIONS, {
+  now: Date.now(),
+  importResourceHistory: (id, samples) => history.resources.merge(id, samples),
+});
+try {
+  history.flush();
+} catch (error) {
+  console.error('Could not save the imported resource history.', error);
+}
 if (migration.status === 'migrated') {
   console.info(
     `Migrated saved state from version ${migration.from} to ${migration.to}. Backup: ${migration.backupPath}`,

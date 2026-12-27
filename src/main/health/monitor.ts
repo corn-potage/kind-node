@@ -1,3 +1,4 @@
+import { currentSample } from '../../common/health';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus } from '../../common/node';
 import { type Progress, cycleMs, evaluate } from './evaluate';
@@ -48,10 +49,22 @@ export const createHealthMonitor = (
         node?.status,
         node?.lastStartedTimestampMs,
       ]);
-      if (identities.get(id) !== identity && getRuntime().resources[id])
+      const known = identities.get(id);
+      if (!node) {
+        // The node was removed, so its history goes with it.
+        if (getRuntime().resources[id])
+          publish({ kind: 'resourceHistory', id });
+        identities.delete(id);
+        continue;
+      }
+      // A new run or folder: earlier samples are history, not current values.
+      if (
+        known !== undefined &&
+        known !== identity &&
+        getRuntime().resources[id]
+      )
         publish({ kind: 'resources', id });
-      if (node) identities.set(id, identity);
-      else identities.delete(id);
+      identities.set(id, identity);
     }
     const clientKeys = new Map(
       nodes.map((node) => [
@@ -130,7 +143,7 @@ export const createHealthMonitor = (
                 serviceId,
                 containerStatus,
                 reading,
-                resource: getRuntime().resources[nodeId]?.[0],
+                resource: currentSample(getRuntime().resources[nodeId]),
               };
             }),
           ),

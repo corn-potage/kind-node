@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { currentSample } from '../../../common/health';
 import { NodeStatus } from '../../../common/node';
 import Button from '../../Generics/redesign/Button/Button';
 import CopyButton from '../../Generics/redesign/CopyButton/CopyButton.js';
@@ -13,7 +14,7 @@ import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
 import { selectPackageForNode, selectSelectedNode } from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
-import { syncHistory } from '../../state/syncHistory';
+import { selectSyncMilestone } from '../../state/syncHistory';
 
 import { logNodeActionError } from '../../utils';
 
@@ -44,6 +45,9 @@ const NodeScreen = () => {
     ),
   );
   const client = group?.clients[selectedNode?.id];
+  const syncMilestone = useAppSelector((state) =>
+    selectSyncMilestone(state, group?.packageId, group?.network),
+  );
   const update = useAppSelector((state) => {
     const id = selectedNode?.id;
     const pkg = selectPackageForNode(state, id);
@@ -51,7 +55,7 @@ const NodeScreen = () => {
   });
   const samples =
     useAppSelector((state) => state.runtime.resources[selectedNode?.id]) ?? [];
-  const latest = samples[0];
+  const latest = currentSample(samples);
   const series = (key: 'cpu' | 'memory' | 'disk') =>
     samples.flatMap((sample) =>
       sample[key] === undefined ? [] : [{ x: sample.at, y: sample[key] }],
@@ -178,7 +182,7 @@ const NodeScreen = () => {
     client?.status,
     selectedNode.updateAvailable,
     client?.syncStatus,
-    group ? syncHistory(group.packageId, group.network) : null,
+    syncMilestone,
   );
   statusObject.updateLocked = !!update;
   const nodeContent: SingleNodeContent = {

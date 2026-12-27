@@ -1,6 +1,7 @@
 import { NodeStatus, isDockerNode } from '../common/node';
 import { NOTIFICATIONS } from './consts/notifications';
 import { assertNodeContainersRemoved } from './containers/containerOwnership';
+import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
 import { assertOwnedStorageCanBeDeleted } from './nodeManager';
@@ -68,6 +69,7 @@ const finishRemoval = async (
   for (const id of serviceIds) if (nodes.getNode(id)) nodes.removeNode(id);
   if (nodePackage) packages.removeNodePackage(entry.id);
   finishJournalEntry(entry.id);
+  forgetHistory(entry.resources.map(({ id }) => id));
 };
 
 export const recoverNodeOperations = async (isRuntimeReady: boolean) => {

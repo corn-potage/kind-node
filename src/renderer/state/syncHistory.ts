@@ -1,28 +1,38 @@
-import type { PackageHealth } from '../../common/health';
+import { syncMilestoneKey } from '../../common/health';
+import electron from '../electronGlobal';
+import type { RootState } from './store';
 
+/** Key of UI state about a package's sync, such as a dismissed notice. */
 export const syncKey = (id: string, network: string) => `sync:${id}:${network}`;
 
-export const syncHistory = (id: string, network: string) => {
+/** Whether the package has finished its first sync on this network. */
+export const selectSyncMilestone = (
+  state: RootState,
+  id: string | undefined,
+  network: string | undefined,
+) =>
+  id && network
+    ? (state.runtime.sync[syncMilestoneKey(id, network)] ?? null)
+    : null;
+
+/**
+ * Older versions kept sync milestones in local storage. Hands them to the
+ * main process once, then deletes the entries it accepted.
+ */
+export const migrateLegacySyncHistory = async () => {
+  let entries: [string, string][];
   try {
-    return localStorage.getItem(syncKey(id, network));
+    entries = Object.keys(localStorage)
+      .filter((key) => /^sync:[^:]+:[^:]+$/u.test(key))
+      .map((key) => [key, localStorage.getItem(key) ?? '']);
   } catch {
-    return null;
+    return;
   }
-};
-
-const remember = (id: string, network: string, phase: 'initial' | 'synced') => {
+  if (!entries.length) return;
   try {
-    if (syncHistory(id, network) !== phase)
-      localStorage.setItem(syncKey(id, network), phase);
-  } catch {
-    // UI guidance is optional when browser storage is unavailable.
+    const accepted = await electron.importLegacySyncHistory(entries);
+    for (const key of accepted) localStorage.removeItem(key);
+  } catch (error) {
+    console.error('Unable to move the sync history', error);
   }
-};
-
-export const recordInitialSync = (id: string, network: string) =>
-  remember(id, network, 'initial');
-
-export const recordSync = (health?: PackageHealth) => {
-  if (health?.syncStatus === 'synced')
-    remember(health.packageId, health.network, 'synced');
 };

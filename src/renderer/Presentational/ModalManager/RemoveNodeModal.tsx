@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { currentSample } from '../../../common/health';
 import type { RemovalOptions } from '../../../common/node';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
@@ -83,7 +84,7 @@ export const RemoveNodeModal = ({ modalOnClose }: Props) => {
         clients={services.map(({ node, record, serviceName }) => ({
           id: node.id,
           name: record?.spec?.displayName ?? serviceName,
-          size: resources[node.id]?.[0]?.disk,
+          size: currentSample(resources[node.id])?.disk,
         }))}
         storagePaths={storagePaths}
         keepData={!storagePaths || keepData}

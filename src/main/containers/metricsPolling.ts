@@ -1,4 +1,5 @@
 import { statfs } from 'node:fs/promises';
+import { currentSample } from '../../common/health';
 import { NodeStatus, isDockerNode } from '../../common/node';
 import { getUsedDiskSpace } from '../files';
 import { cycleMs } from '../health/evaluate';
@@ -17,9 +18,9 @@ export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
     if (!node || !isDockerNode(node)) return false;
     if (node.status === NodeStatus.running)
       return !stoppedOnly && !!node.runtime.processIds?.[0];
-    // Reconciliation clears the sample when the path or lifecycle changes.
+    // Reconciliation retires the sample when the path or lifecycle changes.
     return (
-      !getRuntime().resources[node.id]?.length &&
+      !currentSample(getRuntime().resources[node.id]) &&
       [
         NodeStatus.stopped,
         NodeStatus.errorRunning,

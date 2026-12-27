@@ -49,7 +49,7 @@ import startPodman from './podman/start';
 import { updatePodman } from './podman/update';
 import { getBenchmarks } from './state/benchmark';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
-import { getUserNodePackages } from './state/nodePackages';
+import { getNodePackage, getUserNodePackages } from './state/nodePackages';
 import { getNode, getNodes, getUserNodes } from './state/nodes';
 import {
   getNotifications,
@@ -68,6 +68,7 @@ import {
   setThemeSetting,
 } from './state/settings';
 import { getSetIsDeveloperModeEnabled } from './state/settings.js';
+import { importLegacySyncMilestones } from './state/syncMilestones';
 import { getSystemInfo } from './systemInfo';
 import { resolveAddNodePackageRequest, resolveNodeSpec } from './trustedSpecs';
 
@@ -121,6 +122,9 @@ const getRemovalOptions = (options: unknown) => {
 
 export const initialize = () => {
   handle('getRuntime', getRuntime);
+  handle('importLegacySyncHistory', (_event, entries) =>
+    importLegacySyncMilestones(entries, (id) => !!getNodePackage(id)),
+  );
   handle('getSystemFreeDiskSpace', () => {
     return getSystemFreeDiskSpace();
   });

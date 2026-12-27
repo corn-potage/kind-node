@@ -8,7 +8,6 @@ import type {
 import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodePackageId } from '../../state/node';
-import { recordInitialSync } from '../../state/syncHistory';
 import { logNodeActionError } from '../../utils';
 import type { AddNodeConfigurationValues } from '../AddNodeConfiguration/AddNodeConfiguration';
 import { mergePackageAndClientConfigValues } from '../AddNodeConfiguration/mergePackageAndClientConfigValues';
@@ -99,10 +98,6 @@ export const useCreateNode = (
       setCreating(false);
       return;
     }
-    recordInitialSync(
-      pkg.id,
-      pkg.config?.configValuesMap?.network ?? 'Mainnet',
-    );
     dispatch(updateSelectedNodePackageId(pkg.id));
     electron.startNodePackage(pkg.id).catch(logNodeActionError);
     done();

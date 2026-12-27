@@ -4,7 +4,7 @@ import { CHANNELS } from '../main/messenger';
 import electron from './electronGlobal';
 import { updateUserNodePackages, updateUserNodes } from './state/node';
 import { initializeRuntime, updateRuntime } from './state/runtime';
-import { recordSync } from './state/syncHistory';
+import { migrateLegacySyncHistory } from './state/syncHistory';
 
 /**
  * Subscribes to a main-to-renderer channel and returns the function that
@@ -32,7 +32,6 @@ export const initialize = async (dispatch: any) => {
   let queued: RuntimeChange[] = [];
   subscriptions.push(
     electron.onRuntimeChange((change) => {
-      if (change.kind === 'health') recordSync(change.value);
       if (queued) queued.push(change);
       else dispatch(updateRuntime(change));
     }),
@@ -42,7 +41,6 @@ export const initialize = async (dispatch: any) => {
     electron.getUserNodes(),
   ]);
   if (subscriptions !== unsubscribeFromNodes) return;
-  Object.values(snapshot.packages).forEach(recordSync);
   dispatch(initializeRuntime(snapshot));
   for (const change of queued) dispatch(updateRuntime(change));
   queued = undefined;
@@ -56,6 +54,7 @@ export const initialize = async (dispatch: any) => {
     }),
   );
 
+  void migrateLegacySyncHistory();
   const initUserNodePackages = await electron.getUserNodePackages();
   if (subscriptions !== unsubscribeFromNodes) return;
   console.log('Fetching initial userNodePackages');

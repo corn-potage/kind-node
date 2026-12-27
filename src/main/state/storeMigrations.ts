@@ -9,6 +9,7 @@ import {
   writeSync,
 } from 'node:fs';
 import path from 'node:path';
+import type { ResourceSample } from '../../common/health';
 
 /**
  * Versioned migrations of the saved app state (electron-store's config.json).
@@ -40,7 +41,11 @@ export const LEGACY_STORE_SCHEMA = 1;
 const BACKUP_LIMIT = 3;
 
 export type StoreData = Record<string, unknown>;
-export type MigrationContext = { now: number };
+export type MigrationContext = {
+  now: number;
+  /** Receives resource samples moved out of the saved state. */
+  importResourceHistory?: (id: string, samples: ResourceSample[]) => void;
+};
 
 export type StoreMigration = {
   version: number;
@@ -268,5 +273,92 @@ export const packageClientsById: StoreMigration = {
   },
 };
 
+const EMPTY_USAGE = {
+  diskGBs: [] as never[],
+  memoryBytes: [] as never[],
+  cpuPercent: [] as never[],
+  syncedBlock: 0,
+};
+
+/** Samples from the arrays older versions kept in `runtime.usage`. */
+export const legacyUsageSamples = (usage: Record<string, unknown>) => {
+  const samples = new Map<number, ResourceSample>();
+  const fields = [
+    ['cpuPercent', 'cpu'],
+    ['memoryBytes', 'memory'], // A percentage, despite the name.
+    ['diskGBs', 'disk'],
+  ] as const;
+  for (const [legacy, field] of fields) {
+    const points = usage[legacy];
+    if (!Array.isArray(points)) continue;
+    for (const point of points) {
+      if (
+        !isRecord(point) ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y)
+      )
+        continue;
+      const at = point.x as number;
+      samples.set(at, { ...samples.get(at), at, [field]: point.y as number });
+    }
+  }
+  return [...samples.values()].sort((a, b) => b.at - a.at);
+};
+
+const recordsOf = (data: StoreData) =>
+  ['userNodes', 'userNodePackages'].flatMap((key) => {
+    const group = data[key];
+    return isRecord(group) && isRecord(group.nodes)
+      ? Object.entries(group.nodes).filter(
+          (entry): entry is [string, Record<string, unknown>] =>
+            isRecord(entry[1]) && isRecord(entry[1].runtime),
+        )
+      : [];
+  });
+
+/**
+ * Version 3: older versions saved every resource sample inside the node
+ * records, rewriting the whole state file every 15 seconds. The samples
+ * move to the bounded history file as past observations, and the records
+ * keep empty arrays, the shape older versions read. The last synced block
+ * was a past observation too: current sync state comes from the clients.
+ */
+export const usageToHistory: StoreMigration = {
+  version: 3,
+  description: 'Resource samples move from node records to the history file',
+  migrate: (data, { importResourceHistory }) => {
+    for (const [id, record] of recordsOf(data)) {
+      const runtime = record.runtime as Record<string, unknown>;
+      if (!isRecord(runtime.usage)) continue;
+      const samples = legacyUsageSamples(runtime.usage);
+      if (samples.length) {
+        try {
+          importResourceHistory?.(id, samples);
+        } catch {
+          // Past samples are only shown in charts. Losing them is safe.
+        }
+      }
+      runtime.usage = structuredClone(EMPTY_USAGE);
+    }
+    return data;
+  },
+  validate: (data) => {
+    for (const [id, record] of recordsOf(data)) {
+      const { usage } = record.runtime as Record<string, unknown>;
+      if (
+        usage !== undefined &&
+        (!isRecord(usage) ||
+          ['diskGBs', 'memoryBytes', 'cpuPercent'].some(
+            (key) => !Array.isArray(usage[key]) || usage[key].length,
+          ))
+      )
+        throw new Error(`Node ${id} still has saved resource samples.`);
+    }
+  },
+};
+
 /** Every migration, in version order. */
-export const STORE_MIGRATIONS: StoreMigration[] = [packageClientsById];
+export const STORE_MIGRATIONS: StoreMigration[] = [
+  packageClientsById,
+  usageToHistory,
+];

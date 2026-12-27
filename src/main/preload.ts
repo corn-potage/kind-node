@@ -66,6 +66,8 @@ contextBridge.exposeInMainWorld('electron', {
     },
   },
   getRuntime: () => ipcRenderer.invoke('getRuntime'),
+  importLegacySyncHistory: (entries: [string, string][]) =>
+    ipcRenderer.invoke('importLegacySyncHistory', entries),
   onRuntimeChange: (listener: (change: RuntimeChange) => void) => {
     const wrapped = (_event: IpcRendererEvent, [change]: [RuntimeChange]) =>
       listener(change);

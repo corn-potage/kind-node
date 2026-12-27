@@ -160,6 +160,7 @@ export const createWindow = async () => {
   });
 
   mainWindow.on('closed', () => {
+    setWindow(null);
     mainWindow = null;
   });
 

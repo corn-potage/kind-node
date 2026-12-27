@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { buildCliConfig } from '../../common/nodeConfig';
 
 const SPECS_DIR = path.join(__dirname, '../../common/NodeSpecs');
 // Networks that were shut down and can no longer be synced.
@@ -83,5 +84,21 @@ it.each(['lighthouse', 'prysm', 'teku', 'lodestar'])(
     expect(
       spec.execution.input?.defaultConfig?.checkpointSyncUrl,
     ).toBeUndefined();
+  },
+);
+
+it.each(['teku', 'prysm', 'lighthouse', 'lodestar'])(
+  '%s emits only the explicit checkpoint when set',
+  async (name) => {
+    const spec = await readSpec(name);
+    const build = (checkpointSyncUrl: string) =>
+      buildCliConfig({
+        configTranslationMap: spec.configTranslation,
+        configValuesMap: { network: 'Sepolia', checkpointSyncUrl },
+      });
+    expect(build('')).toContain('https://');
+    const custom = build('https://chosen.example');
+    expect(custom).toContain('sepolia');
+    expect(custom.match(/https:\/\/\S+/gu)).toEqual(['https://chosen.example']);
   },
 );

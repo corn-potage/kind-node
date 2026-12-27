@@ -5,7 +5,10 @@ import {
   NodeStoppedBy,
 } from '../common/node';
 import logger from './logger';
-import { isNodeOperationPending } from './nodeOperations';
+import {
+  isNodeOperationActive,
+  isNodeOperationPending,
+} from './nodeOperations';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 
@@ -70,7 +73,7 @@ export const refreshNodePackageStatusForService = (serviceNodeId: NodeId) => {
   try {
     const nodePackage =
       nodePackageStore.getNodePackageByServiceNodeId(serviceNodeId);
-    if (!nodePackage || isNodeOperationPending(nodePackage.id)) return;
+    if (!nodePackage || isNodeOperationActive(nodePackage.id)) return;
     const status = deriveNodePackageStatus(getServiceStatuses(nodePackage));
     if (status === undefined || status === nodePackage.status) return;
     logger.info(

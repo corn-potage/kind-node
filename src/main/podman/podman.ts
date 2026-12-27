@@ -31,6 +31,7 @@ import {
 import * as metricsPolling from './metricsPolling';
 import { execPromise as podmanExecPromise } from './podman-desktop/podman-cli';
 import { getPodmanEnvWithPath } from './podman-env-path';
+import { removePodmanNodeForStorage } from './removal';
 import startPodman, { onStartUp } from './start';
 
 const EVENT_WATCH_RETRY_MS = 5000;
@@ -570,6 +571,10 @@ export const createRunCommand = (node: Node): string => {
     nodeInput = input?.docker?.forcedRawNodeInput;
   }
 
+  // Also covers saved specs created before testnet storage was pinned.
+  if (specId === 'reth')
+    nodeInput += ' --datadir /root/.local/share/reth/mainnet';
+
   // Exclue keys with initCommandConfig=true
   let initCommandConfigKeys: string[] = [];
   if (node?.spec?.configTranslation !== undefined) {
@@ -801,11 +806,15 @@ export const startPodmanNode = async (node: Node): Promise<string[]> => {
   // todo: custom setup: ex. use network specific data directory?
   // todo: check if there is a stopped container?
 
-  // (stop &) remove possible previous podman container for this node
-  try {
-    await removePodmanNode(node);
-  } catch (err) {
-    logger.info('Continuing start node.');
+  if (node.spec.specId === 'reth') {
+    // Never ignore a failed storage check and fall back to removal by name.
+    await removePodmanNodeForStorage(node);
+  } else {
+    try {
+      await removePodmanNode(node);
+    } catch (err) {
+      logger.info('Continuing start node.');
+    }
   }
 
   const updatedNode = runOneTimeSetup(await runInitCommandStage(node));

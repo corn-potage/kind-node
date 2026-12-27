@@ -18,7 +18,7 @@ import type {
   ConfigValuesMap,
 } from '../common/nodeConfig';
 
-import type { NodeSpecification } from '../common/nodeSpec';
+import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
 import {
   assertNodeStorageCanBeDeleted,
@@ -191,6 +191,13 @@ export const startNode = async (nodeId: NodeId) => {
   }
 };
 
+const assertParentPackageAvailable = (nodeId: NodeId) => {
+  const parentPackage = getNodePackages().find((nodePackage) =>
+    nodePackage?.services.some(({ node }) => node.id === nodeId),
+  );
+  if (parentPackage) assertNoPendingOperation(parentPackage.id);
+};
+
 /** Caller must hold this node's operation lock. */
 export const startNodeUnlocked = async (
   nodeId: NodeId,
@@ -198,10 +205,7 @@ export const startNodeUnlocked = async (
 ): Promise<Node> => {
   assertNodeStartsAllowed();
   if (!finishingUpdate) assertNoPendingOperation(nodeId);
-  const parentPackage = getNodePackages().find((nodePackage) =>
-    nodePackage?.services.some(({ node }) => node.id === nodeId),
-  );
-  if (parentPackage) assertNoPendingOperation(parentPackage.id);
+  assertParentPackageAvailable(nodeId);
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
   if (node.status === NodeStatus.running) {
@@ -641,6 +645,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     matchesJournalResource(current, pending.resources[0])
       ? pending
       : undefined;
+  assertParentPackageAvailable(nodeId);
   if (!retryingUpdate) assertNoPendingOperation(nodeId);
   const restart =
     current.stoppedBy !== NodeStoppedBy.user &&
@@ -758,9 +763,16 @@ const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
   const current = nodeStore.getNode(node.id);
   if (!current || isNodeOperationPending(node.id)) return;
   current.status = status;
-  const libraryTranslation =
-    getNodeLibrary()?.[current.spec.specId]?.configTranslation;
-  compareSpecsAndUpdate(current, libraryTranslation);
+  const bundled = getNodeLibrary()?.[current.spec.specId];
+  // A saved image and its flags must move together. In particular a
+  // thorax/erigon 2.x installation cannot consume erigontech's 3.x flags.
+  if (
+    bundled &&
+    (bundled.execution as DockerExecution).imageName ===
+      (current.spec.execution as DockerExecution).imageName
+  ) {
+    compareSpecsAndUpdate(current, bundled.configTranslation);
+  }
   nodeStore.updateNode(current);
 };
 

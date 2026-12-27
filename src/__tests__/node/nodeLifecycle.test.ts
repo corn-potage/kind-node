@@ -1,7 +1,9 @@
 import { powerMonitor } from 'electron';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import erigonSpec from '../../common/NodeSpecs/erigon/erigon-v1.0.0.json';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
+import { buildCliConfig } from '../../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -138,7 +140,7 @@ vi.mock('../../main/podman/removal', () => ({
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
-  getNodeLibrary: () => ({}),
+  getNodeLibrary: () => ({ erigon: erigonSpec }),
 }));
 vi.mock('../../main/state/notifications', () => ({
   addNotification: vi.fn(),
@@ -988,4 +990,132 @@ describe('saving settings', () => {
     await starting;
     await expect(save).rejects.toThrow('Stop the node');
   });
+});
+
+test('a failed manual package start still requests both clients on the next launch', async () => {
+  createPackage(NodeStatus.running);
+  await stopNodePackage('ethereum', NodeStoppedBy.user);
+  vi.mocked(startPodmanNode).mockRejectedValueOnce(
+    new Error('temporary outage'),
+  );
+  await expect(startNodePackage('ethereum')).rejects.toThrow(
+    'temporary outage',
+  );
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails)
+    .mockResolvedValueOnce({ State: { Running: false } })
+    .mockResolvedValueOnce({ State: { Running: false } });
+  await reconcileAndRestartNodes();
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
+  expect(nodes.get('lighthouse')?.stoppedBy).toBeUndefined();
+});
+
+test('a damaged package removal blocks a child update before any changes', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '1.0.0';
+  const damaged = [{ kind: 'remove-package', id: 'ethereum' }];
+  store.set('operationJournalV1', damaged);
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '2.0.0',
+  });
+  try {
+    await expect(applyNodeUpdate('geth')).rejects.toThrow(
+      'could not safely read',
+    );
+    expect(stopPodmanNode).not.toHaveBeenCalled();
+    expect(nodes.get('geth')).toEqual(node);
+    expect(store.get('operationJournalV1')).toEqual(damaged);
+  } finally {
+    store.set('operationJournalV1', []);
+  }
+});
+
+test('a queued package start cannot hide a failed client update', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '1.0.0';
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '2.0.0',
+  });
+  const start = deferred<string[]>();
+  vi.mocked(startPodmanNode).mockReturnValueOnce(start.promise);
+  const updating = applyNodeUpdate('geth');
+  await vi.waitFor(() => expect(startPodmanNode).toHaveBeenCalledOnce());
+  const starting = startNodePackage('ethereum');
+  start.reject(new Error('bad start'));
+  await expect(updating).rejects.toThrow('bad start');
+  await expect(starting).rejects.toThrow('interrupted');
+  expect(nodes.get('geth')?.status).toBe(NodeStatus.errorStarting);
+  expect(packages.get('ethereum')?.status).toBe(NodeStatus.errorStarting);
+});
+
+test('an update timeout restores stopped packages while another stop is stalled', async () => {
+  createPackage(NodeStatus.running);
+  createNode('standalone', NodeStatus.running);
+  const hung = deferred<true>();
+  vi.mocked(stopPodmanNode).mockImplementation(async (node) =>
+    node.id === 'standalone' ? hung.promise : (true as const),
+  );
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  vi.mocked(getContainerDetails).mockImplementation(async ([id]) => ({
+    State: {
+      Running: nodes.get(id.split('-')[0])?.status === NodeStatus.running,
+    },
+  }));
+  const lifecycle = createApplicationLifecycle(
+    {
+      initializeNodes: vi.fn(),
+      resumeNodes: async () => {
+        await reconcileAndRestartNodes();
+      },
+      stopClients: stopClientsForShutdown,
+      stopRuntime: vi.fn(),
+      blockNodeStarts: vi.fn(),
+      quitApp: vi.fn(),
+    },
+    25,
+  );
+  try {
+    await expect(lifecycle.requestQuit(vi.fn())).rejects.toThrow('timed out');
+    await vi.waitFor(() =>
+      expect(packages.get('ethereum')?.status).toBe(NodeStatus.running),
+    );
+    expect(nodes.get('standalone')?.status).toBe(NodeStatus.stopping);
+    expect(startPodmanNode).toHaveBeenCalledTimes(2);
+  } finally {
+    hung.resolve(true);
+  }
+  await vi.waitFor(() =>
+    expect(nodes.get('standalone')?.status).toBe(NodeStatus.running),
+  );
+  expect(startPodmanNode).toHaveBeenCalledTimes(3);
+});
+
+test('launch preserves Erigon 2 flags with the saved thorax image', async () => {
+  const node = createNode('erigon');
+  node.spec.execution = {
+    ...erigonSpec.execution,
+    imageName: 'docker.io/thorax/erigon',
+    defaultImageTag: '2.59.3',
+  } as NodeSpecification['execution'];
+  node.spec.configTranslation = {
+    syncMode: {
+      displayName: 'Sync mode',
+      uiControl: {
+        type: 'select/single',
+        controlTranslations: [{ value: 'full', config: '--prune=hrtc' }],
+      },
+    },
+  };
+  vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
+  await reconcileAndRestartNodes();
+  expect(
+    buildCliConfig({
+      configTranslationMap: nodes.get('erigon')?.spec.configTranslation,
+      configValuesMap: { syncMode: 'full' },
+    }),
+  ).toBe('--prune=hrtc');
 });

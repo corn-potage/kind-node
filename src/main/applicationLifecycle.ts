@@ -14,7 +14,7 @@ const QUIT_TIMEOUT_MS = 30_000;
 type LifecycleDependencies = {
   initializeNodes: () => Promise<void>;
   resumeNodes: () => Promise<void>;
-  stopClients: () => Promise<boolean>;
+  stopClients: (onSettled?: () => void) => Promise<boolean>;
   stopRuntime: () => Promise<void>;
   blockNodeStarts: (blocked: boolean) => void;
   quitApp: () => void;
@@ -106,7 +106,15 @@ export const createApplicationLifecycle = (
   const requestQuit = (installUpdate?: () => void | Promise<void>) => {
     if (quitWork) return quitWork;
     dependencies.blockNodeStarts(true);
-    const stoppingClients = Promise.resolve().then(dependencies.stopClients);
+    // Recovery must not wait on a stalled sibling package. Reconcile once
+    // immediately on abort, then again as each outstanding lock is released.
+    let updateAborted = false;
+    const recoverClients = () => {
+      if (updateAborted && !quitWork && powerState === 'active') void resume();
+    };
+    const stoppingClients = Promise.resolve().then(() =>
+      dependencies.stopClients(installUpdate ? recoverClients : undefined),
+    );
     quitWork = Promise.resolve()
       .then(async () => {
         try {
@@ -124,12 +132,8 @@ export const createApplicationLifecycle = (
         quitWork = undefined;
         dependencies.blockNodeStarts(powerState === 'suspended');
         if (installUpdate) {
-          // A timed-out stop can still complete. Reconcile after it settles so
-          // recovery does not miss clients that stop late.
-          const recoverClients = () => {
-            if (!quitWork && powerState === 'active') void resume();
-          };
-          void stoppingClients.then(recoverClients, recoverClients);
+          updateAborted = true;
+          recoverClients();
         }
         throw error;
       });

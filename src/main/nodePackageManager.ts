@@ -37,7 +37,11 @@ import {
   startNodeUnlocked,
   stopNodeUnlocked,
 } from './nodeManager';
-import { assertNodeStartsAllowed, withNodeOperations } from './nodeOperations';
+import {
+  assertNodeStartsAllowed,
+  isNodeOperationPending,
+  withNodeOperations,
+} from './nodeOperations';
 import {
   deriveNodePackageStatus,
   getServiceStatuses,
@@ -396,6 +400,15 @@ const startNodePackageUnlocked = async (
   nodePackage.stoppedBy = undefined;
   nodePackageStore.updateNodePackage(nodePackage);
 
+  // An explicit package start supersedes the previous stop for *every*
+  // client, even if the first start fails before we reach its siblings.
+  if (!automatic) {
+    for (const { node } of servicesToStart) {
+      const current = nodeStore.getNode(node.id);
+      if (current?.stoppedBy === NodeStoppedBy.user)
+        nodeStore.updateNode({ ...current, stoppedBy: undefined });
+    }
+  }
   for (const service of servicesToStart) {
     try {
       await startNodeUnlocked(service.node.id);
@@ -676,7 +689,10 @@ const mayNeedShutdown = (status: NodeStatus | undefined) =>
   status === NodeStatus.updating ||
   status === NodeStatus.removing;
 
-export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
+export const stopAllNodePackages = async (
+  stoppedBy: NodeStoppedBy,
+  onSettled?: () => void,
+) => {
   const results = await Promise.allSettled(
     nodePackageStore.getNodePackages().map(({ id }) =>
       withNodeOperations(getPackageOperationIds(id), async () => {
@@ -701,7 +717,7 @@ export const stopAllNodePackages = async (stoppedBy: NodeStoppedBy) => {
           notifyOperationFailed('stop', nodePackage.spec.displayName);
           throw error;
         }
-      }),
+      }).finally(onSettled),
     ),
   );
   logRejected('stopAllNodePackages', results);
@@ -721,9 +737,9 @@ const getStandaloneContainerNodes = () => {
     );
 };
 
-export const stopClientsForShutdown = async () => {
+export const stopClientsForShutdown = async (onSettled?: () => void) => {
   const [packagesStopped, standaloneResults] = await Promise.all([
-    stopAllNodePackages(NodeStoppedBy.shutdown),
+    stopAllNodePackages(NodeStoppedBy.shutdown, onSettled),
     Promise.allSettled(
       getStandaloneContainerNodes().map(({ id }) =>
         withNodeOperations([id], async () => {
@@ -731,7 +747,7 @@ export const stopClientsForShutdown = async () => {
           if (node && mayNeedShutdown(node.status)) {
             await stopNodeUnlocked(id, NodeStoppedBy.shutdown);
           }
-        }),
+        }).finally(onSettled),
       ),
     ),
   ]);
@@ -749,7 +765,10 @@ export const restartStandaloneClientsStoppedByShutdown = async () => {
         ({ status, stoppedBy }) =>
           status !== NodeStatus.running && stoppedBy === NodeStoppedBy.shutdown,
       )
-      .filter(({ id }) => !hasPendingJournalOperation(id))
+      .filter(
+        ({ id }) =>
+          !isNodeOperationPending(id) && !hasPendingJournalOperation(id),
+      )
       .map(({ id }) => startNode(id)),
   );
   logRejected('restart standalone clients', results);
@@ -762,7 +781,9 @@ export const restartNodePackagesNotStoppedByUser = async () => {
       (node) =>
         node.stoppedBy !== NodeStoppedBy.user &&
         node.status !== NodeStatus.running &&
-        !getPackageOperationIds(node.id).some(hasPendingJournalOperation) &&
+        !getPackageOperationIds(node.id).some(
+          (id) => isNodeOperationPending(id) || hasPendingJournalOperation(id),
+        ) &&
         !(
           node.services.length > 0 &&
           node.services.every(

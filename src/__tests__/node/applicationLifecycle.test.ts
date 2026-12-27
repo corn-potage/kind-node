@@ -18,7 +18,7 @@ const setup = () => {
   const dependencies = {
     initializeNodes: vi.fn(async () => {}),
     resumeNodes: vi.fn(async () => {}),
-    stopClients: vi.fn(async () => true),
+    stopClients: vi.fn(async (_onSettled?: () => void) => true),
     stopRuntime: vi.fn(async () => {}),
     blockNodeStarts: vi.fn(),
     quitApp: vi.fn(),
@@ -117,18 +117,20 @@ describe('application shutdown', () => {
     const { dependencies, lifecycle } = setup();
     const stop = Promise.withResolvers<boolean>();
     const install = vi.fn();
-    dependencies.stopClients.mockReturnValue(stop.promise);
+    dependencies.stopClients.mockImplementation((onSettled) =>
+      stop.promise.finally(onSettled),
+    );
     const failed = expect(lifecycle.requestQuit(install)).rejects.toThrow(
       'timed out',
     );
     await vi.advanceTimersByTimeAsync(500);
     await failed;
     expect(install).not.toHaveBeenCalled();
-    expect(dependencies.resumeNodes).not.toHaveBeenCalled();
+    expect(dependencies.resumeNodes).toHaveBeenCalledTimes(1);
 
     stop.resolve(false);
     await vi.advanceTimersByTimeAsync(0);
-    expect(dependencies.resumeNodes).toHaveBeenCalledOnce();
+    expect(dependencies.resumeNodes).toHaveBeenCalledTimes(2);
   });
 
   test('reconciles clients if the installer fails after they stopped', async () => {

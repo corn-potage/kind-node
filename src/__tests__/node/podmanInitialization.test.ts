@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { beforeEach, expect, test, vi } from 'vitest';
+import reth from '../../common/NodeSpecs/reth/reth-v1.0.0.json';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { catchUpContainerEvents } from '../../main/containerEvents';
 import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
+  createRunCommand,
   onExit,
   startMonitoring,
   startPodmanNode,
@@ -183,4 +185,38 @@ test('nodes initialized by earlier versions skip setup', async () => {
   await startPodmanNode(createNode({ initialized: true }));
   expect(commands.some((c) => INIT_RUN.test(c))).toBe(false);
   expect(assignPortsToNode).not.toHaveBeenCalled();
+});
+
+vi.mock('../../main/podman/removal', () => ({
+  removePodmanNodeForStorage: vi.fn(),
+}));
+
+test.each(['Mainnet', 'Hoodi', 'Sepolia'])(
+  'Reth %s uses the mounted folder for its database',
+  (network) => {
+    const node = createNode();
+    node.spec = reth as NodeSpecification;
+    node.config.configValuesMap = { network };
+    const command = createRunCommand(node);
+    const target = reth.execution.input.docker.containerVolumePath;
+    expect(command).toContain(`:${target}`);
+    expect(command).toContain(`--datadir ${target}`);
+    expect(command).toContain(`--chain ${network.toLowerCase()}`);
+  },
+);
+
+test('Reth restart stops before replacement if storage is unverified', async () => {
+  const { removePodmanNodeForStorage } = await import(
+    '../../main/podman/removal'
+  );
+  const node = createNode();
+  node.spec = reth as NodeSpecification;
+  mockPodman();
+  vi.mocked(removePodmanNodeForStorage).mockRejectedValueOnce(
+    new Error('unsafe storage'),
+  );
+  await expect(startPodmanNode(node)).rejects.toThrow('unsafe storage');
+  expect(
+    commands.some((c) => c.includes('container rm') || MAIN_RUN.test(c)),
+  ).toBe(false);
 });

@@ -38,6 +38,14 @@ export type ClientSelections = {
   [serviceId: string]: SelectOption;
 };
 
+/**
+ * What the Add Node flow keeps while the person moves between steps: each
+ * client's settings by client ID, and the chosen clients.
+ */
+export type AddNodeDraft = ClientConfigValues & {
+  clientSelections?: ClientSelections;
+};
+
 export type AddNodeConfigurationValues = {
   clientSelections?: ClientSelections;
   clientConfigValues?: ClientConfigValues;
@@ -55,7 +63,7 @@ export interface AddNodeConfigurationProps {
   shouldHideTitle?: boolean;
   disableSaveButton?: (value: boolean) => void;
   setTemporaryClientConfigValues?: (value: any) => void;
-  tempConfigValues?: ClientConfigValues;
+  tempConfigValues?: AddNodeDraft;
 }
 
 const nodeSpecToSelectOption = (nodeSpec: NodeSpecification) => {
@@ -99,16 +107,19 @@ const AddNodeConfiguration = ({
     NodeSpecification[]
   >([]);
   const [sClientConfigValues, dispatchClientConfigValues] = useReducer(
-    mergeObjectReducer,
+    mergeObjectReducer<ClientConfigValues>,
     tempConfigValues ?? {},
-    (values) =>
+    ({ clientSelections: _selections, ...clients }: AddNodeDraft) =>
       Object.fromEntries(
-        Object.entries(values).filter(([id]) => nodeLibrary?.[id]),
+        Object.entries(clients).filter(([id]) => nodeLibrary?.[id]),
       ),
   );
   const [sNodePackageConfigValues, dispatchNodePackageConfigValues] =
-    useReducer(mergeObjectReducer, tempConfigValues ?? {}, (values) =>
-      nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
+    useReducer(
+      mergeObjectReducer<ClientConfigValues>,
+      tempConfigValues ?? {},
+      (values) =>
+        nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
     );
 
   const onChangeClientConfigValues = (value: any) => {

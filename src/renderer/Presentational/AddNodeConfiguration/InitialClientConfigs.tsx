@@ -20,7 +20,7 @@ export type ClientConfigTranslations = {
 };
 
 export interface InitialClientConfigsProps {
-  tempConfigValues: ConfigValuesMap;
+  tempConfigValues: ClientConfigValues;
   clientSpecs: NodeSpecification[];
   required?: boolean;
   disableSaveButton?: (value: boolean) => void;
@@ -35,8 +35,8 @@ const InitialClientConfigs = ({
   onChange,
 }: InitialClientConfigsProps) => {
   const [sClientConfigValues, dispatchClientConfigValues] = useReducer(
-    mergeObjectReducer,
-    {} as ConfigValuesMap,
+    mergeObjectReducer<ClientConfigValues>,
+    {},
   );
   const [sClientConfigTranslations, setClientConfigTranslations] =
     useState<ClientConfigTranslations>({});
@@ -139,9 +139,7 @@ const InitialClientConfigs = ({
       {Object.keys(sClientConfigTranslations).map((clientId: string) => {
         const clientConfigTranslation = sClientConfigTranslations[clientId];
         const singleClientConfigValues =
-          tempConfigValues[clientId] ||
-          (sClientConfigValues as ConfigValuesMap)[clientId] ||
-          {};
+          tempConfigValues[clientId] || sClientConfigValues[clientId] || {};
 
         return (
           <React.Fragment key={clientId}>

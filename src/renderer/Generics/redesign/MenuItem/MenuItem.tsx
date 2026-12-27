@@ -95,7 +95,7 @@ export const MenuItem = ({
       }}
     >
       {variant === 'checkbox' && (
-        <Checkbox checked={isChecked} onClick={onClickAction} />
+        <Checkbox checked={isChecked} onClick={() => onClickAction({})} />
       )}
       {iconId && (
         <div>

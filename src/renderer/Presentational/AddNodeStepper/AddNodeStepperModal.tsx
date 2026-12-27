@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
 // This component could be made into a Generic "FullScreenStepper" component
 // Just make sure to always render each child so that children component state isn't cleard
-import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
+import type {
+  NodeLibrary,
+  NodePackageLibrary,
+  NodePackageSpecification,
+} from '../../../common/nodeSpec';
 
 import type { SystemRequirements } from '../../../common/systemRequirements';
-import type { SelectOption } from '../../Generics/redesign/SpecialSelect/SpecialSelect';
 import AddNode, { type AddNodeValues } from '../AddNode/AddNode';
 import AddNodeConfiguration, {
   type AddNodeConfigurationValues,
@@ -102,7 +105,7 @@ const AddNodeStepperModal = ({
   }, [modalConfig, nodeLibrary]);
 
   const setNode = useCallback(
-    (nodeSelectOption: SelectOption, nodeConfig: AddNodeValues) => {
+    (nodeSelectOption: NodePackageSpecification, nodeConfig: AddNodeValues) => {
       const config = { ...nodeConfig, node: nodeSelectOption };
       console.log('AddNodeStepperModal calling modalOnChangeConfig()', {
         ...modalConfig,

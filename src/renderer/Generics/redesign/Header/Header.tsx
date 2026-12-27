@@ -255,7 +255,6 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
                 )}
                 {screenType === 'nodePackage' && (
                   <MenuItem
-                    id="removeNodeMenuItem"
                     text={g('RemoveNode')}
                     onClick={() => {
                       dispatch(

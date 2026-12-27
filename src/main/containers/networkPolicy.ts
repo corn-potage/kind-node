@@ -1,7 +1,7 @@
 import { unwrapShellQuotes } from '../../common/commandArgs';
 import type Node from '../../common/node';
 import type { NodePackage } from '../../common/node';
-import type { ConfigValuesMap } from '../../common/nodeConfig';
+import { type ConfigValuesMap, getConfigString } from '../../common/nodeConfig';
 import type { DockerExecution } from '../../common/nodeSpec';
 import type { ContainerNetwork } from './runtime';
 
@@ -172,11 +172,12 @@ export const applyPrivateNetworkConfig = (
     const enginePort = getPortValue(network.executionNode, 'enginePort');
     const httpPort = getPortValue(network.executionNode, 'httpPort');
     for (const key of ENGINE_ENDPOINT_KEYS) {
-      if (values[key])
-        values[key] = toPrivateNetworkUrl(values[key], enginePort);
+      const value = getConfigString(values, key);
+      if (value) values[key] = toPrivateNetworkUrl(value, enginePort);
     }
     for (const key of EXECUTION_RPC_URL_KEYS) {
-      if (values[key]) values[key] = toPrivateNetworkUrl(values[key], httpPort);
+      const value = getConfigString(values, key);
+      if (value) values[key] = toPrivateNetworkUrl(value, httpPort);
     }
   } else {
     // Clients check the Host header; allow the private network name.

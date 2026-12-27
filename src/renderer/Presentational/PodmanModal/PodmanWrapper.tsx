@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { ModalConfig } from '../ModalManager/modalUtils.js';
-import PodmanInstallation from '../PodmanInstallation/PodmanInstallation.tsx';
+import PodmanInstallation from '../PodmanInstallation/PodmanInstallation';
 
 export interface PodmanWrapperProps {
   modalOnChangeConfig: (config: ModalConfig, save?: boolean) => void;

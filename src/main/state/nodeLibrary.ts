@@ -33,15 +33,11 @@ const initialize = () => {
 };
 initialize();
 
-export const getNodeLibrary = (): NodeLibrary => {
-  const nodes: NodeLibrary = store.get(NODE_LIBRARY_KEY);
-  return nodes;
-};
+export const getNodeLibrary = (): NodeLibrary =>
+  (store.get(NODE_LIBRARY_KEY) as NodeLibrary | undefined) ?? {};
 
-export const getNodePackageLibrary = (): NodePackageLibrary => {
-  const nodes: NodePackageLibrary = store.get(NODE_PACKAGE_LIBRARY_KEY);
-  return nodes;
-};
+export const getNodePackageLibrary = (): NodePackageLibrary =>
+  (store.get(NODE_PACKAGE_LIBRARY_KEY) as NodePackageLibrary | undefined) ?? {};
 
 export const updateNodeLibrary = (nodes: NodeLibrary): NodeLibrary => {
   store.set(NODE_LIBRARY_KEY, nodes);

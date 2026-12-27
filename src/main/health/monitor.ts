@@ -1,6 +1,7 @@
 import { currentSample } from '../../common/health';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus } from '../../common/node';
+import { getNetwork } from '../../common/nodeConfig';
 import { type Progress, cycleMs, evaluate } from './evaluate';
 import { publicHeight, readClient } from './rpc';
 import { getRuntime, publish } from './runtime';
@@ -181,28 +182,20 @@ export const createHealthMonitor = (
         packaged.add(node.id);
         return { serviceId, nodeId: node.id, node: byId.get(node.id) };
       });
-      reconcileGroup(
-        pkg.id,
-        pkg.config.configValuesMap.network ?? 'Mainnet',
-        services,
-      );
+      reconcileGroup(pkg.id, getNetwork(pkg.config.configValuesMap), services);
     }
     for (const node of nodes) {
       if (packaged.has(node.id)) continue;
       const translation = node.spec.rpcTranslation;
       if (translation !== 'eth-l1' && translation !== 'eth-l1-beacon') continue;
-      reconcileGroup(
-        node.id,
-        node.config.configValuesMap.network ?? 'Mainnet',
-        [
-          {
-            nodeId: node.id,
-            node,
-            serviceId:
-              translation === 'eth-l1' ? 'executionClient' : 'consensusClient',
-          },
-        ],
-      );
+      reconcileGroup(node.id, getNetwork(node.config.configValuesMap), [
+        {
+          nodeId: node.id,
+          node,
+          serviceId:
+            translation === 'eth-l1' ? 'executionClient' : 'consensusClient',
+        },
+      ]);
     }
     for (const [id, group] of groups) {
       if (seen.has(id)) continue;

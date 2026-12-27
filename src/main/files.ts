@@ -115,8 +115,6 @@ export const getSystemFreeDiskSpace = async (
   diskSpacePath?: string,
 ): Promise<number> => {
   const pathToCheck: string = diskSpacePath || app.getPath('userData');
-  // https://github.com/Alex-D/check-disk-space/issues/30
-  // @ts-ignore:next-line
   const diskSpace = await checkDiskSpace(pathToCheck);
   const freeInGBs = diskSpace.free * 1e-9;
   return freeInGBs;
@@ -133,8 +131,6 @@ export const getNodesDirPathDetails =
   };
 
 export const getSystemDiskSize = async (): Promise<number> => {
-  // https://github.com/Alex-D/check-disk-space/issues/30
-  // @ts-ignore:next-line
   const diskSpace = await checkDiskSpace(app.getPath('userData'));
   const sizeInGBs = diskSpace.size * 1e-9;
   return sizeInGBs;

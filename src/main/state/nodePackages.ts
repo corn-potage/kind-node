@@ -41,7 +41,7 @@ const initialize = () => {
 
   // Notify the UI when values change
   store.onDidChange(USER_NODE_PACKAGES_KEY, (newValue) => {
-    send(CHANNELS.userNodePackages, newValue);
+    send(CHANNELS.userNodePackages, newValue as UserNodePackages);
   });
 };
 initialize();

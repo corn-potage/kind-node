@@ -35,5 +35,5 @@ jobs:
         run: |
           npm run test
 
-      - name: Check TypeScript against the temporary baseline
-        run: npm run typecheck:baseline
+      - name: Check TypeScript
+        run: npm run typecheck

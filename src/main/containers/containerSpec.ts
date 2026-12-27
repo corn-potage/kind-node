@@ -5,6 +5,7 @@ import {
   type ConfigValuesMap,
   buildCliArgs,
   buildEnvArgs,
+  getConfigString,
 } from '../../common/nodeConfig';
 import type { DockerExecution } from '../../common/nodeSpec';
 import { isLinux } from '../platform';
@@ -142,7 +143,9 @@ export const buildRunSpec = (
       ...toEnvEntries(
         buildCliArgs({ ...translation, isBuildingEnvInput: true }),
       ),
-      ...toEnvEntries(buildEnvArgs(configValuesMap.envInput)),
+      ...toEnvEntries(
+        buildEnvArgs(getConfigString(configValuesMap, 'envInput')),
+      ),
     ],
     network: getContainerNetwork(network),
     ...buildMountsAndPorts(node, network),

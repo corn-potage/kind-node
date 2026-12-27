@@ -14,7 +14,11 @@ import {
   createNodePackage,
   isDockerNode,
 } from '../common/node';
-import type { ConfigValuesMap } from '../common/nodeConfig';
+import {
+  type ConfigValuesMap,
+  getConfigString,
+  getNetwork,
+} from '../common/nodeConfig';
 import { getServiceNodes } from '../common/nodeSelectors';
 import type {
   NodePackageSpecification,
@@ -102,7 +106,11 @@ const createNodePackageWithStorage = async (
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  validatePair(nodeSpec, services, settings.configValues?.network);
+  validatePair(
+    nodeSpec,
+    services,
+    getConfigString(settings.configValues, 'network'),
+  );
   const entry: JournalEntry & { kind: 'create-package' } = {
     id,
     kind: 'create-package',
@@ -203,7 +211,7 @@ const createNodePackageWithStorage = async (
     finishJournalEntry(id);
     recordSyncMilestone(
       id,
-      nodePackage.config.configValuesMap?.network ?? 'Mainnet',
+      getNetwork(nodePackage.config.configValuesMap),
       'initial',
     );
     return nodePackage;

@@ -2,7 +2,11 @@ import { assertPort, unwrapShellQuotes } from '../common/commandArgs';
 import type { PackageHealth } from '../common/health';
 import type Node from '../common/node';
 import { type NodePackage, NodeStatus } from '../common/node';
-import type { ConfigValuesMap } from '../common/nodeConfig';
+import {
+  type ConfigValuesMap,
+  getConfigString,
+  getNetwork,
+} from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -94,7 +98,11 @@ export const validateUpgrade = (
       initialConfigValues: current.config.configValuesMap,
     };
   });
-  validatePair(pkg.spec, services, pkg.config.configValuesMap.network);
+  validatePair(
+    pkg.spec,
+    services,
+    getConfigString(pkg.config.configValuesMap, 'network'),
+  );
   const consensus = resolve(
     pkg.services.find((s) => s.serviceId === 'consensusClient').node.id,
   );
@@ -106,10 +114,12 @@ export const validateUpgrade = (
     el.config.configValuesMap.enginePort ||
       el.spec.configTranslation?.enginePort?.defaultValue,
   );
-  const endpoint = applyPrivateNetworkConfig(
-    consensus,
-    network,
-  ).executionEndpoint;
+  const endpoint = getConfigString(
+    applyPrivateNetworkConfig(consensus, network),
+    'executionEndpoint',
+  );
+  if (!endpoint)
+    throw new Error('The client pair needs a private Engine API connection.');
   const url = new URL(unwrapShellQuotes(endpoint));
   if (
     url.hostname !== EXECUTION_NETWORK_ALIAS ||
@@ -129,7 +139,7 @@ export const pairConnected = (
   after: number,
   now: number,
 ) => {
-  const network = pkg.config.configValuesMap.network ?? 'Mainnet';
+  const network = getNetwork(pkg.config.configValuesMap);
   if (
     !networks.has(network) ||
     snapshot.packageId !== pkg.id ||

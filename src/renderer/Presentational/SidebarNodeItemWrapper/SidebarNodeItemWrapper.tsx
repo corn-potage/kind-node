@@ -1,4 +1,5 @@
 import { type NodePackage, NodeStatus } from '../../../common/node';
+import { getNetwork } from '../../../common/nodeConfig';
 import { SidebarNodeItem } from '../../Generics/redesign/SidebarNodeItem/SidebarNodeItem';
 import { getStatusObject, getSyncStatus } from '../../Generics/redesign/utils';
 import { useAppSelector } from '../../state/hooks';
@@ -89,7 +90,7 @@ export const SidebarNodeItemWrapper = ({
       iconId={spec.specId?.replace('-beacon', '')}
       title={spec.displayName}
       iconUrl={spec.iconUrl}
-      info={node?.config?.configValuesMap?.network ?? 'Mainnet'}
+      info={getNetwork(node?.config?.configValuesMap)}
       status={sidebarStatus}
       selected={selected}
       onClick={onClick}

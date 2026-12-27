@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentSample, totalDiskUsage } from '../../../common/health';
 import { NodeStatus } from '../../../common/node';
+import { getNetwork } from '../../../common/nodeConfig';
 import Button from '../../Generics/redesign/Button/Button';
 import type { ClientProps, NodeAction } from '../../Generics/redesign/consts';
 import { getStatusObject } from '../../Generics/redesign/utils';
@@ -45,7 +46,7 @@ const NodePackageScreen = () => {
     selectSyncMilestone(
       state,
       selectedNodePackage?.id,
-      selectedNodePackage?.config?.configValuesMap?.network ?? 'Mainnet',
+      getNetwork(selectedNodePackage?.config?.configValuesMap),
     ),
   );
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
@@ -119,8 +120,7 @@ const NodePackageScreen = () => {
   }
 
   const { id, status, spec } = selectedNodePackage;
-  const network =
-    selectedNodePackage.config?.configValuesMap?.network ?? 'Mainnet';
+  const network = getNetwork(selectedNodePackage.config?.configValuesMap);
   const updating =
     update ||
     services.find(({ record }) => record?.status === NodeStatus.updating)?.node

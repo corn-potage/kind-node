@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { ConfigValuesMap } from './nodeConfig';
+import { type ConfigValuesMap, getConfigString } from './nodeConfig';
 import type {
   ExecutionTypes,
   NodePackageSpecification,
@@ -343,8 +343,8 @@ export const getImageTag = (
   const imageNameEndsWithTagRegex = /:\S+$/;
   if (imageNameEndsWithTagRegex.test(imageName)) {
     imageTag = '';
-  } else if (node.config.configValuesMap?.serviceVersion) {
-    imageTag = node.config.configValuesMap?.serviceVersion;
+  } else if (getConfigString(node.config.configValuesMap, 'serviceVersion')) {
+    imageTag = getConfigString(node.config.configValuesMap, 'serviceVersion');
   } else if (defaultImageTag) {
     // defaultImageTag is set in node.spec.execution
     imageTag = defaultImageTag;

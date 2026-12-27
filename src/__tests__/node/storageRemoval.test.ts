@@ -31,6 +31,7 @@ import {
   journalResourceFor,
   saveJournalEntry,
 } from '../../main/state/operationJournal';
+import store from '../../main/state/store';
 import { test } from './fixtures/backend';
 
 const { nodes, packages, runPodman } = vi.hoisted(() => ({
@@ -45,16 +46,9 @@ vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
   getInstallationPath: () => '',
 }));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
-vi.mock('../../main/state/store', () => {
-  const values = new Map<string, unknown>();
-  return {
-    default: {
-      get: (key: string) => structuredClone(values.get(key)),
-      set: (key: string, value: unknown) =>
-        values.set(key, structuredClone(value)),
-    },
-  };
-});
+vi.mock('../../main/state/store', async () =>
+  (await import('../fixtures/memoryStore')).memoryStoreModule(),
+);
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -273,14 +267,21 @@ test('retains all package and service records and data when a required shutdown 
   );
   const ethereum: NodePackage = {
     id: ethereumId,
-    nodes: [],
     spec: { specId: 'ethereum' } as NodePackageSpecification,
     config: { configValuesMap: {} },
     status: NodeStatus.running,
     runtime: { ...execution.runtime, ...packageStorage },
     services: [
-      { node: execution, serviceId: 'executionClient', serviceName: 'Geth' },
-      { node: consensus, serviceId: 'consensusClient', serviceName: 'Teku' },
+      {
+        node: { id: execution.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+      {
+        node: { id: consensus.id },
+        serviceId: 'consensusClient',
+        serviceName: 'Teku',
+      },
     ],
     createdTimestampMs: 1,
   };
@@ -500,12 +501,17 @@ test('refuses to remove a package service still referenced by another package', 
   );
   const first: NodePackage = {
     id: firstId,
-    nodes: [],
     spec: { specId: 'ethereum' } as NodePackageSpecification,
     config: { configValuesMap: {} },
     status: NodeStatus.running,
     runtime: { ...node.runtime, ...firstStorage },
-    services: [{ node, serviceId: 'executionClient', serviceName: 'Geth' }],
+    services: [
+      {
+        node: { id: node.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+    ],
     createdTimestampMs: 1,
   };
   packages.set(firstId, first);
@@ -569,4 +575,91 @@ test('refuses to replace Reth with testnet data outside its bind mount', async (
   source = node.runtime.dataDir;
   await removePodmanNodeForStorage(node);
   expect(present).toBe(false);
+});
+
+test('keeps the data of a package whose client record is missing', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const ethereumId = randomUUID();
+  const packageStorage = await createNodeStorage(
+    ethereumId,
+    storage.selectedStorage,
+  );
+  const execution = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  execution.status = NodeStatus.stopped;
+  packages.set(ethereumId, {
+    id: ethereumId,
+    spec: { specId: 'ethereum' } as NodePackageSpecification,
+    config: { configValuesMap: {} },
+    status: NodeStatus.stopped,
+    runtime: { ...execution.runtime, ...packageStorage },
+    services: [
+      {
+        node: { id: execution.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+      {
+        node: { id: randomUUID() },
+        serviceId: 'consensusClient',
+        serviceName: 'Teku',
+      },
+    ],
+    createdTimestampMs: 1,
+  });
+  seedPodman([]);
+
+  await expect(getBulkRemovalPlan()).rejects.toThrow(
+    'A client record of this node is missing',
+  );
+  await expect(
+    removeNodePackage(ethereumId, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [packageStorage.dataDir, execution.runtime.dataDir],
+    }),
+  ).rejects.toThrow('Keep Node Data');
+  expect(packages.has(ethereumId)).toBe(true);
+
+  await removeNodePackage(ethereumId, { isDeleteStorage: false });
+  expect(packages.has(ethereumId)).toBe(false);
+  expect(nodes.size).toBe(0);
+  expect((await stat(execution.runtime.dataDir)).isDirectory()).toBe(true);
+});
+
+test('never deletes storage that overlaps retained storage', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  node.status = NodeStatus.stopped;
+  seedPodman([]);
+  // The folder of a client whose record was lost, inside this node's data.
+  store.set('retainedStorageV1', [
+    {
+      id: 'lost-client',
+      dataDir: path.join(node.runtime.dataDir, 'lost-client'),
+      recordedAtMs: 1,
+      reason: 'test',
+    },
+  ]);
+  try {
+    await expect(
+      removeNode(node.id, {
+        isDeleteStorage: true,
+        expectedStoragePaths: [node.runtime.dataDir],
+      }),
+    ).rejects.toThrow('Another node shares storage');
+    expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+  } finally {
+    store.set('retainedStorageV1', []);
+  }
 });

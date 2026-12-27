@@ -53,9 +53,7 @@ const finishRemoval = async (
   }
 
   for (const resource of entry.resources) {
-    const node =
-      nodes.getNode(resource.id) ??
-      nodePackage?.services.find(({ node }) => node.id === resource.id)?.node;
+    const node = nodes.getNode(resource.id);
     const record = resource.id === nodePackage?.id ? nodePackage : node;
     if (!record) continue;
     if (!matchesJournalResource(record, resource))

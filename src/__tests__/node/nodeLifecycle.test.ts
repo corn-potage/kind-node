@@ -130,16 +130,9 @@ vi.mock('electron', async () => {
     }),
   };
 });
-vi.mock('../../main/state/store', () => {
-  const values = new Map<string, unknown>();
-  return {
-    default: {
-      get: (key: string) => structuredClone(values.get(key)),
-      set: (key: string, value: unknown) =>
-        values.set(key, structuredClone(value)),
-    },
-  };
-});
+vi.mock('../../main/state/store', async () =>
+  (await import('../fixtures/memoryStore')).memoryStoreModule(),
+);
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));

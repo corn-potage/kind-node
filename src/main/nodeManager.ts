@@ -86,6 +86,8 @@ import {
   matchesJournalResource,
   saveJournalEntry,
 } from './state/operationJournal';
+import { getRetainedStoragePaths } from './state/retainedStorage';
+import { assertStoreMigrated } from './state/store';
 
 const EMPTY_USAGE: NodeRuntime['usage'] = {
   diskGBs: [],
@@ -460,17 +462,16 @@ export const assertExpectedStoragePaths = (
 };
 
 const getOtherStoragePaths = (ownerId: NodeId) => {
+  assertStoreMigrated();
   const packages = getNodePackages().filter(Boolean);
   const nodes = nodeStore.getNodes().filter(Boolean);
-  const nodeIds = new Set(nodes.map(({ id }) => id));
-  const storedServices = packages.flatMap(({ services }) =>
-    services.flatMap(({ node }) =>
-      node && !nodeIds.has(node.id) ? [node] : [],
-    ),
-  );
-  return [...nodes, ...packages, ...storedServices]
-    .filter(({ id }) => id !== ownerId)
-    .map(({ runtime }) => runtime.dataDir);
+  return [
+    ...[...nodes, ...packages]
+      .filter(({ id }) => id !== ownerId)
+      .map(({ runtime }) => runtime.dataDir),
+    // Folders of lost records stay protected even without their owner.
+    ...getRetainedStoragePaths(),
+  ];
 };
 
 export const assertOwnedStorageCanBeDeleted = (record: StorageRecord) =>

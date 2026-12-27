@@ -79,8 +79,9 @@ export const getPrivateNetworkForNode = (
     (service) => service.serviceId === 'consensusClient',
   );
   if (!execution || !consensus) return undefined;
-  const executionNode = getNode(execution.node.id) ?? execution.node;
-  const consensusNode = getNode(consensus.node.id) ?? consensus.node;
+  const executionNode = getNode(execution.node.id);
+  const consensusNode = getNode(consensus.node.id);
+  if (!executionNode || !consensusNode) return undefined;
   if (usesOwnNetworkMode(executionNode) || usesOwnNetworkMode(consensusNode)) {
     return undefined;
   }

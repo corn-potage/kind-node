@@ -11,7 +11,7 @@ import type { NodeBackgroundId } from '../../assets/images/nodeBackgrounds';
 import electron from '../../electronGlobal';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
-import { selectSelectedNode } from '../../state/node';
+import { selectPackageForNode, selectSelectedNode } from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
 import { syncHistory } from '../../state/syncHistory';
 
@@ -46,9 +46,7 @@ const NodeScreen = () => {
   const client = group?.clients[selectedNode?.id];
   const update = useAppSelector((state) => {
     const id = selectedNode?.id;
-    const pkg = Object.values(state.node.userNodePackages?.nodes ?? {}).find(
-      (pkg) => pkg.services.some((service) => service.node.id === id),
-    );
+    const pkg = selectPackageForNode(state, id);
     return state.runtime.updates[pkg?.id ?? id];
   });
   const samples =

@@ -79,13 +79,15 @@ export const validatePair = (
 export const validateUpgrade = (
   pkg: NodePackage,
   proposed: Node,
-  lookup: (id: string) => Node,
+  lookup: (id: string) => Node | undefined,
 ) => {
+  // An update changes a client's version, never which client it is.
+  if (lookup(proposed.id)?.spec.specId !== proposed.spec.specId)
+    throw new Error('The client pair has changed.');
   const resolve = (id: string) => (id === proposed.id ? proposed : lookup(id));
   const services = pkg.services.map(({ serviceId, node }) => {
     const current = resolve(node.id);
-    if (!current || current.spec.specId !== node.spec.specId)
-      throw new Error('The client pair has changed.');
+    if (!current) throw new Error('The client pair has changed.');
     return {
       serviceId,
       spec: current.spec,

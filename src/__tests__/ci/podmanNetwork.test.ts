@@ -151,11 +151,14 @@ describe.runIf(enabled)('network policy with real Podman', () => {
     const nodePackage = {
       id: `test-${runId}`,
       services: [
-        { serviceId: 'executionClient', node: geth },
-        { serviceId: 'consensusClient', node: consensus },
+        { serviceId: 'executionClient', node: { id: geth.id } },
+        { serviceId: 'consensusClient', node: { id: consensus.id } },
       ],
     } as unknown as NodePackage;
-    network = getPrivateNetworkForNode(geth, nodePackage, () => undefined);
+    const records = new Map([geth, consensus].map((node) => [node.id, node]));
+    network = getPrivateNetworkForNode(geth, nodePackage, (id) =>
+      records.get(id),
+    );
     if (!network) throw new Error('Expected a private network.');
     await ensurePrivateNetwork(network);
     const args = createRunArgs(geth, network);
@@ -214,8 +217,8 @@ describe.runIf(enabled)('network policy with real Podman', () => {
         id: network.packageId,
         config: { configValuesMap: { network: 'Mainnet' } },
         services: [
-          { serviceId: 'executionClient', node: geth },
-          { serviceId: 'consensusClient', node: teku },
+          { serviceId: 'executionClient', node: { id: geth.id } },
+          { serviceId: 'consensusClient', node: { id: teku.id } },
         ],
       } as unknown as NodePackage;
       // Use the bundled mainnet checkpoint. Keep the
@@ -236,7 +239,10 @@ describe.runIf(enabled)('network policy with real Podman', () => {
           await vi.waitFor(
             async () => {
               const observations = await Promise.all(
-                pkg.services.map(async ({ serviceId, node }) => ({
+                [
+                  { serviceId: 'executionClient', node: geth },
+                  { serviceId: 'consensusClient', node: teku },
+                ].map(async ({ serviceId, node }) => ({
                   serviceId,
                   nodeId: node.id,
                   containerStatus: NodeStatus.running,

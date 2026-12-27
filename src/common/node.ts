@@ -113,13 +113,18 @@ export type UserNodes = {
   nodes: NodeMap;
   nodeIds: string[];
 };
+/**
+ * A client of a node package, by reference. The client's record lives in
+ * the user's nodes (`userNodes`), which is the only source of its current
+ * state; resolve it with the selectors in `nodeSelectors.ts`. The reference
+ * keeps the `node.id` shape older versions read.
+ */
 export type NodeService = {
   serviceId: string;
   serviceName: string;
-  node: Node;
+  node: { id: NodeId };
 };
 export type NodePackage = {
-  nodes: Node[];
   id: NodeId;
   services: NodeService[];
   spec: NodePackageSpecification;
@@ -239,7 +244,6 @@ export const createNodePackage = (input: {
   }
 
   const nodePackage: NodePackage = {
-    nodes: [],
     id: input.id ?? uuidv4(),
     spec: input.spec,
     services: [],

@@ -1,26 +1,25 @@
 import { CronJob } from 'cron';
-import type { NodeId } from '../common/node';
+import { getServiceNodeIds } from '../common/nodeSelectors';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { updateLocalNodeAndPackageLibrary } from './nodeLibraryManager.js';
-import { getUserNodePackagesWithNodes } from './state/nodePackages';
+import { getNodePackages } from './state/nodePackages';
 
 const CRON_ONCE_A_DAY = '0 0 * * *';
 const CRON_EVERY_HOUR = '0 * * * *';
 // const CRON_ONCE_A_DAY = '* * * * *'; // one minute for testing
 
 const updateNodesLastRunningTimeFunc = async () => {
-  const userNodePackages = await getUserNodePackagesWithNodes();
-  const waitForPromises: Promise<void>[] = [];
-  userNodePackages?.nodeIds.forEach((nodeId: NodeId) => {
-    const nodePackage = userNodePackages.nodes[nodeId];
-    waitForPromises.push(setLastRunningTime(nodePackage.id, 'node'));
-    nodePackage.services.forEach((service) => {
-      const nodeId: NodeId = service.node.id;
-      waitForPromises.push(setLastRunningTime(nodeId, 'nodeService'));
-    });
-  });
-  await Promise.all(waitForPromises);
+  await Promise.all(
+    getNodePackages()
+      .filter(Boolean)
+      .flatMap((nodePackage) => [
+        setLastRunningTime(nodePackage.id, 'node'),
+        ...getServiceNodeIds(nodePackage).map((id) =>
+          setLastRunningTime(id, 'nodeService'),
+        ),
+      ]),
+  );
 };
 
 const hourlyNodesNodesLastRunningTimeJob = new CronJob(

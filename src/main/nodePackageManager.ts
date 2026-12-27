@@ -14,6 +14,7 @@ import {
   isDockerNode,
 } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
+import { getServiceNodes } from '../common/nodeSelectors';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -164,7 +165,7 @@ const createNodePackageWithStorage = async (
       const serviceNode: NodeService = {
         serviceId: service.serviceId,
         serviceName: service.serviceName,
-        node,
+        node: { id: node.id },
       };
       nodePackage.services.push(serviceNode);
       if (nodePackageServiceSpec.requiresCommonJwtSecret) {
@@ -565,6 +566,7 @@ export const removeNodePackage = async (
     assertPackageOwnsServices(nodePackage, serviceNodes);
     const records = [nodePackage, ...serviceNodes];
     if (options.isDeleteStorage) {
+      assertServiceRecordsPresent(nodePackage, serviceNodes);
       assertExpectedStoragePaths(records, options.expectedStoragePaths);
       for (const record of records)
         await assertOwnedStorageCanBeDeleted(record);
@@ -611,7 +613,20 @@ export const removeNodePackage = async (
 };
 
 const getPackageServiceNodes = (nodePackage: NodePackage) =>
-  nodePackage.services.map(({ node }) => nodeStore.getNode(node.id) ?? node);
+  getServiceNodes(nodePackage, nodeStore.getNode);
+
+// Without a client's record its storage can't be verified, so only removal
+// that keeps the data is possible.
+const assertServiceRecordsPresent = (
+  nodePackage: NodePackage,
+  serviceNodes: Node[],
+) => {
+  if (serviceNodes.length !== nodePackage.services.length) {
+    throw new Error(
+      'A client record of this node is missing. Remove the node with Keep Node Data selected.',
+    );
+  }
+};
 
 const assertPackageOwnsServices = (
   nodePackage: NodePackage,
@@ -643,6 +658,7 @@ export const getBulkRemovalPlan = async (): Promise<BulkRemovalPlan> => {
   for (const nodePackage of nodePackageStore.getNodePackages()) {
     const serviceNodes = getPackageServiceNodes(nodePackage);
     assertPackageOwnsServices(nodePackage, serviceNodes);
+    assertServiceRecordsPresent(nodePackage, serviceNodes);
     const records = [nodePackage, ...serviceNodes];
     for (const record of records) await assertOwnedStorageCanBeDeleted(record);
     plan.push({

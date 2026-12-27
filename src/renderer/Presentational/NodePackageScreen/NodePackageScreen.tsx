@@ -10,7 +10,10 @@ import electron from '../../electronGlobal';
 // import { useGetNodesQuery } from './state/nodeService';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
-import { selectSelectedNodePackage, selectUserNodes } from '../../state/node';
+import {
+  selectSelectedNodePackage,
+  selectSelectedPackageServices,
+} from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
 import { syncHistory, syncKey } from '../../state/syncHistory';
 import { logNodeActionError } from '../../utils';
@@ -29,7 +32,7 @@ const NodePackageScreen = () => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
-  const sUserNodes = useAppSelector(selectUserNodes);
+  const services = useAppSelector(selectSelectedPackageServices);
   const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
   const health = useAppSelector(
     (state) => state.runtime.packages[selectedNodePackage?.id],
@@ -114,9 +117,8 @@ const NodePackageScreen = () => {
   const history = syncHistory(id, network);
   const updating =
     update ||
-    selectedNodePackage.services.find(
-      ({ node }) => sUserNodes?.nodes[node.id]?.status === NodeStatus.updating,
-    )?.node.id;
+    services.find(({ record }) => record?.status === NodeStatus.updating)?.node
+      .id;
   const clients: ClientProps[] = [];
   const disk = totalDiskUsage(
     selectedNodePackage.services.map(
@@ -125,8 +127,8 @@ const NodePackageScreen = () => {
   );
   let cpu = 0;
   let memory = 0;
-  for (const service of selectedNodePackage.services) {
-    const node = sUserNodes?.nodes[service.node.id];
+  for (const service of services) {
+    const node = service.record;
     if (!node) continue;
     const client = health?.clients[node.id];
     const reading = client?.reading;

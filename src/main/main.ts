@@ -15,6 +15,7 @@ import {
   REACT_DEVELOPER_TOOLS,
   installExtension,
 } from 'electron-extension-installer';
+import { setMenuBuilder, setWindowOpener } from './appWindow';
 import { applicationLifecycle } from './applicationLifecycle';
 import { setDefaultContainerRuntime } from './containers/runtime';
 import { setCorsForKindNode } from './corsMiddleware';
@@ -59,9 +60,6 @@ const isTest = process.env.TEST === 'true';
 logger.info(`KINDNODE_ENV: ${process.env.KINDNODE_ENV}`);
 
 let mainWindow: BrowserWindow | null = null;
-export const getMainWindow = () => mainWindow;
-let menuBuilder: MenuBuilder | null = null;
-export const getMenuBuilder = () => menuBuilder;
 
 // if (process.env.NODE_ENV === 'production') {
 //   const sourceMapSupport = require('source-map-support');
@@ -96,7 +94,7 @@ const getAssetPath = (...paths: string[]): string => {
   return path.join(RESOURCES_PATH, ...paths);
 };
 
-export const createWindow = async () => {
+const createWindow = async () => {
   // let name: string;
   // if (windowName === 'log') {
   //   name = getLogWindowName();
@@ -196,8 +194,9 @@ export const createWindow = async () => {
     );
   }
 
-  menuBuilder = new MenuBuilder(mainWindow);
+  const menuBuilder = new MenuBuilder(mainWindow);
   menuBuilder.buildMenu();
+  setMenuBuilder(menuBuilder);
 
   setWindow(mainWindow);
 
@@ -242,6 +241,8 @@ app.on('before-quit', (e) => {
     }
   }
 });
+
+setWindowOpener(createWindow);
 
 app.on('ready', () => {
   createWindow();

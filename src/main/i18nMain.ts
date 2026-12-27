@@ -1,7 +1,7 @@
 import i18n from 'i18next';
 import I18nextCLILanguageDetector from 'i18next-cli-language-detector';
 
-import { getMenuBuilder } from './main';
+import { getMenuBuilder } from './appWindow';
 import { getSettings, setLanguage } from './state/settings';
 
 import enDialog from '../../assets/locales/en/dialog.json';

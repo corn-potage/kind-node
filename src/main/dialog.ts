@@ -1,10 +1,10 @@
 import { type BrowserWindow, dialog } from 'electron';
 import type { CheckStorageDetails } from '../common/system';
 
+import { getMainWindow } from './appWindow';
 import { getNodesDirPath, getSystemFreeDiskSpace } from './files';
 import i18nMain from './i18nMain';
 import logger from './logger';
-import { getMainWindow } from './main';
 
 const t = i18nMain.getFixedT(null, 'dialog');
 

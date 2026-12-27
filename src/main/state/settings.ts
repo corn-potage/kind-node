@@ -5,7 +5,6 @@ import logger from '../logger';
 import { CHANNELS, send } from '../messenger';
 import { getPlatform, isLinux } from '../platform';
 
-import { setAllowPrerelease } from '../updater';
 import { setOpenAtLoginLinux } from '../util/linuxAutostartFile';
 import store from './store';
 
@@ -152,7 +151,6 @@ export const getSetIsPreReleaseUpdatesEnabled = (
       `${SETTINGS_KEY}.${APP_IS_PRE_RELEASE_UPDATES_ENABLED}`,
       isPreReleaseUpdatesEnabled,
     );
-    setAllowPrerelease(isPreReleaseUpdatesEnabled);
   }
   const savedIsPreReleaseUpdatesEnabled = readFlag(
     APP_IS_PRE_RELEASE_UPDATES_ENABLED,

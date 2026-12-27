@@ -4,20 +4,19 @@ import {
   type RendererChannel,
   type RendererEvents,
 } from '../common/ipc';
+import { getMainWindow, setMainWindow } from './appWindow';
 
 export { CHANNELS };
 
-let mainWindow: BrowserWindow | null = null;
-
-export const setWindow = (inMainWindow: BrowserWindow | null): void => {
-  mainWindow = inMainWindow;
-};
+export const setWindow = (window: BrowserWindow | null): void =>
+  setMainWindow(window);
 
 /** Sends a message to the UI. The preload script spreads the arguments. */
 export const send = <C extends RendererChannel>(
   channel: C,
   ...args: RendererEvents[C]
 ): void => {
+  const mainWindow = getMainWindow();
   if (
     !mainWindow ||
     mainWindow.isDestroyed() ||

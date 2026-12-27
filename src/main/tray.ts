@@ -10,11 +10,11 @@ import {
   screen,
 } from 'electron';
 import { type NodePackage, NodeStatus } from '../common/node';
+import { createWindow, getMainWindow } from './appWindow';
 import { applicationLifecycle } from './applicationLifecycle';
 import { getRuntime, subscribeRuntime } from './health/runtime';
 import i18n from './i18nMain';
 import logger from './logger';
-import { createWindow, getMainWindow } from './main';
 import { isLinux, isMac, isWindows } from './platform';
 import { getPodmanDetails } from './podman/details.js';
 import { getKindNodeMachine, stopMachineIfCreated } from './podman/machine';

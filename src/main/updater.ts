@@ -110,12 +110,6 @@ export const checkForUpdates = (notifyIfNoUpdateAvailable: boolean) => {
   autoUpdater.checkForUpdates();
 };
 
-export const setAllowPrerelease = (isAllowPrerelease: boolean) => {
-  logger.info(`updater.allowPrerelease set to: ${isAllowPrerelease}`);
-  // pre-release: not available https://www.electronjs.org/docs/latest/api/auto-updater#event-update-available
-  // autoUpdater.allowPrerelease = isAllowPrerelease;
-};
-
 export const initialize = (mainWindow: BrowserWindow) => {
   logger.info('initialize updater');
   const host = 'https://update.electronjs.org';

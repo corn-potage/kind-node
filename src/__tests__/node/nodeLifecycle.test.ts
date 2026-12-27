@@ -1576,3 +1576,86 @@ test('rejects an incompatible proposed pair before stopping or journalling eithe
   expect(getJournalEntries()).toEqual([]);
   expect(nodes.get(node.id)).toEqual(node);
 });
+
+test('refuses a legacy Erigon 2 to 3 update before stopping the saved client', async () => {
+  const node = createNode('erigon', NodeStatus.running);
+  node.spec = structuredClone(erigonSpec) as NodeSpecification;
+  node.spec.execution = {
+    ...erigonSpec.execution,
+    imageName: 'docker.io/thorax/erigon',
+    defaultImageTag: '2.59.3',
+  } as NodeSpecification['execution'];
+  const proposed = structuredClone(erigonSpec) as NodeSpecification;
+  proposed.version = '2.0.0';
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue(proposed);
+  await expect(applyNodeUpdate(node.id)).rejects.toThrow('Erigon 3');
+  expect(stopPodmanNode).not.toHaveBeenCalled();
+  expect(startPodmanNode).not.toHaveBeenCalled();
+  expect(getJournalEntries()).toEqual([]);
+});
+
+test('a failed recovery stop prevents rollback and records the stop error', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '1.0.0';
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '2.0.0',
+  });
+  vi.mocked(stopPodmanNode)
+    .mockResolvedValueOnce()
+    .mockRejectedValueOnce(new Error('unreachable'));
+  vi.mocked(verifyUpgrade).mockRejectedValueOnce(new Error('network mismatch'));
+  await expect(applyNodeUpdate(node.id)).rejects.toThrow('unreachable');
+  expect(stopPodmanNode).toHaveBeenCalledTimes(2);
+  expect(startPodmanNode).toHaveBeenCalledOnce();
+  expect(nodes.get(node.id)).toMatchObject({
+    status: NodeStatus.errorStopping,
+    stoppedBy: NodeStoppedBy.user,
+    lastError: { operation: 'stop' },
+    runtime: {
+      upgrade: { failure: { message: expect.stringContaining('unreachable') } },
+    },
+  });
+  expect(getJournalEntries()).toEqual([]);
+  expect(addNotification).toHaveBeenCalledWith(
+    NOTIFICATIONS.WARNING.NODE_STOP_ERROR,
+    'Geth',
+  );
+});
+
+test('a second failed update never rolls back past a version that ran', async () => {
+  createPackage(NodeStatus.running);
+  const node = nodes.get('geth') as Node;
+  node.spec.version = '2.0.0';
+  node.runtime.image = {
+    reference: 'geth:latest',
+    id: 'sha256:second',
+    version: 'v1.16.0',
+  };
+  node.runtime.dataVersion = 'v1.16.0';
+  node.runtime.upgrade = {
+    from: {
+      specVersion: '2.0.0',
+      reference: 'geth:latest',
+      id: 'sha256:first',
+      version: 'v1.14.0',
+    },
+    to: { specVersion: '2.0.0', ...node.runtime.image },
+    startedAtMs: 1,
+    ran: true,
+  };
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...node.spec,
+    version: '3.0.0',
+  });
+  vi.mocked(startPodmanNode).mockRejectedValueOnce(new Error('pull failed'));
+  await expect(applyNodeUpdate(node.id)).rejects.toThrow('pull failed');
+  expect(startPodmanNode).toHaveBeenCalledOnce();
+  expect(nodes.get(node.id)?.runtime.pinnedImageId).toBeUndefined();
+  expect(nodes.get(node.id)?.runtime.upgrade).toMatchObject({
+    ran: true,
+    rollbackBlocked: true,
+    failure: { message: expect.stringContaining('earlier unverified version') },
+  });
+});

@@ -24,6 +24,11 @@ export const describeVersion = (side: Side) => {
 export type RollbackDecision = { safe: boolean; reason: string };
 
 export const assessRollback = (upgrade: ClientUpgrade): RollbackDecision => {
+  if (upgrade.rollbackBlocked)
+    return {
+      safe: false,
+      reason: 'An earlier unverified version may have changed the data.',
+    };
   if (upgrade.from.id && upgrade.from.id === upgrade.to.id)
     return { safe: true, reason: 'Only its settings changed.' };
   if (!upgrade.ran)
@@ -35,6 +40,15 @@ export const assessRollback = (upgrade: ClientUpgrade): RollbackDecision => {
     reason: `${describeVersion(upgrade.to)} may already have updated the data, and KindNode can’t confirm that ${describeVersion(upgrade.from)} can still read it.`,
   };
 };
+
+/**
+ * A new target must not make an unsafe rollback safe. Preserve this across
+ * retries, including a tag that moves back to the original image.
+ */
+export const previousRunRisk = (upgrade?: ClientUpgrade) => ({
+  ran: upgrade?.ran ?? false,
+  rollbackBlocked: upgrade && !assessRollback(upgrade).safe,
+});
 
 /**
  * The client record with its previous version, settings and image restored.

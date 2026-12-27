@@ -177,6 +177,13 @@ test('a failed init command fails the start and runs again next time', async () 
     'container-id',
   ]);
   expect(commands.filter((c) => INIT_RUN.test(c))).toHaveLength(1);
+  const launches = commands.filter((command) => command.startsWith(' run '));
+  expect(launches).toHaveLength(2);
+  for (const command of launches) {
+    expect(command).toContain('--pull=never');
+    expect(command).toContain('sha256:image');
+    expect(command).not.toContain('example/hub:latest');
+  }
   expect(nodes.get('hub')?.runtime).toMatchObject({
     initCommandCompleted: true,
     portsAssigned: true,

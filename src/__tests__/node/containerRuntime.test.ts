@@ -98,6 +98,10 @@ test('starts a node through any runtime: init first, then the client', async () 
   expect(runtime.prepare).toHaveBeenCalledOnce();
   expect(runtime.pullImage).toHaveBeenCalledWith('example/client:v1');
   expect(runs.map(({ detached }) => detached)).toEqual([false, true]);
+  expect(runs.map(({ image }) => image)).toEqual([
+    'sha256:image-1',
+    'sha256:image-1',
+  ]);
   expect(runs[0].command[0]).toBe('init');
   expect(runs[1].volumes).toEqual([
     {

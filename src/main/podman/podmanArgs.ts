@@ -19,7 +19,10 @@ export const toPortArgs = (ports: ContainerPort[]) =>
  * Arguments after `podman` for a container spec. `-q` quiets image pull
  * output so a detached run prints only the container ID.
  */
-export const toPodmanRunArgs = (spec: ContainerSpec): string[] => [
+export const toPodmanRunArgs = (
+  spec: ContainerSpec,
+  localOnly = false,
+): string[] => [
   'run',
   '-q',
   ...(spec.detached ? ['-d'] : []),
@@ -39,6 +42,7 @@ export const toPodmanRunArgs = (spec: ContainerSpec): string[] => [
   ]),
   ...toPortArgs(spec.ports),
   ...spec.engineArgs,
+  ...(localOnly ? ['--pull=never'] : []),
   ...spec.userNamespaceArgs,
   ...Object.entries(spec.labels).flatMap(([key, value]) => [
     '--label',

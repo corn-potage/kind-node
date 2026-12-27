@@ -10,7 +10,6 @@ import {
   NodeStoppedBy,
   createNode,
   getContainerName,
-  getImageTag,
   isDockerNode,
 } from '../common/node';
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
@@ -103,6 +102,7 @@ import {
   completeUpgrade,
   isUpgradeUnverified,
   markNeedsRepair,
+  previousRunRisk,
   rollbackMessage,
 } from './upgradeRecovery';
 
@@ -332,10 +332,24 @@ export const recoverFailedUpgradeUnlocked = async (
       node.status,
     )
   ) {
-    await stopNodeContainer(node).catch((error) =>
-      logger.error('Unable to stop the client that failed its checks', error),
-    );
-    node.status = NodeStatus.stopped;
+    // A failed stop leaves the new process potentially live. Preserve the
+    // stop error and require an explicit retry before any replacement.
+    try {
+      await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
+      node.status = NodeStatus.stopped;
+    } catch (error) {
+      const failed = nodeStore.getNode(nodeId);
+      if (failed?.runtime.upgrade) {
+        failed.stoppedBy = NodeStoppedBy.user;
+        failed.runtime.upgrade.failure = {
+          message: getErrorMessage(error),
+          timestampMs: Date.now(),
+        };
+        nodeStore.updateNode(failed);
+      }
+      notifyOperationFailed('stop', node.spec.displayName);
+      throw error;
+    }
   }
 
   const runtime = getContainerRuntime();
@@ -1017,8 +1031,12 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   // Refuse a version that can't open the data before stopping anything.
   const compatibility = checkDataCompatibility(
     newSpec.specId,
-    node.runtime.dataVersion,
-    getImageTag({
+    node.runtime.dataVersion ??
+      node.runtime.image?.version ??
+      (node.runtime.initialized || node.runtime.processIds?.length
+        ? getImageReference(node)
+        : undefined),
+    getImageReference({
       ...node,
       spec: newSpec,
       config: { ...node.config, configValuesMap: newConfigValuesMap },
@@ -1069,7 +1087,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     },
     to: { specVersion: newSpec.version },
     startedAtMs: Date.now(),
-    ran: false,
+    ...previousRunRisk(node.runtime.upgrade),
   };
   node.runtime.pinnedImageId = undefined;
   node.config.configValuesMap = newConfigValuesMap;
@@ -1130,7 +1148,10 @@ export const removeLegacyRunningContainers = async (
 
   const preparedImages = new Map<NodeId, string>();
   for (const node of candidates) {
-    preparedImages.set(node.id, await prepareNodeStart(node));
+    // Preflight can recover a legacy image ID. Keep it on the same record
+    // that will be saved when the old container is removed.
+    const current = containers.find((item) => item?.node.id === node.id)?.node;
+    preparedImages.set(node.id, await prepareNodeStart(current ?? node));
   }
 
   // Check ownership before interrupting either client.

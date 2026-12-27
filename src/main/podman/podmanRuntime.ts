@@ -93,7 +93,9 @@ export const podmanRuntime: ContainerRuntime = {
   isInstalled: isPodmanInstalled,
   isReady: isPodmanRunning,
 
-  run: (spec) => runCommand(toPodmanRunArgs(spec)),
+  // The inspected local image must still exist. Never resolve a missing ID
+  // against a registry or pull a replacement between init and start.
+  run: (spec) => runCommand(toPodmanRunArgs(spec, true)),
   formatRunCommand: (spec) =>
     formatCommandForDisplay('podman', toPodmanRunArgs(spec)),
   stop: async (reference, { ignoreMissing = false } = {}) => {

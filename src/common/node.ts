@@ -89,6 +89,8 @@ export type ClientUpgrade = {
    * changed the data. Saved before the container starts.
    */
   ran: boolean;
+  /** An intervening, unverified image may have migrated the database. */
+  rollbackBlocked?: boolean;
   /** Set when the new version failed and needs the person's attention. */
   failure?: { message: string; timestampMs: number };
   /** When the person was told the checks are taking long. */

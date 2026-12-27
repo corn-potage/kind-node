@@ -115,6 +115,7 @@ export const buildRunSpec = (
   node: Node,
   network: PrivateNetwork | undefined,
   checkpointDirectory?: string,
+  image = getRunImage(node),
 ): ContainerSpec => {
   const { input } = execution(node);
   const configValuesMap: ConfigValuesMap = applyPrivateNetworkConfig(
@@ -138,7 +139,7 @@ export const buildRunSpec = (
   };
   const spec: ContainerSpec = {
     name: getContainerName(node),
-    image: getRunImage(node),
+    image,
     detached: true,
     env: [
       ...toEnvEntries(
@@ -180,11 +181,12 @@ export const buildRunSpec = (
 export const buildInitSpec = (
   node: Node,
   network: PrivateNetwork | undefined,
+  image = getRunImage(node),
 ): ContainerSpec => {
   const { input } = execution(node);
   return {
     name: getContainerName(node),
-    image: getRunImage(node),
+    image,
     detached: false,
     env: [],
     ...buildMountsAndPorts(node, network),

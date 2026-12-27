@@ -14,6 +14,7 @@ import {
 import { getRetainedImageReference } from '../../main/containers/containerSpec';
 import {
   getImageVersion,
+  prepareNodeStart,
   startNodeContainer,
 } from '../../main/containers/nodeContainers';
 import {
@@ -223,6 +224,10 @@ const fakeRuntime = (
   const runtime = {
     displayName: 'Fake',
     prepare: vi.fn(async () => true),
+    inspect: vi.fn(async () => ({
+      imageId: 'sha256:old',
+      image: 'example/client:latest',
+    })),
     imageExists: vi.fn(async (reference: string) => {
       try {
         identity(reference);
@@ -275,7 +280,7 @@ describe('starting a client with a changed image', () => {
     await startNodeContainer(node);
 
     expect(tags).toEqual([['sha256:old', getRetainedImageReference(node)]]);
-    expect(runs[0].image).toBe('example/client:latest');
+    expect(runs[0].image).toBe('sha256:new');
     expect(node.runtime.upgrade).toMatchObject({
       from: { id: 'sha256:old', version: 'v1.0.0' },
       to: { id: 'sha256:new', version: 'v2.0.0' },
@@ -419,4 +424,104 @@ describe('image versions', () => {
     );
     expect(getImageVersion(identity({}), 'client:latest')).toBe(undefined);
   });
+});
+
+it('protects a legacy Erigon data directory when latest moves across the boundary', async () => {
+  const images: Record<string, { id: string; version: string }> = {
+    'example/client:latest': { id: 'sha256:old', version: 'v2.60.0' },
+    'sha256:old': { id: 'sha256:old', version: 'v2.60.0' },
+  };
+  const { runtime, runs } = fakeRuntime(images);
+  runtime.pullImage.mockImplementationOnce(async () => {
+    images['example/client:latest'] = { id: 'sha256:new', version: 'v3.0.0' };
+  });
+  const node = client('erigon');
+  node.lastStartedTimestampMs = 1;
+  await startNodeContainer(node);
+  expect(runs[0].image).toBe('sha256:old');
+});
+
+it('uses the recorded legacy container when another pull already moved its tag', async () => {
+  const { runtime, runs } = fakeRuntime({
+    'example/client:latest': { id: 'sha256:new', version: 'v3.0.0' },
+    'sha256:old': { id: 'sha256:old', version: 'v2.60.0' },
+  });
+  const node = client('erigon');
+  node.runtime.processIds = ['previous-container'];
+  runtime.pullImage.mockImplementationOnce(async () => {
+    expect(nodes.get(node.id)?.runtime.dataVersion).toBe('v2.60.0');
+  });
+  await startNodeContainer(node);
+  expect(runtime.inspect).toHaveBeenCalledWith('previous-container');
+  expect(runs[0].image).toBe('sha256:old');
+});
+
+it('does not infer a data version from an unrelated local tag for a fresh node', async () => {
+  const images = {
+    'example/client:latest': { id: 'sha256:old', version: 'v2.60.0' },
+    'sha256:old': { id: 'sha256:old', version: 'v2.60.0' },
+  };
+  const { runtime, runs } = fakeRuntime(images);
+  const node = client('erigon');
+  node.runtime.initialized = false;
+  runtime.pullImage.mockImplementationOnce(async () => {
+    images['example/client:latest'] = { id: 'sha256:new', version: 'v3.0.0' };
+  });
+  await startNodeContainer(node);
+  expect(runs[0].image).toBe('sha256:new');
+  expect(node.runtime.upgrade).toBeUndefined();
+});
+
+it('keeps the old image identity when network migration removes the container', async () => {
+  const { runtime, runs } = fakeRuntime({
+    'example/client:latest': { id: 'sha256:new', version: 'v3.0.0' },
+    'sha256:old': { id: 'sha256:old', version: 'v2.60.0' },
+  });
+  const node = client('erigon');
+  node.runtime.processIds = ['previous-container'];
+  const prepared = await prepareNodeStart(node);
+  const migrated = nodes.get(node.id);
+  migrated.runtime.processIds = undefined;
+  await startNodeContainer(migrated, prepared);
+  expect(runtime.inspect).toHaveBeenCalledOnce();
+  expect(runtime.pullImage).not.toHaveBeenCalled();
+  expect(runs[0].image).toBe('sha256:old');
+});
+
+it('does not start an unsafe rollback when a tag moves back during verification', async () => {
+  const { runs } = fakeRuntime({
+    'example/client:latest': { id: 'old-image', version: 'v1.0.0' },
+  });
+  const node = client();
+  node.runtime.upgrade = upgrade();
+  node.runtime.image = {
+    reference: 'example/client:latest',
+    id: 'new-image',
+    version: 'v2.0.0',
+  };
+  await expect(startNodeContainer(node)).rejects.toThrow('previous image');
+  expect(runs).toEqual([]);
+  expect(nodes.get(node.id)?.runtime.upgrade?.ran).toBe(true);
+});
+
+it('runs the image it checked if the same tag moves during startup', async () => {
+  const images: Record<string, { id: string; version: string }> = {
+    'example/client:latest': { id: 'sha256:old', version: 'v2.60.0' },
+    'sha256:old': { id: 'sha256:old', version: 'v2.60.0' },
+  };
+  const { runtime } = fakeRuntime(images);
+  const node = client('erigon');
+  node.runtime.dataVersion = 'v2.60.0';
+  node.runtime.image = {
+    reference: 'example/client:latest',
+    ...images['sha256:old'],
+  };
+  let actualId = '';
+  runtime.run.mockImplementationOnce(async (spec) => {
+    images['example/client:latest'] = { id: 'sha256:new', version: 'v3.0.0' };
+    actualId = images[spec.image]?.id ?? spec.image;
+    return 'test-container';
+  });
+  await startNodeContainer(node);
+  expect(actualId).toBe(node.runtime.image.id);
 });

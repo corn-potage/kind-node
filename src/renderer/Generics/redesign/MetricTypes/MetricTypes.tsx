@@ -42,12 +42,19 @@ export interface MetricTypesProps {
 const getStatusDetails = (statusValue: string, t: any) => {
   // console.log('statusValue', statusValue);
   switch (statusValue) {
+    case 'unavailable':
+      return {
+        color: yellow,
+        title: t('RuntimeUnavailable'),
+        label: t('CheckPodman'),
+      };
     case 'connecting':
     case 'unknown':
     case 'stalled':
     case 'degraded':
       return {
         color: statusValue === 'connecting' ? sync : yellow,
+        iconId: statusValue === 'connecting' ? 'syncing' : undefined,
         title: t(`health.${statusValue}`),
         label: t('Running'),
       };
@@ -152,7 +159,10 @@ const getStatsDetails = (
     case 'diskUsageGBs':
       return {
         iconId: 'disks',
-        title: `${Number(statsValue).toFixed(2)} GB`,
+        title:
+          statsValue === undefined
+            ? '—'
+            : `${Number(statsValue).toFixed(2)} GB`,
         label: t('DiskUsage'),
       };
     default:

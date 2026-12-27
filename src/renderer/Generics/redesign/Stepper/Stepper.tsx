@@ -8,17 +8,27 @@ export interface StepperProps {
    * When a step changes ('previous' or 'next')
    */
   onChange: (change: 'next' | 'previous') => void;
+  disabledPreviousButton?: boolean;
   disabledSaveButton?: boolean;
 }
 
-const Stepper = ({ onChange, step, disabledSaveButton }: StepperProps) => {
+const Stepper = ({
+  onChange,
+  step,
+  disabledSaveButton,
+  disabledPreviousButton,
+}: StepperProps) => {
   const { t: g } = useTranslation('genericComponents');
 
   return (
     <div className={bottomBar}>
       <div className={previousButton}>
         {step !== 0 && (
-          <Button label={g('Previous')} onClick={() => onChange('previous')} />
+          <Button
+            disabled={disabledPreviousButton}
+            label={g('Previous')}
+            onClick={() => onChange('previous')}
+          />
         )}
       </div>
       <div className={nextButton}>

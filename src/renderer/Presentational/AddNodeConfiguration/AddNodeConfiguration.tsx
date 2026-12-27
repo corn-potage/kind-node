@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { CheckStorageDetails } from '../../../main/files';
 
 import type { NodeId } from '../../../common/node';
 import {
@@ -44,6 +45,7 @@ export type AddNodeConfigurationValues = {
   clientSelections?: ClientSelections;
   clientConfigValues?: ClientConfigValues;
   storageLocation?: string;
+  storageDetails?: CheckStorageDetails;
   nodePackageConfigValues?: ClientConfigValues;
   isNetworkUnsupported?: boolean;
 };
@@ -52,7 +54,7 @@ export interface AddNodeConfigurationProps {
   nodeLibrary?: NodeLibrary;
   nodePackageLibrary?: NodePackageLibrary;
   onChange?: (newValue: AddNodeConfigurationValues) => void;
-  nodeStorageLocation?: string;
+  storageDetails?: CheckStorageDetails;
   shouldHideTitle?: boolean;
   disableSaveButton?: (value: boolean) => void;
   setTemporaryClientConfigValues?: (value: any) => void;
@@ -74,7 +76,7 @@ const nodeSpecToSelectOption = (nodeSpec: NodeSpecification) => {
 
 const AddNodeConfiguration = ({
   nodeId,
-  nodeStorageLocation,
+  storageDetails,
   nodeLibrary,
   nodePackageLibrary,
   shouldHideTitle,
@@ -94,9 +96,8 @@ const AddNodeConfiguration = ({
   const [sClientSelections, setClientSelections] = useState<ClientSelections>(
     {},
   );
-  const [sNodeStorageLocation, setNodeStorageLocation] = useState<string>(
-    nodeStorageLocation || '',
-  );
+  const [storage, setStorage] = useState(storageDetails);
+  const sNodeStorageLocation = storage?.folderPath;
   const [sClientNodeSpecifications, setClientNodeSpecifications] = useState<
     NodeSpecification[]
   >([]);
@@ -127,10 +128,6 @@ const AddNodeConfiguration = ({
     });
   };
 
-  const [
-    sNodeStorageLocationFreeStorageGBs,
-    setNodeStorageLocationFreeStorageGBs,
-  ] = useState<number>();
   const [sIsAdvancedOptionsOpen, setIsAdvancedOptionsOpen] =
     useState<boolean>();
 
@@ -306,24 +303,13 @@ const AddNodeConfiguration = ({
   }, [sClientSelections, nodeLibrary]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      const defaultNodesStorageDetails =
-        await electron.getNodesDefaultStorageLocation();
-      console.log('defaultNodesStorageDetails', defaultNodesStorageDetails);
-      setNodeStorageLocation(
-        tempConfigValues?.storageLocation ||
-          defaultNodesStorageDetails.folderPath,
-      );
-      setNodeStorageLocationFreeStorageGBs(
-        defaultNodesStorageDetails.freeStorageGBs,
-      );
+    if (storage) return;
+    const loadDefault = async () => {
+      const details = await electron.getNodesDefaultStorageLocation();
+      // A folder selected while the request was pending takes precedence.
+      setStorage((current) => current ?? details);
     };
-    fetchData();
-
-    // Parent needs updated with the default initial value
-    if (setClientSelections) {
-      setClientSelections(sClientSelections);
-    }
+    void loadDefault();
   }, []);
 
   const onChangeServiceSelection = (
@@ -349,6 +335,7 @@ const AddNodeConfiguration = ({
         clientSelections: sClientSelections,
         clientConfigValues: sClientConfigValues,
         storageLocation: sNodeStorageLocation,
+        storageDetails: storage,
         nodePackageConfigValues: sNodePackageConfigValues,
         isNetworkUnsupported,
       });
@@ -356,7 +343,7 @@ const AddNodeConfiguration = ({
     // todo: try useCallback in parent component
   }, [
     sClientSelections,
-    sNodeStorageLocation,
+    storage,
     sClientConfigValues,
     sNodePackageConfigValues,
     isNetworkUnsupported,
@@ -419,21 +406,13 @@ const AddNodeConfiguration = ({
           <p className={captionText}>{t('ChangingLocation')}</p>
           <FolderInput
             placeholder={sNodeStorageLocation ?? t('loadingDotDotDot')}
-            freeStorageSpaceGBs={sNodeStorageLocationFreeStorageGBs}
+            freeStorageSpaceGBs={storage?.freeStorageGBs}
             onClickChange={async () => {
               const storageLocationDetails =
                 await electron.openDialogForStorageLocation();
               console.log('storageLocationDetails', storageLocationDetails);
               if (storageLocationDetails) {
-                setNodeStorageLocation(storageLocationDetails.folderPath);
-                setTemporaryClientConfigValues({
-                  payload: {
-                    storageLocation: storageLocationDetails.folderPath,
-                  },
-                });
-                setNodeStorageLocationFreeStorageGBs(
-                  storageLocationDetails.freeStorageGBs,
-                );
+                setStorage(storageLocationDetails);
               } else {
                 // user didn't change the folder path
               }

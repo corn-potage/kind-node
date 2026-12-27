@@ -13,51 +13,55 @@ import { getContainerDetails } from './podman';
 
 let stop: (() => void) | undefined;
 
-export const pollMetrics = async (signal: AbortSignal) => {
-  const nodes = getNodes().filter(
-    (node) => node && isDockerNode(node) && node.runtime.processIds?.[0],
-  );
-  if (!nodes.length) return;
-  const stats = await getAllContainerMetrics();
+export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
+  const nodes = getNodes().filter((node) => {
+    if (!node || !isDockerNode(node)) return false;
+    if (node.status === NodeStatus.running)
+      return !stoppedOnly && !!node.runtime.processIds?.[0];
+    // Reconciliation clears the sample when the path or lifecycle changes.
+    return (
+      !getRuntime().resources[node.id]?.length &&
+      [
+        NodeStatus.stopped,
+        NodeStatus.errorRunning,
+        NodeStatus.errorStarting,
+      ].includes(node.status)
+    );
+  });
+  const stats = nodes.some((node) => node.status === NodeStatus.running)
+    ? await getAllContainerMetrics().catch((error): never[] => {
+        logger.error('Unable to poll container metrics', error);
+        return [];
+      })
+    : [];
   await Promise.allSettled(
     nodes.map(async (node) => {
       const id = node.id;
-      const container = node.runtime.processIds[0];
-      const previous = getRuntime().resources[id]?.[0];
+      const container = node.runtime.processIds?.[0];
       const current = () => {
         const latest = getNode(id);
         return (
           !signal.aborted &&
-          latest?.runtime.processIds?.[0] === container &&
+          latest &&
+          latest.runtime.dataDir === node.runtime.dataDir &&
+          latest.runtime.processIds?.[0] === container &&
           latest.status === node.status &&
           latest.lastStartedTimestampMs === node.lastStartedTimestampMs
         );
       };
-      if (node.status !== NodeStatus.running) {
-        if (
-          !previous &&
-          (node.status === NodeStatus.errorRunning ||
-            node.status === NodeStatus.errorStarting ||
-            node.status === NodeStatus.stopped)
-        ) {
-          const details = await getContainerDetails([container]);
-          if (current())
-            publish({
-              kind: 'resources',
-              id,
-              value: {
-                at: Date.now(),
-                oom: details?.State?.OOMKilled === true,
-              },
-            });
-        }
-        return;
-      }
-      const usage = stats.find((row) => row.ContainerID === container);
+      const running = node.status === NodeStatus.running;
+      const usage = running
+        ? stats.find((row) => row.ContainerID === container)
+        : undefined;
       const dir = node.runtime.dataDir;
-      const [fs, disk] = await Promise.all([
-        statfs(dir).catch((): undefined => undefined),
-        getUsedDiskSpace(dir).catch((): undefined => undefined),
+      const [fs, disk, details] = await Promise.all([
+        dir ? statfs(dir).catch((): undefined => undefined) : undefined,
+        dir
+          ? getUsedDiskSpace(dir).catch((): undefined => undefined)
+          : undefined,
+        !running && container
+          ? getContainerDetails([container]).catch((): undefined => undefined)
+          : undefined,
       ]);
       if (!current()) return;
       publish({
@@ -68,6 +72,7 @@ export const pollMetrics = async (signal: AbortSignal) => {
           memory: Number.isFinite(usage?.MemPerc) ? usage.MemPerc : undefined,
           cpu: Number.isFinite(usage?.PercCPU) ? usage.PercCPU : undefined,
           disk,
+          oom: details?.State?.OOMKilled,
           freeDisk: fs ? (fs.bavail * fs.bsize) / 1e9 : undefined,
           totalDisk: fs ? (fs.blocks * fs.bsize) / 1e9 : undefined,
         },
@@ -80,22 +85,35 @@ export const initialize = () => {
   stop?.();
   const monitor = createHealthMonitor();
   const reconcile = () => monitor.reconcile(getNodePackages(), getNodes());
-  const offNodes = store.onDidChange(USER_NODES_KEY, reconcile);
   const offPackages = store.onDidChange(USER_NODE_PACKAGES_KEY, reconcile);
   const stopHealth = monitor.start(getNodePackages, getNodes);
   const controller = new AbortController();
   let busy = false;
-  const run = async () => {
-    if (busy) return;
+  let rescanStopped = false;
+  const run = async (stoppedOnly = false) => {
+    if (busy) {
+      if (stoppedOnly) rescanStopped = true;
+      return;
+    }
     busy = true;
     try {
-      await pollMetrics(controller.signal);
+      await pollMetrics(controller.signal, stoppedOnly);
     } catch (error) {
       logger.error('Unable to poll container metrics', error);
     } finally {
       busy = false;
+      if (rescanStopped && !controller.signal.aborted) {
+        rescanStopped = false;
+        void run(true);
+      }
     }
   };
+  // Refresh disk sizes as soon as clients stop, without polling running
+  // containers more frequently or overlapping expensive directory scans.
+  const offNodes = store.onDidChange(USER_NODES_KEY, () => {
+    reconcile();
+    void run(true);
+  });
   void run();
   const timer = setInterval(run, cycleMs);
   stop = () => {

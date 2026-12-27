@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { expect, test, vi } from 'vitest';
+import { totalDiskUsage } from '../../common/health';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import { getUsedDiskSpace } from '../../main/files';
@@ -79,4 +80,31 @@ test('uses inspected OOM state for a crashed container', async () => {
   create('c', NodeStatus.errorRunning);
   await pollMetrics(new AbortController().signal);
   expect(getRuntime().resources.c[0].oom).toBe(true);
+});
+
+test('measures stopped data once even after the container is gone', async () => {
+  const node = create('stopped', NodeStatus.stopped);
+  node.runtime.processIds = [];
+  vi.mocked(getUsedDiskSpace).mockClear();
+  const { signal } = new AbortController();
+  await pollMetrics(signal);
+  await pollMetrics(signal);
+  expect(getUsedDiskSpace).toHaveBeenCalledOnce();
+  expect(getRuntime().resources.stopped[0].disk).toBe(11);
+});
+
+test('a changed data directory invalidates an outstanding scan', async () => {
+  const node = create('moved', NodeStatus.stopped);
+  vi.mocked(getUsedDiskSpace).mockImplementationOnce(async () => {
+    node.runtime.dataDir = '/different';
+    return 4;
+  });
+  await pollMetrics(new AbortController().signal);
+  expect(getRuntime().resources.moved).toBeUndefined();
+});
+
+test('only sums complete measurements, including zero', () => {
+  expect(totalDiskUsage([10, undefined])).toBeUndefined();
+  expect(totalDiskUsage([0, 0])).toBe(0);
+  expect(totalDiskUsage([10, 5])).toBe(15);
 });

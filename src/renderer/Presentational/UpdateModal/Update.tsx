@@ -35,13 +35,12 @@ const Update = ({
   const { name, displayName, documentation } = nodeOverview;
 
   // Define the icon, status message, and button label based on the current update status
-  const iconClass =
-    updateStatus === 'checking'
-      ? loadingIcon
-      : updateStatus === 'latestVersion' ||
-          updateStatus === 'successfullyUpdated'
-        ? successIcon
-        : null;
+  const busy = updateStatus === 'checking' || updateStatus === 'installing';
+  const iconClass = busy
+    ? loadingIcon
+    : updateStatus === 'latestVersion' || updateStatus === 'successfullyUpdated'
+      ? successIcon
+      : null;
 
   const status = (() => {
     switch (updateStatus) {
@@ -103,13 +102,7 @@ const Update = ({
           {iconClass && (
             <div className={statusIcon}>
               <div className={iconClass}>
-                <Icon
-                  iconId={
-                    updateStatus === 'checking'
-                      ? 'spinnerendless'
-                      : 'checkcirclefilled'
-                  }
-                />
+                <Icon iconId={busy ? 'spinnerendless' : 'checkcirclefilled'} />
               </div>
             </div>
           )}

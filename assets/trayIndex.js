@@ -3,6 +3,8 @@ const { ipcRenderer } = require('electron');
 const getIconKey = (status) => {
   switch (status) {
     case 'running':
+    case 'updating':
+    case 'connecting':
     case 'starting':
       return 'syncing';
     //TODO: consider camelcased strings

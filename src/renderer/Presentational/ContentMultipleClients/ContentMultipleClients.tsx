@@ -26,6 +26,7 @@ import {
 } from './contentMultipleClients.css';
 
 const ContentMultipleClients = (props: {
+  syncKey?: string;
   issues?: HealthIssue[];
   clients: ClientProps[];
   nodeContent: SingleNodeContent | undefined;
@@ -44,8 +45,9 @@ const ContentMultipleClients = (props: {
 
   const initialWalletDismissedState =
     localStorage.getItem('walletDismissed') === 'true';
+  const dismissalKey = `${props.syncKey ?? nodeContent.nodeId}:dismissed`;
   const initialSyncMessageDismissedState =
-    localStorage.getItem('initialSyncMessageDismissed') === 'true';
+    localStorage.getItem(dismissalKey) === 'true';
   const [walletDismissed, setWalletDismissed] = useState<boolean>(
     initialWalletDismissedState,
   );
@@ -109,7 +111,8 @@ const ContentMultipleClients = (props: {
       );
     }
     if (
-      nodeContent?.status?.health === 'syncing' &&
+      nodeContent?.status?.initialSync &&
+      nodeContent.status.health === 'syncing' &&
       !initialSyncMessageDismissed
     ) {
       return (
@@ -118,7 +121,7 @@ const ContentMultipleClients = (props: {
           title={t('InitialSyncStarted')}
           description={t('InitialSyncDescription')}
           onClick={() => {
-            localStorage.setItem('initialSyncMessageDismissed', 'true');
+            localStorage.setItem(dismissalKey, 'true');
             setinitialSyncMessageDismissed(true);
           }}
         />

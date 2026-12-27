@@ -43,6 +43,7 @@ const NODE_SIDEBAR_STATUS_MAP: Record<string, SidebarNodeStatus> = {
   stalled: STATUS_WARNING,
   degraded: STATUS_WARNING,
   unknown: STATUS_WARNING,
+  unavailable: STATUS_WARNING,
   error: STATUS_ERROR,
 };
 
@@ -74,7 +75,11 @@ export const SidebarNodeItemWrapper = ({
 }: SidebarNodeItemWrapperProps) => {
   const { spec, status } = node;
   const health = useAppSelector((state) => state.runtime.packages[node.id]);
-  const nodeStatus = getStatusObject(status, health?.status);
+  const updating = useAppSelector((state) => state.runtime.updates[node.id]);
+  const nodeStatus = getStatusObject(
+    updating ? NodeStatus.updating : status,
+    health?.status,
+  );
   const sidebarStatus = NODE_SIDEBAR_STATUS_MAP[getSyncStatus(nodeStatus)];
 
   return (

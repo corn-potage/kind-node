@@ -46,7 +46,10 @@ export const Primary: StoryObj<typeof AddNodeConfiguration> = {
     nodeId: ethereumSpec.specId,
     nodePackageLibrary: { [ethereumSpec.specId]: ethereumSpec },
     nodeLibrary,
-    nodeStorageLocation: '/home/user/KindNode/nodes',
+    storageDetails: {
+      folderPath: '/home/user/KindNode/nodes',
+      freeStorageGBs: 765,
+    },
     tempConfigValues: {},
     onChange: (newValue) => console.log(newValue),
     disableSaveButton: () => {},

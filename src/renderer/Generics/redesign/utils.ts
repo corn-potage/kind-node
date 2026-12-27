@@ -6,8 +6,15 @@ export const getStatusObject = (
   health: ClientStatusProps['health'] = 'unknown',
   updateAvailable = false,
   syncStatus?: ClientStatusProps['syncStatus'],
+  history?: string | null,
 ): ClientStatusProps => {
   return {
+    initialSync: history === 'initial',
+    catchingUp:
+      status === NodeStatus.running &&
+      history === 'synced' &&
+      (syncStatus ?? health) === 'syncing',
+    unavailable: status === NodeStatus.unknown,
     health: status === NodeStatus.running ? health : undefined,
     syncStatus: status === NodeStatus.running ? syncStatus : undefined,
     [SYNC_STATUS.REMOVING]: status === NodeStatus.removing,
@@ -24,6 +31,7 @@ export const getStatusObject = (
 };
 
 export const getSyncStatus = (status: ClientStatusProps) => {
+  if (status.unavailable) return 'unavailable';
   if (
     status.health &&
     status.health !== 'synced' &&

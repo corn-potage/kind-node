@@ -81,7 +81,7 @@ const AddNode = ({
       const ethNodeConfig = {
         node: sSelectedNode,
       };
-      if (setNode) {
+      if (setNode && sSelectedNode) {
         setNode(sSelectedNode, ethNodeConfig);
       }
     };

@@ -1,6 +1,8 @@
 // This component could be made into a Generic "FullScreenStepper" component
 // Just make sure to always render each child so that children component state isn't cleard
 import { useCallback, useEffect, useReducer, useState } from 'react';
+import { Message } from '../../Generics/redesign/Message/Message';
+import { useCreateNode } from './useCreateNode';
 
 import type { SystemRequirements } from '../../../common/systemRequirements';
 import type {
@@ -10,8 +12,6 @@ import type {
 import ContentWithSideArt from '../../Generics/redesign/ContentWithSideArt/ContentWithSideArt';
 import Stepper from '../../Generics/redesign/Stepper/Stepper';
 import electron from '../../electronGlobal';
-import { useAppDispatch } from '../../state/hooks';
-import { updateSelectedNodePackageId } from '../../state/node';
 import AddNode, { type AddNodeValues } from '../AddNode/AddNode';
 import { mergeObjectReducerWithReset } from '../AddNodeConfiguration/deepMerge.js';
 import NodeRequirements from '../NodeRequirements/NodeRequirements';
@@ -19,8 +19,6 @@ import PodmanInstallation from '../PodmanInstallation/PodmanInstallation';
 import { componentContainer, container } from './addNodeStepper.css';
 import { mergeSystemRequirements } from './mergeNodeRequirements';
 
-import type { NodePackageSpecification } from '../../../common/nodeSpec';
-import type { AddNodePackageNodeService } from '../../../main/nodePackageManager';
 import { useTheme } from '../../ThemeManager.js';
 import onboarding1Dm from '../../assets/images/artwork/onboarding-01-Dm.png';
 import onboarding1Lm from '../../assets/images/artwork/onboarding-01-Lm.png';
@@ -28,11 +26,9 @@ import onboarding2Dm from '../../assets/images/artwork/onboarding-02-Dm.png';
 import onboarding2Lm from '../../assets/images/artwork/onboarding-02-Lm.png';
 import onboarding3Dm from '../../assets/images/artwork/onboarding-03-Dm.png';
 import onboarding3Lm from '../../assets/images/artwork/onboarding-03-Lm.png';
-import { logNodeActionError } from '../../utils';
 import AddNodeConfiguration, {
   type AddNodeConfigurationValues,
 } from '../AddNodeConfiguration/AddNodeConfiguration';
-import { mergePackageAndClientConfigValues } from '../AddNodeConfiguration/mergePackageAndClientConfigValues';
 export interface AddNodeStepperProps {
   modal?: boolean;
   onChange: (newValue: 'done' | 'cancel') => void;
@@ -41,15 +37,16 @@ export interface AddNodeStepperProps {
 const TOTAL_STEPS = 4;
 
 const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
-  const dispatch = useAppDispatch();
   const [sStep, setStep] = useState<number>(0);
   const [sDisabledSaveButton, setDisabledSaveButton] = useState<boolean>(true);
   const [sNodeLibrary, setNodeLibrary] = useState<NodeLibrary>();
   const [sNodePackageLibrary, setNodePackageLibrary] =
     useState<NodePackageLibrary>();
+  const { submit, creating, error, clearError } = useCreateNode(
+    sNodeLibrary,
+    sNodePackageLibrary,
+  );
   const { isDarkTheme } = useTheme();
-
-  const [sNode, setNode] = useState<AddNodeValues>();
 
   const [sNodeClientsAndSettings, setNodeClientsAndSettings] =
     useState<AddNodeConfigurationValues>();
@@ -86,17 +83,19 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
   const onChangeAddNode = useCallback(
     (newValue: AddNodeValues) => {
       console.log('onChangeAddNode newValue ', newValue);
-      setNode(newValue);
+      const id = newValue.node?.specId;
+      if (typeof id !== 'string') return;
       let nodeReqs;
 
       if (newValue?.node) {
-        const newNodeSpecId = newValue?.node.specId;
+        const newNodeSpecId = id;
         if (sNodePackageLibrary) {
           nodeReqs = sNodePackageLibrary?.[newNodeSpecId]?.systemRequirements;
         }
       }
-      setSelectedNode(newValue);
-      if (selectedNode !== newValue) {
+      setSelectedNode(id);
+      if (selectedNode !== id) {
+        setNodeClientsAndSettings(undefined);
         setTemporaryClientConfigValues({ payload: { reset: true } });
       }
       try {
@@ -111,97 +110,18 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
         console.error(e);
       }
     },
-    [sNodePackageLibrary],
+    [sNodePackageLibrary, selectedNode],
   );
 
-  const addNodes = async () => {
-    // Mostly duplicate code with AddNodeModal.modalOnSaveConfig()
-    let nodePackageSpec: NodePackageSpecification;
-    if (sNodePackageLibrary && sNode?.node?.specId) {
-      nodePackageSpec = sNodePackageLibrary?.[sNode?.node?.specId];
-    } else {
-      console.error(
-        'nodePackageLibrary, node: ',
-        sNodePackageLibrary,
-        sNode?.node?.specId,
-      );
-      throw new Error('No Node Package Spec found for the selected node');
-    }
-    if (!sNodeClientsAndSettings) {
-      throw new Error(
-        'No Node client selections or settings found for the selected node',
-      );
-    }
-
-    // todo: set client initial values from packageInitialValues
-    const services: AddNodePackageNodeService[] = [];
-    const { clientSelections, clientConfigValues, nodePackageConfigValues } =
-      sNodeClientsAndSettings;
-    if (sNodeLibrary && clientSelections) {
-      for (const [serviceId, selectOption] of Object.entries(
-        clientSelections,
-      )) {
-        console.log(`${serviceId}: ${selectOption}`);
-        const clientId = selectOption.value;
-        const serviceNodeSpec =
-          sNodeLibrary?.[clientId] ?? sNodeLibrary?.[`${clientId}-beacon`];
-        if (!serviceNodeSpec) {
-          console.error(
-            'No service node spec found when finishing add node flow.',
-            serviceId,
-            clientId,
-          );
-          throw new Error(
-            'No service node spec found when finishing add node flow.',
-          );
-        }
-        const serviceDefinition = nodePackageSpec.execution.services.find(
-          (service) => service.serviceId === serviceId,
-        );
-        const mergedPackageAndClientConfigValues =
-          mergePackageAndClientConfigValues({
-            nodePackageSpec,
-            nodePackageConfigValues:
-              nodePackageConfigValues?.[nodePackageSpec.specId],
-            clientConfigValues: clientConfigValues?.[clientId],
-            serviceId,
-          });
-        services.push({
-          serviceId,
-          serviceName: serviceDefinition?.name ?? serviceId,
-          spec: serviceNodeSpec,
-          initialConfigValues: mergedPackageAndClientConfigValues,
-        });
-      }
-    }
-
-    const { node: nodePackage } = await electron.addNodePackage(
-      nodePackageSpec,
-      services,
-      {
-        storageLocation: sNodeStorageLocation,
-        configValues: nodePackageConfigValues?.[nodePackageSpec.specId],
-      },
-    );
-    console.log('nodePackage result: ', nodePackage);
-    dispatch(updateSelectedNodePackageId(nodePackage.id));
-
-    electron.startNodePackage(nodePackage.id).catch(logNodeActionError);
-
-    // close stepper
-    onChange('done');
-    setStep(0);
-  };
-
   const onStep = (newValue: string) => {
-    console.log('onStep: ', newValue);
+    if (creating) return;
+    clearError();
     if (newValue === 'next') {
       // = sign because sStep index starts at 0
       if (sStep + 1 >= TOTAL_STEPS) {
-        // done
-        onChange('done');
-        // if PodmanInstallDone, add nodes, close modal (loading?)
-        addNodes();
+        void submit({ ...sNodeClientsAndSettings, node: selectedNode }, () =>
+          onChange('done'),
+        );
       } else {
         setStep(sStep + 1);
       }
@@ -269,7 +189,8 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
           <AddNodeConfiguration
             nodeLibrary={sNodeLibrary}
             nodePackageLibrary={sNodePackageLibrary}
-            nodeId={sNode?.node?.specId}
+            nodeId={selectedNode}
+            storageDetails={sNodeClientsAndSettings?.storageDetails}
             onChange={onChangeAddNodeConfiguration}
             tempConfigValues={tempConfigValues}
             setTemporaryClientConfigValues={setTemporaryClientConfigValues}
@@ -310,10 +231,17 @@ const AddNodeStepper = ({ onChange, modal = false }: AddNodeStepperProps) => {
       <div className={componentContainer}>
         <div style={{ height: '100%' }}>{getStepScreen()}</div>
       </div>
+      {error && (
+        <div role="alert">
+          <Message type="error" title={error} />
+        </div>
+      )}
       <Stepper
+        disabledPreviousButton={creating}
         step={sStep}
         onChange={onStep}
         disabledSaveButton={
+          creating ||
           (sStep === 1 && sNodeClientsAndSettings?.isNetworkUnsupported) ||
           (sStep === 3 && sDisabledSaveButton)
         }

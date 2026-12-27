@@ -7,7 +7,7 @@ import { Label, type LabelColor } from '../Label/Label';
 import NodeIcon from '../NodeIcon/NodeIcon';
 import ProgressBar from '../ProgressBar/ProgressBar';
 // import ProgressBar from '../ProgressBar/ProgressBar';
-import type { ClientProps, ClientStatusProps } from '../consts';
+import type { ClientProps } from '../consts';
 // import { common } from '../theme.css';
 import { SYNC_STATUS } from '../consts.js';
 import { common } from '../theme.css';
@@ -99,7 +99,19 @@ export const ClientCard = (props: ClientProps) => {
     !status.synchronized &&
     ((stats.currentBlock ?? 0) > 0 || (stats.currentSlot ?? 0) > 0);
 
+  const statusKeys = (
+    [
+      'synchronized',
+      'blocksBehind',
+      'lowPeerCount',
+      'noConnection',
+      'updateAvailable',
+    ] as const
+  ).filter((key) => status[key] === true);
+
   const renderContents = () => {
+    if (status.unavailable)
+      return <Label type="orange" label={g('RuntimeUnavailable')} />;
     if (
       status.stopped ||
       status.updating ||
@@ -158,12 +170,6 @@ export const ClientCard = (props: ClientProps) => {
         </div>
       );
     }
-    const { updating, running, error, ...statusLabels } = status;
-    const statusKeys = Object.keys(statusLabels).filter((k: string) => {
-      const statusKey = k as keyof ClientStatusProps;
-      return status[statusKey] === true;
-    });
-
     // Helper function to calculate progress
     const calculateProgress = () => {
       let progress = 0;
@@ -208,7 +214,11 @@ export const ClientCard = (props: ClientProps) => {
             progress={calculateProgress()}
             showPercent
             caption={
-              !status.catchingUp ? g('InitialSyncInProgress') : g('CatchingUp')
+              status.catchingUp
+                ? g('CatchingUp')
+                : status.initialSync
+                  ? g('InitialSyncInProgress')
+                  : g('Syncing')
             }
             outerStyle={{ height: '20px' }}
             innerStyle={{ height: '20px' }}
@@ -230,16 +240,7 @@ export const ClientCard = (props: ClientProps) => {
       return 186; // Height for single label states
     }
 
-    const hasStatusLabels = Object.keys(status).some(
-      (key) =>
-        key !== 'health' &&
-        key !== 'updating' &&
-        key !== 'running' &&
-        key !== 'error' &&
-        status[key as keyof ClientStatusProps],
-    );
-
-    if (showSyncProgress && (hasStatusLabels || degraded)) {
+    if (showSyncProgress && (statusKeys.length > 0 || degraded)) {
       return 132; // Height when both sync progress and labels are shown
     }
 

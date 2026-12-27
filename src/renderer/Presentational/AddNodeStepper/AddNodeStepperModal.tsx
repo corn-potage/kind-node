@@ -155,7 +155,7 @@ const AddNodeStepperModal = ({
             nodeId={sNodeConfig?.node?.specId}
             nodeLibrary={nodeLibrary}
             nodePackageLibrary={nodePackageLibrary}
-            nodeStorageLocation={sEthereumNodeConfig?.storageLocation}
+            storageDetails={sEthereumNodeConfig?.storageDetails}
             onChange={onChangeAddNodeConfiguration}
             disableSaveButton={disableSaveButton}
             shouldHideTitle

@@ -17,6 +17,7 @@ import {
   catchUpContainerEvents,
   onContainerEvent,
 } from '../../main/containerEvents';
+import { getRuntime } from '../../main/health/runtime';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
 import {
@@ -669,12 +670,17 @@ describe('interrupted client updates', () => {
       ...node.spec,
       version: '2.0.0',
     });
-    vi.mocked(verifyUpgrade).mockRejectedValueOnce(new Error('No connection'));
+    vi.mocked(verifyUpgrade).mockImplementationOnce(async () => {
+      expect(getRuntime().updates.ethereum).toBe(node.id);
+      throw new Error('No connection');
+    });
     await expect(applyNodeUpdate(node.id)).rejects.toThrow('No connection');
+    expect(getRuntime().updates.ethereum).toBeUndefined();
     expect(getJournalEntries()).toMatchObject([{ stage: 'configured' }]);
     expect(nodes.get(node.id).updateAvailable).toBe(true);
     await expect(applyNodeUpdate(node.id)).resolves.toBe(true);
     expect(verifyUpgrade).toHaveBeenCalledTimes(2);
+    expect(getRuntime().updates.ethereum).toBeUndefined();
     expect(startPodmanNode).toHaveBeenCalledOnce();
     expect(getJournalEntries()).toEqual([]);
   });

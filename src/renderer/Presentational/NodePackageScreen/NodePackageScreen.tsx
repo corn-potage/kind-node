@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { totalDiskUsage } from '../../../common/health';
+import { NodeStatus } from '../../../common/node';
 import Button from '../../Generics/redesign/Button/Button';
 import type { ClientProps, NodeAction } from '../../Generics/redesign/consts';
 import { getStatusObject } from '../../Generics/redesign/utils';
@@ -10,6 +12,7 @@ import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
 import { selectSelectedNodePackage, selectUserNodes } from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
+import { syncHistory, syncKey } from '../../state/syncHistory';
 import { logNodeActionError } from '../../utils';
 import ContentMultipleClients from '../ContentMultipleClients/ContentMultipleClients';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
@@ -30,6 +33,9 @@ const NodePackageScreen = () => {
   const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
   const health = useAppSelector(
     (state) => state.runtime.packages[selectedNodePackage?.id],
+  );
+  const update = useAppSelector(
+    (state) => state.runtime.updates[selectedNodePackage?.id],
   );
   const resources = useAppSelector((state) => state.runtime.resources);
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
@@ -105,8 +111,18 @@ const NodePackageScreen = () => {
   const { id, status, spec } = selectedNodePackage;
   const network =
     selectedNodePackage.config?.configValuesMap?.network ?? 'Mainnet';
+  const history = syncHistory(id, network);
+  const updating =
+    update ||
+    selectedNodePackage.services.find(
+      ({ node }) => sUserNodes?.nodes[node.id]?.status === NodeStatus.updating,
+    )?.node.id;
   const clients: ClientProps[] = [];
-  let disk = 0;
+  const disk = totalDiskUsage(
+    selectedNodePackage.services.map(
+      ({ node }) => resources[node.id]?.[0]?.disk,
+    ),
+  );
   let cpu = 0;
   let memory = 0;
   for (const service of selectedNodePackage.services) {
@@ -115,7 +131,6 @@ const NodePackageScreen = () => {
     const client = health?.clients[node.id];
     const reading = client?.reading;
     const sample = resources[node.id]?.[0];
-    disk += sample?.disk ?? 0;
     cpu += sample?.cpu ?? 0;
     memory += sample?.memory ?? 0;
     clients.push({
@@ -129,10 +144,11 @@ const NodePackageScreen = () => {
       serviceId: service.serviceId,
       issues: client?.issues,
       status: getStatusObject(
-        node.status,
+        updating === node.id ? NodeStatus.updating : node.status,
         client?.status,
-        node.updateAvailable,
+        !updating && node.updateAvailable,
         client?.syncStatus,
+        history,
       ),
       stats:
         service.serviceId === 'consensusClient'
@@ -157,7 +173,13 @@ const NodePackageScreen = () => {
     screenType: 'nodePackage',
     rpcTranslation: spec.rpcTranslation,
     info: [spec.displayTagline, network].filter(Boolean).join(' '),
-    status: getStatusObject(status, health?.status, false, health?.syncStatus),
+    status: getStatusObject(
+      updating ? NodeStatus.updating : status,
+      health?.status,
+      false,
+      health?.syncStatus,
+      history,
+    ),
     stats: {
       diskUsageGBs: disk,
       memoryUsagePercent: memory,
@@ -171,8 +193,10 @@ const NodePackageScreen = () => {
 
   return (
     <ContentMultipleClients
+      key={syncKey(id, network)}
+      syncKey={syncKey(id, network)}
       clients={clients}
-      issues={health?.issues}
+      issues={updating ? undefined : health?.issues}
       nodeContent={nodePackageContent}
       isPodmanRunning={isPodmanRunning}
     />

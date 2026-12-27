@@ -55,6 +55,8 @@
   "NoNetwork": "No Network",
   "NoConnection": "No Connection",
   "Syncing": "Syncing",
+  "RuntimeUnavailable": "Unavailable",
+  "CheckPodman": "Check Podman",
   "CatchingUp": "Catching up...",
   "InProgress": "In progress...",
   "Starting": "Starting",

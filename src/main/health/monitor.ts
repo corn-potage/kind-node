@@ -44,6 +44,7 @@ export const createHealthMonitor = (
       const node = byId.get(id);
       const identity = JSON.stringify([
         node?.runtime.processIds,
+        node?.runtime.dataDir,
         node?.status,
         node?.lastStartedTimestampMs,
       ]);

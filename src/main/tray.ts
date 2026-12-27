@@ -119,6 +119,18 @@ const getOpenKindNodeMenu = () => {
 };
 
 const trayHealth = (pkg: NodePackage) => {
+  if (getRuntime().updates[pkg.id] || pkg.status === NodeStatus.updating)
+    return {
+      status: NodeStatus.updating,
+      text: i18n.t('UpdatingClient'),
+      alert: false,
+    };
+  if (pkg.status === NodeStatus.unknown)
+    return {
+      status: NodeStatus.unknown,
+      text: i18n.t('RuntimeUnavailable'),
+      alert: true,
+    };
   const health = getRuntime().packages[pkg.id];
   const state =
     pkg.status === NodeStatus.running && pkg.spec.specId === 'ethereum'
@@ -474,7 +486,7 @@ export const initialize = (getAssetPath: (...paths: string[]) => string) => {
   };
   store.onDidChange(USER_NODE_PACKAGES_KEY, refresh);
   subscribeRuntime((change) => {
-    if (change.kind === 'health') refresh();
+    if (change.kind !== 'resources') refresh();
   });
   tray.on('click', () => {
     // on windows, default is open/show window on click

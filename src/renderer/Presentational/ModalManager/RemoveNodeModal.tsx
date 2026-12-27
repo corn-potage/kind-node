@@ -82,12 +82,11 @@ export const RemoveNodeModal = ({ modalOnClose }: Props) => {
       modalOnCancel={close}
     >
       <RemoveNode
-        nodeStorageUsedGBs={
-          selectedNodePackage?.services.reduce(
-            (size, { node }) => size + (resources[node.id]?.[0]?.disk ?? 0),
-            0,
-          ) || undefined
-        }
+        clients={selectedNodePackage?.services.map(({ node, serviceName }) => ({
+          id: node.id,
+          name: userNodes?.nodes[node.id]?.spec?.displayName ?? serviceName,
+          size: resources[node.id]?.[0]?.disk,
+        }))}
         storagePaths={storagePaths}
         keepData={!storagePaths || keepData}
         isRemoving={isRemoving}

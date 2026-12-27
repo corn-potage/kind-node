@@ -49,7 +49,7 @@ const FolderInput = ({
           onClick={onClickChange}
         />
       </div>
-      {freeStorageSpaceGBs && (
+      {freeStorageSpaceGBs !== undefined && (
         <div className={freeStorageSpaceFontStyle}>
           <div className={checkCircleIcon}>
             <Icon iconId="checkcircle" />

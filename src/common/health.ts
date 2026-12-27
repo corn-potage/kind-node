@@ -65,15 +65,19 @@ export type ResourceSample = {
   oom?: boolean;
 };
 export type RuntimeState = {
+  // Package (or standalone node) ID to the client being installed and verified.
+  updates: Record<string, string>;
   packages: Record<string, PackageHealth>;
   resources: Record<string, ResourceSample[]>;
 };
 export type RuntimeChange =
+  | { kind: 'update'; id: string; value?: string }
   | { kind: 'health'; id: string; value?: PackageHealth }
   | { kind: 'resources'; id: string; value?: ResourceSample };
 
 export const historyLimit = 24 * 60 * 4;
 export const emptyRuntime = (): RuntimeState => ({
+  updates: {},
   packages: {},
   resources: {},
 });
@@ -82,7 +86,10 @@ export const applyRuntimeChange = (
   change: RuntimeChange,
 ) => {
   const { id, value, kind } = change;
-  if (kind === 'health') {
+  if (kind === 'update') {
+    if (value) state.updates[id] = value;
+    else delete state.updates[id];
+  } else if (kind === 'health') {
     if (value) state.packages[id] = value;
     else delete state.packages[id];
   } else if (value) {
@@ -94,4 +101,15 @@ export const applyRuntimeChange = (
       ),
     ].slice(0, historyLimit);
   } else delete state.resources[id];
+};
+
+// A missing measurement must not turn a partial sum into a package total.
+export const totalDiskUsage = (sizes: (number | undefined)[]) => {
+  if (!sizes.length) return undefined;
+  let total = 0;
+  for (const size of sizes) {
+    if (size === undefined || !Number.isFinite(size)) return undefined;
+    total += size;
+  }
+  return total;
 };

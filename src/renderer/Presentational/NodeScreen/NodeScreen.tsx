@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { NodeStatus } from '../../../common/node';
 import Button from '../../Generics/redesign/Button/Button';
 import CopyButton from '../../Generics/redesign/CopyButton/CopyButton.js';
 import { HeaderButton } from '../../Generics/redesign/HeaderButton/HeaderButton';
@@ -12,6 +13,7 @@ import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
 import { selectSelectedNode } from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
+import { syncHistory } from '../../state/syncHistory';
 
 import { logNodeActionError } from '../../utils';
 
@@ -36,12 +38,19 @@ const NodeScreen = () => {
   const selectedNode = useAppSelector(selectSelectedNode);
 
   const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
-  const client = useAppSelector(
-    (state) =>
-      Object.values(state.runtime.packages).find(
-        (pkg) => pkg.clients[selectedNode?.id],
-      )?.clients[selectedNode?.id],
+  const group = useAppSelector((state) =>
+    Object.values(state.runtime.packages).find(
+      (pkg) => pkg.clients[selectedNode?.id],
+    ),
   );
+  const client = group?.clients[selectedNode?.id];
+  const update = useAppSelector((state) => {
+    const id = selectedNode?.id;
+    const pkg = Object.values(state.node.userNodePackages?.nodes ?? {}).find(
+      (pkg) => pkg.services.some((service) => service.node.id === id),
+    );
+    return state.runtime.updates[pkg?.id ?? id];
+  });
   const samples =
     useAppSelector((state) => state.runtime.resources[selectedNode?.id]) ?? [];
   const latest = samples[0];
@@ -167,11 +176,13 @@ const NodeScreen = () => {
   const clientName = spec.specId.replace('-beacon', '');
 
   const statusObject = getStatusObject(
-    status,
+    update === selectedNode.id ? NodeStatus.updating : status,
     client?.status,
     selectedNode.updateAvailable,
     client?.syncStatus,
+    group ? syncHistory(group.packageId, group.network) : null,
   );
+  statusObject.updateLocked = !!update;
   const nodeContent: SingleNodeContent = {
     nodeId: selectedNode.id,
     displayName: selectedNode.spec.displayName,
@@ -190,14 +201,17 @@ const NodeScreen = () => {
     stats: {
       peers: client?.reading?.peers,
       currentBlock: client?.reading?.current,
-      diskUsageGBs: latest?.disk ?? 0,
+      diskUsageGBs: latest?.disk,
     },
     tabsData: {
       cpuPercent: series('cpu'),
       memoryPercent: series('memory'),
       diskUsed: series('disk'),
       diskFree: latest?.freeDisk ?? 0,
-      diskTotal: latest?.totalDisk ?? 0,
+      diskTotal:
+        latest?.disk === undefined || latest.freeDisk === undefined
+          ? 0
+          : (latest.totalDisk ?? 0),
     },
     onAction: onNodeAction,
     documentation: spec.documentation,

@@ -5,11 +5,14 @@ import type { NodeBackgroundId } from '../../../renderer/assets/images/nodeBackg
 export interface ClientStatusProps {
   syncStatus?: import('../../../common/health').SyncStatus;
   health?: import('../../../common/health').HealthStatus;
+  unavailable?: boolean;
+  initialSync?: boolean;
   starting?: boolean;
   stopping?: boolean;
   catchingUp?: boolean;
   running?: boolean;
   updating?: boolean;
+  updateLocked?: boolean;
   initialized?: boolean; // initial initialization is done
   synchronized?: boolean; // constantly updated from checking current / height slot or block
   lowPeerCount?: boolean;

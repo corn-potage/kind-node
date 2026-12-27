@@ -90,7 +90,7 @@ declare global {
           storageLocation?: string;
           configValues?: ConfigValuesMap;
         },
-      ): { node: NodePackage };
+      ): Promise<{ node: NodePackage }>;
       addNode(nodeSpec: NodeSpecification, storageLocation?: string): Node;
       updateNode(nodeId: NodeId, propertiesToUpdate: any): Promise<Node>;
       removeNode(nodeId: NodeId, options: RemovalOptions): Promise<Node>;

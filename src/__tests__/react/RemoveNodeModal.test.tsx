@@ -35,7 +35,7 @@ const service = { dataDir: '/service', storageOwnership: true };
 const nodePackage = {
   id: 'package',
   runtime: { dataDir: '/package', storageOwnership: true },
-  services: [{ node: { id: 'client' } }],
+  services: [{ node: { id: 'client' }, serviceName: 'Besu' }],
 };
 vi.mock('../../renderer/state/node', () => ({
   selectSelectedNodePackage: () => nodePackage,
@@ -58,7 +58,7 @@ it('confirms the displayed paths and permits retry after a failed stop', async (
   render(<RemoveNodeModal modalOnClose={close} />);
   expect(
     screen.getAllByRole('listitem').map((item) => item.textContent),
-  ).toEqual(['/package', '/service']);
+  ).toEqual(['Besu · SizeUnavailable', '/package', '/service']);
   fireEvent.click(screen.getByText('Remove'));
   expect((await screen.findByRole('alert')).textContent).toContain(
     'Stop failed',

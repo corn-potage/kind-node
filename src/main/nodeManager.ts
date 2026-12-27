@@ -23,6 +23,7 @@ import {
   validateUpgrade,
   verifyUpgrade,
 } from './clientVersionManager';
+import { publish } from './health/runtime';
 
 import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
@@ -677,7 +678,9 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
   ];
   try {
     return await withNodeOperations(locks, async () => {
+      const id = pkg?.id ?? nodeId;
       try {
+        publish({ kind: 'update', id, value: nodeId });
         return await applyNodeUpdateUnlocked(nodeId);
       } catch (error) {
         const node = nodeStore.getNode(nodeId);
@@ -689,6 +692,8 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
           );
         }
         throw error;
+      } finally {
+        publish({ kind: 'update', id });
       }
     });
   } finally {

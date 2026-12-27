@@ -16,6 +16,7 @@ import {
   installExtension,
 } from 'electron-extension-installer';
 import { applicationLifecycle } from './applicationLifecycle';
+import { setDefaultContainerRuntime } from './containers/runtime';
 import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import { subscribeRuntime } from './health/runtime';
@@ -31,6 +32,7 @@ import {
   onExit as onExitNodeManager,
 } from './nodeManager';
 import { isLinux } from './platform';
+import { podmanRuntime } from './podman/podmanRuntime';
 import * as power from './power';
 import * as processExit from './processExit';
 import * as systemInfo from './systemInfo';
@@ -70,6 +72,9 @@ const isDevelopment =
 // if (isDevelopment) {
 //   require('electron-debug')();
 // }
+
+// Node clients run in Podman. Tests and other engines can replace it.
+setDefaultContainerRuntime(() => podmanRuntime);
 
 export const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 

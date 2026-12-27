@@ -6,17 +6,21 @@ import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { catchUpContainerEvents } from '../../main/containerEvents';
-import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
-  ensurePrivateNetwork,
   onExit,
-  preparePodmanStart,
-  removePrivateNetwork,
   startMonitoring,
-  startPodmanNode,
-} from '../../main/podman/podman';
+} from '../../main/containers/containerMonitoring';
+import { removeNodeContainers as removePodmanNodeForStorage } from '../../main/containers/containerOwnership';
+import * as metricsPolling from '../../main/containers/metricsPolling';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  prepareNodeStart as preparePodmanStart,
+  removePackageNetwork as removePrivateNetwork,
+  startNodeContainer as startPodmanNode,
+} from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
-import { removePodmanNodeForStorage } from '../../main/podman/removal';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import { assignPortsToNode } from '../../main/ports';
 
 const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
@@ -45,7 +49,7 @@ vi.mock('../../main/containerEvents', () => ({
 }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({
+vi.mock('../../main/containers/metricsPolling', () => ({
   initialize: vi.fn(),
   onExit: vi.fn(),
 }));
@@ -64,8 +68,8 @@ vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
   assertVolumePath: (value: string) => value,
   getManagedStorageUserNamespace: (): string[] => [],
 }));
-vi.mock('../../main/podman/removal', () => ({
-  removePodmanNodeForStorage: vi.fn(),
+vi.mock('../../main/containers/containerOwnership', () => ({
+  removeNodeContainers: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
@@ -77,6 +81,8 @@ vi.mock('../../main/state/nodes', () => ({
   getNode: vi.fn(),
   updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
   id: 'hub',

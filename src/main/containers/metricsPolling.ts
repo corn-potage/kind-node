@@ -8,8 +8,7 @@ import logger from '../logger';
 import { USER_NODE_PACKAGES_KEY, getNodePackages } from '../state/nodePackages';
 import { USER_NODES_KEY, getNode, getNodes } from '../state/nodes';
 import store from '../state/store';
-import { getAllContainerMetrics } from './metrics';
-import { getContainerDetails } from './podman';
+import { getContainerRuntime } from './runtime';
 
 let stop: (() => void) | undefined;
 
@@ -28,8 +27,9 @@ export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
       ].includes(node.status)
     );
   });
+  const runtime = getContainerRuntime();
   const stats = nodes.some((node) => node.status === NodeStatus.running)
-    ? await getAllContainerMetrics().catch((error): never[] => {
+    ? await runtime.usage().catch((error): never[] => {
         logger.error('Unable to poll container metrics', error);
         return [];
       })
@@ -51,7 +51,7 @@ export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
       };
       const running = node.status === NodeStatus.running;
       const usage = running
-        ? stats.find((row) => row.ContainerID === container)
+        ? stats.find((row) => row.id === container)
         : undefined;
       const dir = node.runtime.dataDir;
       const [fs, disk, details] = await Promise.all([
@@ -60,7 +60,7 @@ export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
           ? getUsedDiskSpace(dir).catch((): undefined => undefined)
           : undefined,
         !running && container
-          ? getContainerDetails([container]).catch((): undefined => undefined)
+          ? runtime.inspect(container).catch((): undefined => undefined)
           : undefined,
       ]);
       if (!current()) return;
@@ -69,10 +69,14 @@ export const pollMetrics = async (signal: AbortSignal, stoppedOnly = false) => {
         id,
         value: {
           at: Date.now(),
-          memory: Number.isFinite(usage?.MemPerc) ? usage.MemPerc : undefined,
-          cpu: Number.isFinite(usage?.PercCPU) ? usage.PercCPU : undefined,
+          memory: Number.isFinite(usage?.memoryPercent)
+            ? usage.memoryPercent
+            : undefined,
+          cpu: Number.isFinite(usage?.cpuPercent)
+            ? usage.cpuPercent
+            : undefined,
           disk,
-          oom: details?.State?.OOMKilled,
+          oom: details?.oomKilled,
           freeDisk: fs ? (fs.bavail * fs.bsize) / 1e9 : undefined,
           totalDisk: fs ? (fs.blocks * fs.bsize) / 1e9 : undefined,
         },

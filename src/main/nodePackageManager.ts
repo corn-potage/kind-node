@@ -19,6 +19,11 @@ import type {
   NodeSpecification,
 } from '../common/nodeSpec';
 import { validatePair } from './clientVersionManager';
+import { assertStorageUnused } from './containers/containerOwnership';
+import {
+  inspectNodeContainer,
+  removePackageNetwork,
+} from './containers/nodeContainers';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
@@ -47,8 +52,6 @@ import {
   deriveNodePackageStatus,
   getServiceStatuses,
 } from './nodePackageStatus';
-import { getContainerDetails, removePrivateNetwork } from './podman/podman';
-import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 import {
@@ -293,9 +296,7 @@ export const recoverPackageCreation = async (
     );
   }
   if (owned.length && recovery === 'runtime-ready')
-    await assertPodmanStorageUnused(
-      owned.map(({ runtime }) => runtime.dataDir),
-    );
+    await assertStorageUnused(owned.map(({ runtime }) => runtime.dataDir));
   for (const record of owned) await deleteOwnedStorage(record);
   for (const { id } of services) {
     if (nodeStore.getNode(id)) nodeStore.removeNode(id);
@@ -441,12 +442,10 @@ const startNodePackageUnlocked = async (
       if (node?.status !== NodeStatus.running) return;
 
       try {
-        const containerIds = node.runtime.processIds ?? [];
-        const details =
-          containerIds.length > 0
-            ? await getContainerDetails(containerIds)
-            : undefined;
-        if (details?.State?.Running) return;
+        const details = node.runtime.processIds?.length
+          ? await inspectNodeContainer(node)
+          : undefined;
+        if (details?.running) return;
         throw new Error(
           'The container is no longer running. Check the node logs.',
         );
@@ -592,9 +591,7 @@ export const removeNodePackage = async (
 
     if (options.isDeleteStorage) {
       saveJournalEntry({ ...removal, stage: 'removing-storage' });
-      await assertPodmanStorageUnused(
-        records.map(({ runtime }) => runtime.dataDir),
-      );
+      await assertStorageUnused(records.map(({ runtime }) => runtime.dataDir));
       for (const record of records) await deleteOwnedStorage(record);
     }
 
@@ -604,7 +601,7 @@ export const removeNodePackage = async (
     }
     // The clients' private network is no longer needed. Leaving it
     // behind is harmless, so a failure here doesn't stop the removal.
-    await removePrivateNetwork(nodeId).catch((error) =>
+    await removePackageNetwork(nodeId).catch((error) =>
       logger.error('Unable to remove the node package network', error),
     );
     const removed = nodePackageStore.removeNodePackage(nodeId);

@@ -27,6 +27,30 @@ import { publish } from './health/runtime';
 
 import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
+import { getStorageSubdirectories } from './containers/clientQuirks';
+import {
+  onExit as onExitContainerMonitoring,
+  sendLogsToUI,
+  stopSendingLogsToUI,
+} from './containers/containerMonitoring';
+import {
+  assertStorageUnused,
+  removeNodeContainers,
+  verifyContainerOwnership,
+} from './containers/containerOwnership';
+import {
+  NETWORK_POLICY_LABEL,
+  NETWORK_POLICY_VERSION,
+} from './containers/networkPolicy';
+import {
+  ensurePackageNetwork,
+  getNodeNetwork,
+  getRunCommandForDisplay,
+  inspectNodeContainer,
+  prepareNodeStart,
+  startNodeContainer,
+  stopNodeContainer,
+} from './containers/nodeContainers';
 import {
   assertNodeStorageCanBeDeleted,
   checkAndOrCreateDir,
@@ -43,27 +67,6 @@ import {
   withNodeOperations,
 } from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
-import {
-  NETWORK_POLICY_LABEL,
-  NETWORK_POLICY_VERSION,
-} from './podman/networkPolicy';
-import {
-  createRunCommandForDisplay,
-  sendLogsToUI as dockerSendLogsToUI,
-  stopSendingLogsToUI as dockerStopSendingLogsToUI,
-  ensurePrivateNetwork,
-  getContainerDetails,
-  getNodePrivateNetwork,
-  onExit as onExitDocker,
-  preparePodmanStart,
-  startPodmanNode,
-  stopPodmanNode,
-} from './podman/podman';
-import {
-  assertPodmanStorageUnused,
-  removePodmanNodeForStorage,
-  verifyPodmanContainerOwnership,
-} from './podman/removal';
 import { getNodeLibrary } from './state/nodeLibrary';
 import {
   getNodePackageByServiceNodeId,
@@ -114,10 +117,8 @@ export const addNodeWithStorage = async (
   };
   let node: Node;
   try {
-    // Hubble stores its databases in two separate bind mounts.
-    if (nodeSpec.specId === 'hubble') {
-      await checkAndOrCreateDir(path.join(dataDir, 'hub'));
-      await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
+    for (const directory of getStorageSubdirectories({ spec: nodeSpec })) {
+      await checkAndOrCreateDir(path.join(dataDir, directory));
     }
     node = createNode({
       id,
@@ -157,9 +158,7 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
 
   try {
     if (isDockerNode(node)) {
-      const dockerNode = node;
-      // startPodmanNode(dockerNode);
-      const startCommand = createRunCommandForDisplay(dockerNode);
+      const startCommand = getRunCommandForDisplay(node);
       return startCommand;
     }
   } catch (err) {
@@ -239,8 +238,8 @@ export const startNodeUnlocked = async (
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only start nodes that run in Podman.');
     }
-    const containerIds = await startPodmanNode(node, preparedImage);
-    // startPodmanNode persists initialization progress, so continue from the
+    const containerIds = await startNodeContainer(node, preparedImage);
+    // startNodeContainer persists initialization progress, so continue from the
     // stored record rather than the copy read before starting.
     const startedNode = nodeStore.getNode(nodeId) ?? node;
     startedNode.runtime.processIds = containerIds;
@@ -307,7 +306,7 @@ export const stopNodeUnlocked = async (
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only stop nodes that run in Podman.');
     }
-    await stopPodmanNode(node);
+    await stopNodeContainer(node);
     node.status = NodeStatus.stopped;
     node.lastError = undefined;
     nodeStore.updateNode(node);
@@ -520,9 +519,9 @@ export const prepareNodeForRemoval = async (node: Node) => {
                 other.runtime.processIds?.some((id) => knownIds.has(id))),
           )
       ) {
-        throw new Error('Another node references the same Podman container.');
+        throw new Error('Another node references the same container.');
       }
-      await removePodmanNodeForStorage(node);
+      await removeNodeContainers(node);
     } else if (node.lastStartedTimestampMs || node.runtime.processIds?.length) {
       throw new Error('KindNode cannot verify shutdown for this node type.');
     }
@@ -566,8 +565,7 @@ export const removeNode = (
     await prepareNodeForRemoval(node);
     if (options.isDeleteStorage) {
       saveJournalEntry({ ...removal, stage: 'removing-storage' });
-      if (isDockerNode(node))
-        await assertPodmanStorageUnused([node.runtime.dataDir]);
+      if (isDockerNode(node)) await assertStorageUnused([node.runtime.dataDir]);
       await deleteOwnedStorage(node);
     }
     saveJournalEntry({ ...removal, stage: 'removing-records' });
@@ -579,19 +577,19 @@ export const removeNode = (
 
 export const stopSendingNodeLogs = (nodeId?: NodeId) => {
   if (nodeId === undefined) {
-    dockerStopSendingLogsToUI();
+    stopSendingLogsToUI();
     return;
   }
   const node = nodeStore.getNode(nodeId);
   if (isDockerNode(node)) {
-    dockerStopSendingLogsToUI();
+    stopSendingLogsToUI();
   }
 };
 
 export const sendNodeLogs = (nodeId: NodeId) => {
   const node = nodeStore.getNode(nodeId);
   if (isDockerNode(node)) {
-    dockerSendLogsToUI(node);
+    sendLogsToUI(node);
   }
 };
 
@@ -841,15 +839,15 @@ export const removeLegacyRunningContainers = async (
             `Could not identify the running container for ${node.spec.displayName}.`,
           );
         }
-        const details = await getContainerDetails(ids);
-        if (typeof details?.State?.Running !== 'boolean') {
+        const details = await inspectNodeContainer(node).catch((error) => {
           throw new Error(
-            `Podman did not report the container state for ${node.spec.displayName}.`,
+            `Could not read the container state for ${node.spec.displayName}. ${getErrorMessage(error)}`,
+            { cause: error },
           );
-        }
+        });
         const current = nodeStore.getNode(node.id);
         if (current?.status !== NodeStatus.running) return undefined;
-        if (!details.State.Running) {
+        if (!details.running) {
           current.status = NodeStatus.stopped;
           nodeStore.updateNode(current);
           return undefined;
@@ -857,24 +855,23 @@ export const removeLegacyRunningContainers = async (
         return {
           node: current,
           isLegacy:
-            details.Config?.Labels?.[NETWORK_POLICY_LABEL] !==
-            NETWORK_POLICY_VERSION,
+            details.labels[NETWORK_POLICY_LABEL] !== NETWORK_POLICY_VERSION,
         };
       }),
   );
   const legacy = containers.find((container) => container?.isLegacy);
   if (!legacy) return undefined;
 
-  for (const node of candidates) await verifyPodmanContainerOwnership(node);
+  for (const node of candidates) await verifyContainerOwnership(node);
 
   const preparedImages = new Map<NodeId, string>();
   for (const node of candidates) {
-    preparedImages.set(node.id, await preparePodmanStart(node));
+    preparedImages.set(node.id, await prepareNodeStart(node));
   }
 
   // Check ownership before interrupting either client.
-  const network = getNodePrivateNetwork(legacy.node);
-  if (network) await ensurePrivateNetwork(network);
+  const network = getNodeNetwork(legacy.node);
+  if (network) await ensurePackageNetwork(network);
 
   assertNodeStartsAllowed();
   // Stop the consensus client before interrupting its execution endpoint.
@@ -885,7 +882,7 @@ export const removeLegacyRunningContainers = async (
     node.status = NodeStatus.stopping;
     nodeStore.updateNode(node);
     try {
-      await removePodmanNodeForStorage(node);
+      await removeNodeContainers(node);
     } catch (error) {
       node.status = NodeStatus.errorStopping;
       node.lastError = createOperationError('stop', error);
@@ -925,7 +922,7 @@ export const migrateRunningStandaloneNodes = async () => {
             });
         } else if (node.runtime.networkPolicyRestartPending) {
           await startNodeUnlocked(id, {
-            preparedImage: await preparePodmanStart(node),
+            preparedImage: await prepareNodeStart(node),
           });
         }
       });
@@ -959,10 +956,8 @@ const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
     if (status !== NodeStatus.stopped) status = NodeStatus.unknown;
   } else {
     try {
-      const details = await getContainerDetails(containerIds);
-      status = details?.State?.Running
-        ? NodeStatus.running
-        : NodeStatus.stopped;
+      const details = await inspectNodeContainer(node);
+      status = details.running ? NodeStatus.running : NodeStatus.stopped;
     } catch (err) {
       // Podman is running, so the container no longer exists.
       logger.info(`No container found for node ${node.id}. ${err}`);
@@ -1004,7 +999,7 @@ export const reconcileNodes = async (isRuntimeReady: boolean) => {
 };
 
 export const onExit = () => {
-  onExitDocker();
+  onExitContainerMonitoring();
 };
 
 // logger.info(

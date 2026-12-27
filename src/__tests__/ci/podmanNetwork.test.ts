@@ -9,15 +9,17 @@ import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, createNode } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { pairConnected } from '../../main/clientVersionManager';
+import { getPrivateNetworkForNode } from '../../main/containers/networkPolicy';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  removePackageNetwork as removePrivateNetwork,
+} from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { evaluate } from '../../main/health/evaluate';
 import { readClient } from '../../main/health/rpc';
-import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
-import {
-  createRunArgs,
-  ensurePrivateNetwork,
-  removePrivateNetwork,
-  runCommand,
-} from '../../main/podman/podman';
+import { runCommand } from '../../main/podman/podman';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
+import { createRunArgs } from '../fixtures/containerArgs';
 
 /**
  * Runs a real Geth container with the arguments KindNode builds and checks
@@ -38,7 +40,9 @@ vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
 vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/containers/metricsPolling', () => ({
+  initialize: vi.fn(),
+}));
 vi.mock('../../main/podman/start', () => ({
   default: vi.fn(),
   onStartUp: vi.fn(),
@@ -51,6 +55,8 @@ vi.mock('../../main/state/nodes', () => ({
 vi.mock('../../main/state/nodePackages', () => ({
   getNodePackageByServiceNodeId: vi.fn(),
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const runId = randomUUID().slice(0, 8);
 const ports = { http: '28545', ws: '28546', engine: '28551', p2p: '30393' };

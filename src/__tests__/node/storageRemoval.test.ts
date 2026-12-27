@@ -13,6 +13,8 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { startNodeContainer as startPodmanNode } from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { createNodeStorage } from '../../main/files';
 import { removeNode, startNode } from '../../main/nodeManager';
 import {
@@ -21,7 +23,7 @@ import {
   removeNodePackage,
 } from '../../main/nodePackageManager';
 import { recoverNodeOperations } from '../../main/operationRecovery';
-import { startPodmanNode } from '../../main/podman/podman';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import {
   type JournalEntry,
   finishJournalEntry,
@@ -37,18 +39,10 @@ const { nodes, packages, runPodman } = vi.hoisted(() => ({
   runPodman: vi.fn<(argumentsList: string[]) => Promise<string>>(),
 }));
 
-vi.mock('node:child_process', () => ({
-  execFile: (
-    _file: string,
-    args: string[],
-    _options: unknown,
-    callback: (error: unknown, result?: { stdout: string }) => void,
-  ) => {
-    runPodman(args).then(
-      (stdout) => callback(null, { stdout }),
-      (error) => callback(error),
-    );
-  },
+vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
+  execPromise: (_cli: string, args: string[]) => runPodman(args),
+  getPodmanCli: () => 'podman',
+  getInstallationPath: () => '',
 }));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
 vi.mock('../../main/state/store', () => {
@@ -68,9 +62,12 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
-vi.mock('../../main/podman/podman', () => ({
-  startPodmanNode: vi.fn(),
-  removePrivateNetwork: vi.fn(async () => {}),
+vi.mock('../../main/containers/nodeContainers', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../main/containers/nodeContainers')
+  >()),
+  startNodeContainer: vi.fn(),
+  removePackageNetwork: vi.fn(async () => {}),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
@@ -97,6 +94,8 @@ vi.mock('../../main/state/nodePackages', () => ({
     return nodePackage;
   },
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const createServiceFixture = async (
   parentPath: string,
@@ -343,9 +342,10 @@ test('blocks storage deletion required by an unrelated Podman mount', async ({
   runPodman.mockImplementation(async (args) => {
     if (args[0] === 'ps') return `${'b'.repeat(64)} other-service`;
     if (args[1] === 'inspect') {
-      return JSON.stringify([
-        { Type: 'bind', Source: storage.selectedStorage },
-      ]);
+      return JSON.stringify({
+        State: { Running: true },
+        Mounts: [{ Type: 'bind', Source: storage.selectedStorage }],
+      });
     }
     throw new Error(`Unexpected Podman operation ${args.join(' ')}`);
   });
@@ -464,7 +464,10 @@ test('requires matching storage before removing a container by name alone', asyn
   runPodman
     .mockResolvedValueOnce(`${'b'.repeat(64)} ${getContainerName(node)}`)
     .mockResolvedValueOnce(
-      JSON.stringify([{ Type: 'bind', Source: storage.userData }]),
+      JSON.stringify({
+        State: { Running: true },
+        Mounts: [{ Type: 'bind', Source: storage.userData }],
+      }),
     );
   await expect(removeNode(node.id, { isDeleteStorage: false })).rejects.toThrow(
     'Could not establish ownership',
@@ -540,14 +543,15 @@ test('refuses to replace Reth with testnet data outside its bind mount', async (
       return present ? `${id} ${getContainerName(node)}` : '';
     if (args[1] === 'inspect')
       return JSON.stringify({
+        State: { Running: true },
         Config: { Cmd: cmd },
         Mounts: [{ Type: 'bind', Source: source, Destination: target }],
       });
     if (args[1] === 'rm') present = false;
     return '';
   });
-  const { removePodmanNodeForStorage } = await import(
-    '../../main/podman/removal'
+  const { removeNodeContainers: removePodmanNodeForStorage } = await import(
+    '../../main/containers/containerOwnership'
   );
   await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
   expect(runPodman.mock.calls.map(([args]) => args[0])).toEqual([

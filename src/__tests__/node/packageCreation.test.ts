@@ -12,13 +12,13 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { assertStorageUnused as assertPodmanStorageUnused } from '../../main/containers/containerOwnership';
 import { createNodeStorage } from '../../main/files';
 import {
   addNodePackage,
   startNodePackage,
 } from '../../main/nodePackageManager';
 import { recoverNodeOperations } from '../../main/operationRecovery';
-import { assertPodmanStorageUnused } from '../../main/podman/removal';
 import * as nodeStore from '../../main/state/nodes';
 import {
   finishJournalEntry,
@@ -52,9 +52,10 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
-vi.mock('../../main/podman/podman', () => ({}));
-vi.mock('../../main/podman/removal', () => ({
-  assertPodmanStorageUnused: vi.fn(),
+vi.mock('../../main/containers/nodeContainers', () => ({}));
+vi.mock('../../main/containers/containerMonitoring', () => ({}));
+vi.mock('../../main/containers/containerOwnership', () => ({
+  assertStorageUnused: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));

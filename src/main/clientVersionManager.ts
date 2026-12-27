@@ -7,14 +7,14 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
-import { networks } from './health/rpc';
-import { subscribeRuntime } from './health/runtime';
-import { areNodeStartsBlocked } from './nodeOperations';
 import {
   EXECUTION_NETWORK_ALIAS,
   applyPrivateNetworkConfig,
   getPrivateNetworkForNode,
-} from './podman/networkPolicy';
+} from './containers/networkPolicy';
+import { networks } from './health/rpc';
+import { subscribeRuntime } from './health/runtime';
+import { areNodeStartsBlocked } from './nodeOperations';
 
 type Candidate = {
   serviceId: string;

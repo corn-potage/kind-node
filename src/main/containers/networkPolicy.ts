@@ -3,6 +3,7 @@ import type Node from '../../common/node';
 import type { NodePackage } from '../../common/node';
 import type { ConfigValuesMap } from '../../common/nodeConfig';
 import type { DockerExecution } from '../../common/nodeSpec';
+import type { ContainerNetwork } from './runtime';
 
 /**
  * Which container ports are reachable from where.
@@ -95,11 +96,13 @@ export const getPrivateNetworkForNode = (
   };
 };
 
-export const getNetworkArgs = (network: PrivateNetwork | undefined) => {
-  if (!network) return [];
+export const getContainerNetwork = (
+  network: PrivateNetwork | undefined,
+): ContainerNetwork | undefined => {
+  if (!network) return undefined;
   return network.role === 'execution'
-    ? ['--network', network.name, '--network-alias', EXECUTION_NETWORK_ALIAS]
-    : ['--network', network.name];
+    ? { name: network.name, alias: EXECUTION_NETWORK_ALIAS }
+    : { name: network.name };
 };
 
 const LOCAL_HOSTNAMES = new Set([

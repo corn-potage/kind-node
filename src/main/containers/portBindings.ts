@@ -7,6 +7,7 @@ import {
   LOCAL_PORT_KEYS,
   PUBLIC_PORT_KEYS,
 } from './networkPolicy';
+import type { ContainerPort } from './runtime';
 
 type Protocol = 'tcp' | 'udp';
 type Binding = {
@@ -37,13 +38,19 @@ export const portBindings = (node: Node, publishEngine: boolean) => {
   return bindings;
 };
 
-export const portArgs = (node: Node, publishEngine: boolean) =>
+/** The bindings in the engine-neutral form a container spec uses. */
+export const containerPorts = (
+  node: Node,
+  publishEngine: boolean,
+): ContainerPort[] =>
   portBindings(node, publishEngine).flatMap(({ key, port, protocols, local }) =>
-    protocols.flatMap((protocol) => {
-      const prefix = local ? `${LOCAL_BIND_ADDRESS}:` : '';
-      const suffix = local || key === 'gRpcPort' ? '' : `/${protocol}`;
-      return ['-p', `${prefix}${port}:${port}${suffix}`];
-    }),
+    protocols.map((protocol) => ({
+      port,
+      protocol,
+      local,
+      // Local ports and Farcaster's gRPC port have always used the default.
+      omitProtocol: local || key === 'gRpcPort',
+    })),
   );
 
 export const canBind = (port: number, protocol: Protocol, local: boolean) =>

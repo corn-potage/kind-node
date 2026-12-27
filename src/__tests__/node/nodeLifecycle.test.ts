@@ -17,6 +17,26 @@ import {
   catchUpContainerEvents,
   onContainerEvent,
 } from '../../main/containerEvents';
+import { startMonitoring } from '../../main/containers/containerMonitoring';
+import {
+  removeNodeContainers as removePodmanNodeForStorage,
+  verifyContainerOwnership as verifyPodmanContainerOwnership,
+} from '../../main/containers/containerOwnership';
+import {
+  NETWORK_POLICY_LABEL,
+  NETWORK_POLICY_VERSION,
+} from '../../main/containers/networkPolicy';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  getNodeNetwork as getNodePrivateNetwork,
+  prepareNodeStart as preparePodmanStart,
+  startNodeContainer as startPodmanNode,
+  stopNodeContainer as stopPodmanNode,
+} from '../../main/containers/nodeContainers';
+import {
+  type ContainerRuntime,
+  setContainerRuntime,
+} from '../../main/containers/runtime';
 import { getRuntime } from '../../main/health/runtime';
 import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
@@ -36,24 +56,6 @@ import {
   stopNodePackage,
 } from '../../main/nodePackageManager';
 import { deriveNodePackageStatus } from '../../main/nodePackageStatus';
-import {
-  NETWORK_POLICY_LABEL,
-  NETWORK_POLICY_VERSION,
-} from '../../main/podman/networkPolicy';
-import {
-  ensurePrivateNetwork,
-  getContainerDetails,
-  getNodePrivateNetwork,
-  prepareContainerRuntime,
-  preparePodmanStart,
-  startMonitoring,
-  startPodmanNode,
-  stopPodmanNode,
-} from '../../main/podman/podman';
-import {
-  removePodmanNodeForStorage,
-  verifyPodmanContainerOwnership,
-} from '../../main/podman/removal';
 import { initialize as initializePower } from '../../main/power';
 import { addNotification } from '../../main/state/notifications';
 import {
@@ -148,22 +150,41 @@ vi.mock('../../main/nodeLibraryManager', () => ({
   initialize: vi.fn(),
   getCheckForControllerUpdate: vi.fn(),
 }));
-vi.mock('../../main/podman/podman', () => ({
-  ensurePrivateNetwork: vi.fn(),
-  getNodePrivateNetwork: vi.fn(),
-  startPodmanNode: vi.fn(),
-  stopPodmanNode: vi.fn(),
+// The container runtime's inspect output, in the engine's own shape.
+const { getContainerDetails, prepareContainerRuntime } = vi.hoisted(() => ({
   getContainerDetails: vi.fn(),
   prepareContainerRuntime: vi.fn(),
-  preparePodmanStart: vi.fn(),
+}));
+vi.mock('../../main/containers/nodeContainers', () => ({
+  ensurePackageNetwork: vi.fn(),
+  getNodeNetwork: vi.fn(),
+  startNodeContainer: vi.fn(),
+  stopNodeContainer: vi.fn(),
+  inspectNodeContainer: async (node: Node) => {
+    const raw = await getContainerDetails(node.runtime.processIds);
+    if (typeof raw?.State?.Running !== 'boolean')
+      throw new Error('No container state.');
+    return {
+      running: raw.State.Running,
+      labels: raw.Config?.Labels ?? {},
+      mounts: [] as never[],
+    };
+  },
+  prepareNodeStart: vi.fn(),
+  removePackageNetwork: vi.fn(async () => {}),
+}));
+vi.mock('../../main/containers/containerMonitoring', () => ({
   startMonitoring: vi.fn(),
-  removePrivateNetwork: vi.fn(async () => {}),
 }));
-vi.mock('../../main/podman/removal', () => ({
-  assertPodmanStorageUnused: vi.fn(),
-  removePodmanNodeForStorage: vi.fn(),
-  verifyPodmanContainerOwnership: vi.fn(),
+vi.mock('../../main/containers/containerOwnership', () => ({
+  assertStorageUnused: vi.fn(),
+  removeNodeContainers: vi.fn(),
+  verifyContainerOwnership: vi.fn(),
 }));
+setContainerRuntime({
+  displayName: 'Podman',
+  prepare: () => prepareContainerRuntime(),
+} as unknown as ContainerRuntime);
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({
   getNodeLibrary: () => ({ erigon: erigonSpec }),
@@ -258,7 +279,7 @@ beforeEach(() => {
   vi.mocked(startPodmanNode).mockImplementation(async (node) => [
     `${node.id}-container`,
   ]);
-  vi.mocked(stopPodmanNode).mockResolvedValue(true);
+  vi.mocked(stopPodmanNode).mockResolvedValue();
   vi.mocked(preparePodmanStart).mockImplementation(
     async ({ id }) => `${id}-image`,
   );
@@ -515,7 +536,6 @@ describe('stopping a node package', () => {
     createPackage(NodeStatus.running);
     vi.mocked(stopPodmanNode).mockImplementation(async (node) => {
       if (node.id === 'geth') throw new Error('timeout');
-      return true;
     });
     await expect(
       stopNodePackage('ethereum', NodeStoppedBy.user),
@@ -584,13 +604,13 @@ describe('container events', () => {
 
   test('recognize an exit during an intentional stop', async () => {
     createPackage(NodeStatus.running);
-    const stop = deferred<true>();
+    const stop = deferred();
     vi.mocked(stopPodmanNode).mockReturnValueOnce(stop.promise);
     const stopping = stopNode('geth', NodeStoppedBy.user);
     await tick();
     onContainerEvent('geth-container', 'died');
     expect(nodes.get('geth')?.status).toBe(NodeStatus.stopping);
-    stop.resolve(true);
+    stop.resolve();
     await stopping;
     expect(nodes.get('geth')?.status).toBe(NodeStatus.stopped);
   });
@@ -1220,7 +1240,7 @@ describe('launch', () => {
 test('a powerMonitor resume waits for suspend to finish before restarting clients', async () => {
   createPackage(NodeStatus.running);
   createNode('reth', NodeStatus.running);
-  const stop = deferred<true>();
+  const stop = deferred();
   vi.mocked(stopPodmanNode).mockReturnValue(stop.promise);
   vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
   vi.mocked(getContainerDetails)
@@ -1237,7 +1257,7 @@ test('a powerMonitor resume waits for suspend to finish before restarting client
   await vi.waitFor(() => expect(stopPodmanNode).toHaveBeenCalledTimes(3));
   expect(prepareContainerRuntime).not.toHaveBeenCalled();
 
-  stop.resolve(true);
+  stop.resolve();
   await startDuringSuspend;
   await vi.waitFor(() => {
     expect(startPodmanNode).toHaveBeenCalledTimes(3);
@@ -1374,9 +1394,9 @@ test('a queued package start cannot hide a failed client update', async () => {
 test('an update timeout restores stopped packages while another stop is stalled', async () => {
   createPackage(NodeStatus.running);
   createNode('standalone', NodeStatus.running);
-  const hung = deferred<true>();
+  const hung = deferred();
   vi.mocked(stopPodmanNode).mockImplementation(async (node) =>
-    node.id === 'standalone' ? hung.promise : (true as const),
+    node.id === 'standalone' ? hung.promise : undefined,
   );
   vi.mocked(prepareContainerRuntime).mockResolvedValue(true);
   vi.mocked(getContainerDetails).mockImplementation(async ([id]) =>
@@ -1405,7 +1425,7 @@ test('an update timeout restores stopped packages while another stop is stalled'
     expect(nodes.get('standalone')?.status).toBe(NodeStatus.stopping);
     expect(startPodmanNode).toHaveBeenCalledTimes(2);
   } finally {
-    hung.resolve(true);
+    hung.resolve();
   }
   await vi.waitFor(() =>
     expect(nodes.get('standalone')?.status).toBe(NodeStatus.running),

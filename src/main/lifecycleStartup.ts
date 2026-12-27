@@ -1,3 +1,5 @@
+import { startMonitoring } from './containers/containerMonitoring';
+import { getContainerRuntime } from './containers/runtime';
 import logger from './logger';
 import { initialize as initNodeLibrary } from './nodeLibraryManager';
 import { migrateRunningStandaloneNodes, reconcileNodes } from './nodeManager';
@@ -8,7 +10,6 @@ import {
 } from './nodePackageManager';
 import { reconcileNodePackages } from './nodePackageStatus';
 import { recoverNodeOperations } from './operationRecovery';
-import { prepareContainerRuntime, startMonitoring } from './podman/podman';
 
 /**
  * Brings stored node state in line with the containers and restarts the
@@ -18,7 +19,7 @@ import { prepareContainerRuntime, startMonitoring } from './podman/podman';
  */
 export const reconcileAndRestartNodes = async () => {
   if (areNodeStartsBlocked()) return false;
-  const isRuntimeReady = await prepareContainerRuntime();
+  const isRuntimeReady = await getContainerRuntime().prepare();
   if (areNodeStartsBlocked()) return false;
   await recoverNodeOperations(isRuntimeReady);
   if (areNodeStartsBlocked()) return false;
@@ -33,7 +34,9 @@ export const reconcileAndRestartNodes = async () => {
       migrateRunningStandaloneNodes(),
     ]);
   } else {
-    logger.info('Podman is not ready. Not restarting nodes.');
+    logger.info(
+      `${getContainerRuntime().displayName} is not ready. Not restarting nodes.`,
+    );
   }
   return isRuntimeReady;
 };

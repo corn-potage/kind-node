@@ -1,8 +1,8 @@
 import type Node from '../common/node';
 import { NOTIFICATIONS } from './consts/notifications';
+import { getPrivateNetworkForNode } from './containers/networkPolicy';
+import { allocatePorts, portBindings } from './containers/portBindings';
 import { requestJson } from './health/rpc';
-import { getPrivateNetworkForNode } from './podman/networkPolicy';
-import { allocatePorts, portBindings } from './podman/portBindings';
 import { getNodePackageByServiceNodeId } from './state/nodePackages';
 import { getNode, getNodes, updateNode } from './state/nodes';
 import { addNotification } from './state/notifications';

@@ -1,11 +1,11 @@
 import { NodeStatus, isDockerNode } from '../common/node';
 import { NOTIFICATIONS } from './consts/notifications';
+import { assertNodeContainersRemoved } from './containers/containerOwnership';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
 import { assertOwnedStorageCanBeDeleted } from './nodeManager';
 import { isNodeOperationPending, withNodeOperations } from './nodeOperations';
 import { recoverPackageCreation } from './nodePackageManager';
-import { assertPodmanNodeRemoved } from './podman/removal';
 import * as packages from './state/nodePackages';
 import * as nodes from './state/nodes';
 import { addNotification } from './state/notifications';
@@ -64,7 +64,7 @@ const finishRemoval = async (
       await assertOwnedStorageCanBeDeleted(record);
       await assertPlannedStorageAbsent(resource.id, record.runtime.dataDir);
     }
-    if (node && isDockerNode(node)) await assertPodmanNodeRemoved(node);
+    if (node && isDockerNode(node)) await assertNodeContainersRemoved(node);
   }
 
   for (const id of serviceIds) if (nodes.getNode(id)) nodes.removeNode(id);

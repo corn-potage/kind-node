@@ -22,6 +22,7 @@ jobs:
       - if: runner.os == 'Linux'
         name: Install packages for building
         run: |
+          sudo apt-get update
           sudo apt-get install --no-install-recommends -y rpm libarchive-tools
 
       # https://github.com/electron/forge/issues/2807

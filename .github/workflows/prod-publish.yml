@@ -10,10 +10,13 @@ jobs:
   publish:
     # all published versions are considered "staging" until we release a non-alpha version
     environment: prod
+    permissions:
+      contents: write
 
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false
       matrix:
         # The current RPM maker expects the build directory layout used by Ubuntu 24.04.
         os: [macos-latest, ubuntu-24.04, windows-latest]
@@ -69,7 +72,7 @@ jobs:
           # CSC_IDENTITY_AUTO_DISCOVERY: false
           KINDNODE_ENV: ${{ vars.KINDNODE_ENV }}
           # This is used for uploading release assets to github
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
 
         run: |
           npm run publish -- --arch=x64

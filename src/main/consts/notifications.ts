@@ -89,6 +89,30 @@ export const NOTIFICATIONS = Object.freeze({
       status: STATUS.WARNING,
       limit: 0,
     },
+    CLIENT_ROLLED_BACK: {
+      title: 'ClientRolledBackTitle',
+      description: 'ClientRolledBackDescription',
+      status: STATUS.WARNING,
+      limit: 0,
+    },
+    CLIENT_UPDATE_NEEDS_REPAIR: {
+      title: 'ClientUpdateNeedsRepairTitle',
+      description: 'ClientUpdateNeedsRepairDescription',
+      status: STATUS.WARNING,
+      limit: 0,
+    },
+    CLIENT_VERSION_KEPT: {
+      title: 'ClientVersionKeptTitle',
+      description: 'ClientVersionKeptDescription',
+      status: STATUS.WARNING,
+      limit: 0,
+    },
+    CLIENT_UPDATE_UNVERIFIED: {
+      title: 'ClientUpdateUnverifiedTitle',
+      description: 'ClientUpdateUnverifiedDescription',
+      status: STATUS.WARNING,
+      limit: 0,
+    },
     NODE_START_ERROR: {
       title: 'NodeStartErrorTitle',
       description: 'NodeStartErrorDescription',

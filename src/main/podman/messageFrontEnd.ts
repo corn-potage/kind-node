@@ -1,15 +1,5 @@
-import type { FileDownloadProgress } from '../downloadFile';
+import type { FileDownloadProgress } from '../../common/system';
 import { CHANNELS, send } from '../messenger';
-
-export interface IpcMessage {
-  messageId: string;
-  value: unknown;
-}
-
-export class MessageGrantPermissionToInstallPodman {
-  messageId = 'isGrantedPermission';
-  value = false;
-}
 
 export const sendMessageOnDownloadProgress = (
   downloadProgress: FileDownloadProgress,
@@ -20,13 +10,8 @@ export const sendMessageOnDownloadProgress = (
 export const sendMessageOnGrantPermissionToInstallPodman = (
   isGrantedPermission: boolean,
 ) => {
-  const message: MessageGrantPermissionToInstallPodman =
-    new MessageGrantPermissionToInstallPodman();
-  message.messageId = 'isGrantedPermission';
-  message.value = isGrantedPermission;
-  send(CHANNELS.podmanInstall, message);
-};
-
-export const sendMessageOnThemeChange = () => {
-  send(CHANNELS.theme, 'themeChange');
+  send(CHANNELS.podmanInstall, {
+    messageId: 'isGrantedPermission',
+    value: isGrantedPermission,
+  });
 };

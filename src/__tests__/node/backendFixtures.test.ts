@@ -2,13 +2,20 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Store from 'electron-store';
 import { expect, onTestFinished, vi } from 'vitest';
-import { getAllContainerMetrics } from '../../main/podman/metrics';
 import { runCommand } from '../../main/podman/podman';
-import { callJsonRpc } from '../../renderer/jsonRpcClient';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import { mockFetch } from '../fixtures/http';
 import { mockContainerCommands, test } from './fixtures/backend';
 
-vi.mock('../../main/podman/podman', () => ({ runCommand: vi.fn() }));
+vi.mock('../../main/podman/podman', () => ({
+  runCommand: vi.fn(),
+  isPodmanInstalled: vi.fn(),
+  isPodmanRunning: vi.fn(),
+}));
+vi.mock('../../main/podman/start', () => ({ onStartUp: vi.fn() }));
+vi.mock('../../main/logger', () => ({
+  default: { info: vi.fn(), error: vi.fn() },
+}));
 
 test('opens seeded state with the app store and keeps node data separate', async ({
   storage,
@@ -40,16 +47,16 @@ test('parses mocked Podman stats without launching a container runtime', async (
   });
   vi.mocked(runCommand).mockImplementationOnce(commands);
 
-  await expect(getAllContainerMetrics()).resolves.toEqual([
+  await expect(podmanRuntime.usage()).resolves.toEqual([
     {
-      ContainerID: 'test-container',
-      Name: 'test-node',
-      PercCPU: 12.5,
-      MemPerc: 2.5,
+      id: 'test-container',
+      name: 'test-node',
+      cpuPercent: 12.5,
+      memoryPercent: 2.5,
     },
   ]);
-  expect(commands).toHaveBeenCalledWith(command);
-  await expect(commands('rm test-container')).rejects.toThrow(
+  expect(commands).toHaveBeenCalledWith(command.split(' '));
+  await expect(commands(['rm', 'test-container'])).rejects.toThrow(
     'Unexpected container command',
   );
 });
@@ -74,7 +81,17 @@ test('returns scripted RPC and HTTP responses and rejects unmatched requests', a
     fetchSpy.mockRestore();
   });
 
-  await expect(callJsonRpc('eth_blockNumber', [])).resolves.toEqual({
+  const rpcResponse = await fetch('http://localhost:9545', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'id',
+      jsonrpc: '2.0',
+      method: 'eth_blockNumber',
+      params: [],
+    }),
+  });
+  await expect(rpcResponse.json()).resolves.toEqual({
     id: 'id',
     jsonrpc: '2.0',
     result: '0x10',

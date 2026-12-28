@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
+import { totalDiskUsage } from '../../../common/health';
 import { Checkbox } from '../../Generics/redesign/Checkbox/Checkbox';
 import { container, removeText, storagePathList } from './removeNode.css';
 
 export interface RemoveNodeProps {
+  clients?: { id: string; name: string; size?: number }[];
   nodeStorageUsedGBs?: number;
   storagePaths?: string[];
   keepData: boolean;
@@ -12,6 +14,7 @@ export interface RemoveNodeProps {
 }
 
 const RemoveNode = ({
+  clients,
   nodeStorageUsedGBs,
   storagePaths,
   keepData,
@@ -20,9 +23,12 @@ const RemoveNode = ({
   onKeepDataChange,
 }: RemoveNodeProps) => {
   const { t } = useTranslation();
-  const storageSize = nodeStorageUsedGBs
-    ? `(${nodeStorageUsedGBs.toFixed(1)}GB)`
-    : t('CalculatingDataSize');
+  const formatSize = (size?: number) =>
+    size === undefined ? t('SizeUnavailable') : `${size.toFixed(1)} GB`;
+  const total = clients
+    ? totalDiskUsage(clients.map((client) => client.size))
+    : nodeStorageUsedGBs;
+  const storageSize = `(${formatSize(total)})`;
 
   return (
     <div className={container}>
@@ -31,6 +37,15 @@ const RemoveNode = ({
         <p className={removeText}>{t('OptionallyKeepData')}</p>
       ) : (
         <p className={removeText}>{t('UnverifiedNodeStorageWillBeKept')}</p>
+      )}
+      {storagePaths && clients && (
+        <ul className={storagePathList}>
+          {clients.map((client) => (
+            <li key={client.id}>
+              {client.name} · {formatSize(client.size)}
+            </li>
+          ))}
+        </ul>
       )}
       <Checkbox
         label={t('KeepNodeData', { data: storagePaths ? storageSize : '' })}

@@ -26,6 +26,7 @@ type Props = {
   buttonSaveType?: ButtonProps['type'];
   buttonSaveVariant?: ButtonProps['variant'];
   buttonSaveIcon?: ButtonProps['iconId'];
+  isCancelButtonDisabled?: boolean;
   isSaveButtonDisabled?: boolean;
   route?: string;
   modalOnSaveConfig: (updatedConfig: ModalConfig | undefined) => void;
@@ -45,6 +46,7 @@ export const Modal = ({
   buttonSaveType = 'primary',
   buttonSaveVariant = 'text',
   buttonSaveIcon = 'play',
+  isCancelButtonDisabled = false,
   isSaveButtonDisabled = false,
   modalOnSaveConfig,
   modalOnClose,
@@ -155,6 +157,7 @@ export const Modal = ({
               <Button
                 variant="text"
                 type="secondary"
+                disabled={isCancelButtonDisabled}
                 label={buttonCancelLabel}
                 onClick={modalOnCancel}
               />

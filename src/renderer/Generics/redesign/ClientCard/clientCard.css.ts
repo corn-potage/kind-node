@@ -86,6 +86,7 @@ export const clientType = style({
 export const clientLabels = style({
   display: 'flex',
   flexDirection: 'row',
+  flexWrap: 'wrap',
   alignItems: 'flex-start',
   gap: 4,
   marginBottom: 12,

@@ -64,7 +64,7 @@
         "controlTranslations": [
           {
             "value": "Mainnet",
-            "config": "mainnet --checkpointSyncUrl https://beaconstate-mainnet.chainsafe.io"
+            "config": "mainnet --checkpointSyncUrl https://beaconstate.ethstaker.cc"
           },
           {
             "value": "Sepolia",

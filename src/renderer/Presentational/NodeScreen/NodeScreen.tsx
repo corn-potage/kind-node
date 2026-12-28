@@ -1,29 +1,23 @@
-import moment from 'moment';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { currentSample } from '../../../common/health';
+import { NodeStatus } from '../../../common/node';
 import Button from '../../Generics/redesign/Button/Button';
 import CopyButton from '../../Generics/redesign/CopyButton/CopyButton.js';
 import { HeaderButton } from '../../Generics/redesign/HeaderButton/HeaderButton';
 import type { NodeAction } from '../../Generics/redesign/consts';
-import { SYNC_STATUS } from '../../Generics/redesign/consts.js';
 import { getStatusObject } from '../../Generics/redesign/utils.js';
 import type { NodeBackgroundId } from '../../assets/images/nodeBackgrounds';
 import electron from '../../electronGlobal';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
-import { useGetNetworkConnectedQuery } from '../../state/network';
-import { selectSelectedNode } from '../../state/node';
-import {
-  useGetExecutionIsSyncingQuery,
-  useGetExecutionLatestBlockQuery,
-  useGetExecutionPeersQuery,
-  useGetNodeVersionQuery,
-} from '../../state/services';
+import { selectPackageForNode, selectSelectedNode } from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
-import { hexToDecimal } from '../../utils';
+import { selectSyncMilestone } from '../../state/syncHistory';
+
 import { logNodeActionError } from '../../utils';
-import { getSyncData } from '../../utils.js';
+
 import ContentSingleClient, {
   type SingleNodeContent,
 } from '../ContentSingleClient/ContentSingleClient';
@@ -44,127 +38,32 @@ const NodeScreen = () => {
   const dispatch = useAppDispatch();
   const selectedNode = useAppSelector(selectSelectedNode);
 
-  const [sFreeStorageGBs, setFreeStorageGBs] = useState<number>(0);
-  const [sTotalDiskSize, setTotalDiskSize] = useState<number>(0);
   const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
-  const [sLatestBlockNumber, setLatestBlockNumber] = useState<number>(
-    selectedNode?.runtime?.usage?.syncedBlock || 0,
+  const group = useAppSelector((state) =>
+    Object.values(state.runtime.packages).find(
+      (pkg) => pkg.clients[selectedNode?.id],
+    ),
   );
-
-  const pollingInterval =
-    selectedNode?.status === SYNC_STATUS.RUNNING ? 15000 : 0;
-
-  const qNodeVersion = useGetNodeVersionQuery(
-    {
-      rpcTranslation: selectedNode?.spec.rpcTranslation,
-      httpPort: selectedNode?.config?.configValuesMap?.httpPort,
-    },
-    { pollingInterval }, //TODO: modify this to stop once we know version
+  const client = group?.clients[selectedNode?.id];
+  const syncMilestone = useAppSelector((state) =>
+    selectSyncMilestone(state, group?.packageId, group?.network),
   );
-  const qExecutionIsSyncing = useGetExecutionIsSyncingQuery(
-    {
-      rpcTranslation: selectedNode?.spec.rpcTranslation,
-      httpPort: selectedNode?.config?.configValuesMap?.httpPort,
-      specId: selectedNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  // const isSelectedNode = selectedNode !== undefined;
-  // const peersPolling = isSelectedNode ? pollingInterval : 0;
-  const qExecutionPeers = useGetExecutionPeersQuery(
-    {
-      rpcTranslation: selectedNode?.spec.rpcTranslation,
-      httpPort: selectedNode?.config?.configValuesMap?.httpPort,
-      specId: selectedNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  const qNetwork = useGetNetworkConnectedQuery(null, {
-    pollingInterval: 30000,
+  const update = useAppSelector((state) => {
+    const id = selectedNode?.id;
+    const pkg = selectPackageForNode(state, id);
+    return state.runtime.updates[pkg?.id ?? id];
   });
-  const qLatestBlock = useGetExecutionLatestBlockQuery(
-    {
-      rpcTranslation: selectedNode?.spec.rpcTranslation,
-      httpPort: selectedNode?.config?.configValuesMap?.httpPort,
-      specId: selectedNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
+  const samples =
+    useAppSelector((state) => state.runtime.resources[selectedNode?.id]) ?? [];
+  const latest = currentSample(samples);
+  const series = (key: 'cpu' | 'memory' | 'disk') =>
+    samples.flatMap((sample) =>
+      sample[key] === undefined ? [] : [{ x: sample.at, y: sample[key] }],
+    );
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
     pollingInterval: 15000,
   });
   const isPodmanRunning = !qIsPodmanRunning?.fetching && qIsPodmanRunning?.data;
-
-  // use to show if internet is disconnected
-  // const qNetwork = useGetNetworkConnectedQuery(null, {
-  //   // Only polls network connection if there are exactly 0 peers
-  //   pollingInterval: typeof sPeers === 'number' && sPeers === 0 ? 30000 : 0,
-  // });
-
-  const diskUsed = selectedNode?.runtime?.usage?.diskGBs?.[0]?.y ?? 0;
-  const cpuPercent = selectedNode?.runtime?.usage?.cpuPercent ?? [
-    { x: 0, y: 0 },
-  ];
-  const memoryPercent = selectedNode?.runtime?.usage?.memoryBytes ?? [
-    { x: 0, y: 0 },
-  ];
-  // const isHttpEnabled =
-  //   selectedNode?.config?.configValuesMap?.http &&
-  //   ['Enabled', 'enabled', 'true', true, 1].includes(
-  //     selectedNode?.config?.configValuesMap?.http
-  //   );
-  // todo: http apis
-
-  useEffect(() => {
-    const getNodesDefaultStorageLocation = async () => {
-      const defaultNodesStorageDetails =
-        await electron.getNodesDefaultStorageLocation();
-      setFreeStorageGBs(defaultNodesStorageDetails.freeStorageGBs);
-    };
-    getNodesDefaultStorageLocation();
-    const interval = setInterval(getNodesDefaultStorageLocation, 15000);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    electron.getSystemDiskSize().then(setTotalDiskSize);
-  }, []);
-
-  useEffect(() => {
-    const savedSyncedBlock = selectedNode?.runtime?.usage?.syncedBlock || 0;
-    if (qLatestBlock.isError) {
-      setLatestBlockNumber(savedSyncedBlock);
-      return;
-    }
-
-    const updateNodeLSB = async (latestBlockNum: number) => {
-      if (!selectedNode) return;
-      await electron.updateNodeLastSyncedBlock(selectedNode.id, latestBlockNum);
-    };
-
-    const currentBlock =
-      qExecutionIsSyncing?.data?.currentBlock ||
-      qExecutionIsSyncing?.data?.currentSlot;
-
-    let latestBlockNum = 0;
-
-    if (typeof currentBlock === 'string') {
-      latestBlockNum =
-        currentBlock.slice(0, 2) === '0x'
-          ? hexToDecimal(currentBlock)
-          : Number.parseFloat(currentBlock);
-    } else if (typeof currentBlock === 'number') {
-      latestBlockNum = currentBlock;
-    }
-    if (selectedNode?.spec?.rpcTranslation === 'farcaster-l1') {
-      latestBlockNum = qLatestBlock.data;
-    }
-
-    const syncedBlock =
-      latestBlockNum > savedSyncedBlock ? latestBlockNum : savedSyncedBlock;
-    setLatestBlockNumber(syncedBlock);
-    updateNodeLSB(syncedBlock);
-  }, [qExecutionIsSyncing, qLatestBlock, selectedNode]);
 
   const onNodeAction = useCallback(
     (action: NodeAction) => {
@@ -278,22 +177,14 @@ const NodeScreen = () => {
 
   const clientName = spec.specId.replace('-beacon', '');
 
-  //TODO: save existing node version data so that users can see even when node is stopped?
-  const nodeVersionData =
-    typeof qNodeVersion === 'string' ? qNodeVersion : qNodeVersion?.currentData;
-
-  const syncData = getSyncData(
-    qExecutionIsSyncing,
-    qExecutionPeers,
-    qNetwork.status === 'rejected',
-    selectedNode?.lastRunningTimestampMs,
+  const statusObject = getStatusObject(
+    update === selectedNode.id ? NodeStatus.updating : status,
+    client?.status,
     selectedNode.updateAvailable,
-    selectedNode?.initialSyncFinished,
+    client?.syncStatus,
+    syncMilestone,
   );
-
-  // console.log('singleNodeStatus', status);
-  const statusObject = getStatusObject(status, syncData);
-  console.log('statusObject', statusObject);
+  statusObject.updateLocked = !!update;
   const nodeContent: SingleNodeContent = {
     nodeId: selectedNode.id,
     displayName: selectedNode.spec.displayName,
@@ -301,23 +192,28 @@ const NodeScreen = () => {
     iconUrl: spec.iconUrl,
     screenType: 'client',
     rpcTranslation: spec.rpcTranslation,
-    version: statusObject.stopped ? '' : formatVersion(nodeVersionData),
+    version: statusObject.stopped
+      ? ''
+      : formatVersion(client?.reading?.version),
     info: formatSpec(
       spec.category,
       // selectedNode?.config?.configValuesMap?.network ?? '',
     ),
     status: statusObject,
     stats: {
-      peers: syncData.peers,
-      currentBlock: sLatestBlockNumber,
-      diskUsageGBs: diskUsed,
+      peers: client?.reading?.peers,
+      currentBlock: client?.reading?.current,
+      diskUsageGBs: latest?.disk,
     },
     tabsData: {
-      cpuPercent,
-      memoryPercent,
-      diskUsed: selectedNode?.runtime?.usage?.diskGBs,
-      diskFree: sFreeStorageGBs,
-      diskTotal: sTotalDiskSize,
+      cpuPercent: series('cpu'),
+      memoryPercent: series('memory'),
+      diskUsed: series('disk'),
+      diskFree: latest?.freeDisk ?? 0,
+      diskTotal:
+        latest?.disk === undefined || latest.freeDisk === undefined
+          ? 0
+          : (latest.totalDisk ?? 0),
     },
     onAction: onNodeAction,
     documentation: spec.documentation,

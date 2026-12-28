@@ -2,10 +2,8 @@ import { net } from 'electron';
 import pidusage from 'pidusage';
 // import { getNodesDirPathDetails } from './files';
 
-import type { NodeId } from '../common/node';
 import { NOTIFICATIONS } from './consts/notifications';
 import logger from './logger';
-import * as storeNodes from './state/nodes';
 import { addNotification } from './state/notifications';
 
 const watchProcessPollingInterval = 300000; // 5 minutes
@@ -60,20 +58,6 @@ export const checkSystemHardware = async () => {
   }
   logger.info(warnings);
   return warnings;
-};
-
-export const updateNodeLastSyncedBlock = async (
-  nodeId: NodeId,
-  block: number,
-) => {
-  const node = storeNodes.getNode(nodeId);
-  if (node) {
-    if (block !== undefined) {
-      // logger.info(`Synced block ${block} for nodeId ${nodeId}`);
-      node.runtime.usage.syncedBlock = block;
-      storeNodes.updateNode(node);
-    }
-  }
 };
 
 export const initialize = () => {

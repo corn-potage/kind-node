@@ -57,7 +57,7 @@ export const makeCheckList = (
       valueText: t('macOSDescription', {
         version: systemData?.os?.release,
       }),
-      status: '',
+      status: 'incomplete',
     };
     if (isVersionHigher(systemData?.os?.release, TARGET_MACOS_VERSION)) {
       checkListItem.status = 'complete';

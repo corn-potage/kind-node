@@ -4,8 +4,8 @@
  * and from microsoft docs at https://learn.microsoft.com/en-us/windows/wsl/install#prerequisites
  */
 import * as os from 'node:os';
+import type { FailSystemRequirements } from '../../../common/system';
 import logger from '../../logger';
-import type { FailSystemRequirements } from '../../minSystemRequirement';
 import { execPromise } from './podman-cli';
 
 export const getFailSystemRequirements = async (): Promise<

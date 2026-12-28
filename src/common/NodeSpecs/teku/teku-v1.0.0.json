@@ -87,7 +87,7 @@
       },
       "hideFromUserAfterStart": true,
       "addNodeFlow": "advanced",
-      "documentation": "https://docs.teku.consensys.io/get-started/checkpoint-start"
+      "documentation": "https://docs.teku.consensys.com/get-started/checkpoint-start"
     },
     "p2pPorts": {
       "displayName": "P2P port (UDP and TCP)",
@@ -118,6 +118,14 @@
       "defaultValue": "Enabled",
       "infoDescription": "KindNode requires http connections",
       "documentation": "https://docs.teku.consensys.net/en/stable/Reference/CLI/CLI-Syntax/#rest-api-enabled"
+    },
+    "httpHostAddress": {
+      "displayName": "REST API address inside the container",
+      "cliConfigPrefix": "--rest-api-interface=",
+      "defaultValue": "0.0.0.0",
+      "uiControl": {
+        "type": "text"
+      }
     },
     "httpPort": {
       "displayName": "HTTP server listening port",

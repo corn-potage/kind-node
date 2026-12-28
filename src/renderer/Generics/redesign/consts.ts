@@ -3,8 +3,16 @@ import type { KindNodeRpcTranslation } from '../../../common/rpcTranslation';
 import type { NodeBackgroundId } from '../../../renderer/assets/images/nodeBackgrounds';
 
 export interface ClientStatusProps {
+  syncStatus?: import('../../../common/health').SyncStatus;
+  health?: import('../../../common/health').HealthStatus;
+  unavailable?: boolean;
+  initialSync?: boolean;
+  starting?: boolean;
+  stopping?: boolean;
+  catchingUp?: boolean;
   running?: boolean;
   updating?: boolean;
+  updateLocked?: boolean;
   initialized?: boolean; // initial initialization is done
   synchronized?: boolean; // constantly updated from checking current / height slot or block
   lowPeerCount?: boolean;
@@ -32,6 +40,9 @@ export interface ClientStatsProps {
 }
 
 export interface ClientProps {
+  issues?: import('../../../common/health').HealthIssue[];
+  single?: boolean;
+  serviceId?: string;
   id: NodeId;
   packageName: string;
   displayName: string;
@@ -47,6 +58,7 @@ export interface ClientProps {
 
 export type NodeAction = 'start' | 'stop' | 'logs' | 'settings';
 export interface NodeOverviewProps {
+  iconUrl?: string;
   name: NodeBackgroundId;
   nodeId: NodeId;
   displayName?: string;
@@ -57,7 +69,7 @@ export interface NodeOverviewProps {
   version?: string;
   status: ClientStatusProps;
   stats: ClientStatsProps;
-  onAction?: (action: NodeAction) => void;
+  onAction?: (action: NodeAction, nodeId?: NodeId) => void;
   description?: string;
   documentation?: {
     default?: string;

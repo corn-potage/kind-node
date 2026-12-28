@@ -16,9 +16,9 @@ import {
 } from './diskCapacityBarChart.css';
 
 export interface DiskCapacityBarChartProps {
-  freeSpace: number;
-  clientSpace: number;
-  totalSpace: number;
+  freeSpace?: number;
+  clientSpace?: number;
+  totalSpace?: number;
   name: NodeBackgroundId;
 }
 
@@ -28,15 +28,24 @@ const DiskCapacityBarChart = ({
   totalSpace,
   name,
 }: DiskCapacityBarChartProps) => {
-  const otherSpace = totalSpace - freeSpace;
+  const { t: g } = useTranslation('genericComponents');
+  if (
+    !totalSpace ||
+    totalSpace <= 0 ||
+    freeSpace === undefined ||
+    clientSpace === undefined ||
+    ![totalSpace, freeSpace, clientSpace].every(Number.isFinite)
+  )
+    return <div className={wrapper}>—</div>;
+  freeSpace = Math.min(totalSpace, Math.max(0, freeSpace));
+  clientSpace = Math.min(totalSpace - freeSpace, Math.max(0, clientSpace));
+  const otherSpace = totalSpace - freeSpace - clientSpace;
   const otherPercentage = (otherSpace / totalSpace) * 100;
   const clientPercentage = (clientSpace / totalSpace) * 100;
 
   const freePercentage = (freeSpace / totalSpace) * 100;
   const capitalize = (s: string) =>
     (s && s[0].toUpperCase() + s.slice(1)) || '';
-  const { t: g } = useTranslation('genericComponents');
-
   return (
     <div className={wrapper}>
       <div className={container}>

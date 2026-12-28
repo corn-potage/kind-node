@@ -1,12 +1,18 @@
+import type { Benchmark } from '../../common/system';
 import logger from '../logger';
 import { runCommand } from '../podman/podman';
-import { type Benchmark, addBenchmark } from '../state/benchmark';
+import { addBenchmark } from '../state/benchmark';
 
 export const runBenchmark = async () => {
   // run (attached) with json output
-  const output = await runCommand(
-    'run ghcr.io/nicenode/benchbuddy -r eth-node -f json',
-  );
+  const output = await runCommand([
+    'run',
+    'ghcr.io/nicenode/benchbuddy',
+    '-r',
+    'eth-node',
+    '-f',
+    'json',
+  ]);
   logger.info(`Ethereum node benchmark results: ${JSON.stringify(output)}`);
   try {
     const parsedOutput = JSON.parse(output);

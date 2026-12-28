@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { LogWithMetadata } from '../../../main/util/nodeLogUtils';
+import type { LogWithMetadata } from '../../../common/system';
 import electron from '../../electronGlobal';
 import { subscribeToChannel } from '../../ipc';
 import { useAppSelector } from '../../state/hooks';
 import { selectSelectedNodeId } from '../../state/node';
 
-import { CHANNELS } from '../../../main/messenger';
+import { CHANNELS } from '../../../common/ipc';
 import { Logs } from '../Logs/Logs';
 
 const LogsWrapper = () => {
@@ -13,12 +13,12 @@ const LogsWrapper = () => {
   const [sLogs, setLogs] = useState<LogWithMetadata[]>([]);
 
   useEffect(() => {
-    const nodeLogsListener = (message: LogWithMetadata[]) => {
+    const nodeLogsListener = (log: LogWithMetadata) => {
       setLogs((prevState) => {
         if (prevState.length < 1000) {
-          return [...prevState, message[0]];
+          return [...prevState, log];
         }
-        return [message[0]];
+        return [log];
       });
     };
     console.log('LogsWrapper: isOpen. Listening for logs.');

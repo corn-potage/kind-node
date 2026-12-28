@@ -3,19 +3,22 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { beforeEach, expect, vi } from 'vitest';
+import ethereum from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
+import geth from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
+import lighthouse from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
 import type Node from '../../common/node';
 import type { NodePackage } from '../../common/node';
 import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { assertStorageUnused as assertPodmanStorageUnused } from '../../main/containers/containerOwnership';
 import { createNodeStorage } from '../../main/files';
 import {
   addNodePackage,
   startNodePackage,
 } from '../../main/nodePackageManager';
 import { recoverNodeOperations } from '../../main/operationRecovery';
-import { assertPodmanStorageUnused } from '../../main/podman/removal';
 import * as nodeStore from '../../main/state/nodes';
 import {
   finishJournalEntry,
@@ -32,16 +35,9 @@ const { nodes, packages } = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
-vi.mock('../../main/state/store', () => {
-  const values = new Map<string, unknown>();
-  return {
-    default: {
-      get: (key: string) => structuredClone(values.get(key)),
-      set: (key: string, value: unknown) =>
-        values.set(key, structuredClone(value)),
-    },
-  };
-});
+vi.mock('../../main/state/store', async () =>
+  (await import('../fixtures/memoryStore')).memoryStoreModule(),
+);
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -49,9 +45,10 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
-vi.mock('../../main/podman/podman', () => ({}));
-vi.mock('../../main/podman/removal', () => ({
-  assertPodmanStorageUnused: vi.fn(),
+vi.mock('../../main/containers/nodeContainers', () => ({}));
+vi.mock('../../main/containers/containerMonitoring', () => ({}));
+vi.mock('../../main/containers/containerOwnership', () => ({
+  assertStorageUnused: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
@@ -89,42 +86,17 @@ vi.mock('../../main/state/nodePackages', () => ({
   },
 }));
 
-const packageSpec = {
-  specId: 'ethereum',
-  displayName: 'Ethereum',
-  execution: {
-    services: [
-      {
-        serviceId: 'executionClient',
-        name: 'Execution Client',
-        requiresCommonJwtSecret: true,
-      },
-      {
-        serviceId: 'consensusClient',
-        name: 'Consensus Client',
-        requiresCommonJwtSecret: true,
-      },
-    ],
-  },
-} as unknown as NodePackageSpecification;
-
-const clientSpec = (specId: string) =>
-  ({
-    specId,
-    displayName: specId,
-    execution: { defaultExecutionType: 'docker' },
-  }) as NodeSpecification;
-
+const packageSpec = ethereum as NodePackageSpecification;
 const services = [
   {
     serviceId: 'executionClient',
     serviceName: 'Execution Client',
-    spec: clientSpec('geth'),
+    spec: geth as NodeSpecification,
   },
   {
     serviceId: 'consensusClient',
     serviceName: 'Consensus Client',
-    spec: clientSpec('lighthouse'),
+    spec: lighthouse as NodeSpecification,
   },
 ];
 
@@ -284,4 +256,24 @@ test('preserves storage if the process died before ownership was recorded', asyn
 
   expect(getJournalEntries()).toHaveLength(1);
   expect((await stat(dataDir)).isDirectory()).toBe(true);
+});
+
+test('rejects a mixed-network pair before allocating storage', async ({
+  storage,
+}) => {
+  await expect(
+    addNodePackage(
+      packageSpec,
+      [
+        services[0],
+        { ...services[1], initialConfigValues: { network: 'Hoodi' } },
+      ],
+      {
+        storageLocation: storage.selectedStorage,
+        configValues: { network: 'Mainnet' },
+      },
+    ),
+  ).rejects.toThrow('must support and use Mainnet');
+  expect(await readdir(storage.selectedStorage)).toEqual([]);
+  expect(nodes.size).toBe(0);
 });

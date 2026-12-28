@@ -41,10 +41,6 @@
     }
   },
   "files": {
-    "ignore": [
-      "src/renderer/ethers.js",
-      "src/main/util/*.js",
-      "*genesis-l2.json"
-    ]
+    "ignore": ["src/main/util/*.js", "*genesis-l2.json"]
   }
 }

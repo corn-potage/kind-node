@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
+import type { AddNodePackageNodeService } from '../common/node';
 import type Node from '../common/node';
 import {
   type NodeId,
@@ -13,13 +14,24 @@ import {
   createNodePackage,
   isDockerNode,
 } from '../common/node';
-import type { ConfigValuesMap } from '../common/nodeConfig';
 import {
-  type NodePackageSpecification,
-  type NodeSpecification,
-  isErigonNetworkUnsupported,
+  type ConfigValuesMap,
+  getConfigString,
+  getNetwork,
+} from '../common/nodeConfig';
+import { getServiceNodes } from '../common/nodeSelectors';
+import type {
+  NodePackageSpecification,
+  NodeSpecification,
 } from '../common/nodeSpec';
+import { validatePair } from './clientVersionManager';
+import { assertStorageUnused } from './containers/containerOwnership';
+import {
+  inspectNodeContainer,
+  removePackageNetwork,
+} from './containers/nodeContainers';
 import { createNodeStorage, getNodeSpecificationsFolder } from './files';
+import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
 import { setLastRunningTime } from './node/setLastRunningTime';
@@ -33,6 +45,7 @@ import {
   getErrorMessage,
   notifyOperationFailed,
   prepareNodeForRemoval,
+  removeLegacyRunningContainers,
   startNode,
   startNodeUnlocked,
   stopNodeUnlocked,
@@ -46,8 +59,6 @@ import {
   deriveNodePackageStatus,
   getServiceStatuses,
 } from './nodePackageStatus';
-import { getContainerDetails } from './podman/podman';
-import { assertPodmanStorageUnused } from './podman/removal';
 import * as nodePackageStore from './state/nodePackages';
 import * as nodeStore from './state/nodes';
 import {
@@ -59,16 +70,11 @@ import {
   matchesJournalResource,
   saveJournalEntry,
 } from './state/operationJournal';
+import {
+  recordSyncMilestone,
+  removeSyncMilestones,
+} from './state/syncMilestones';
 import { createJwtSecretAtDirs } from './util/jwtSecrets';
-
-// Created when adding a node and is used to pair a node spec and config
-// for a specific node package service
-export type AddNodePackageNodeService = {
-  serviceId: string;
-  serviceName: string;
-  spec: NodeSpecification;
-  initialConfigValues?: ConfigValuesMap;
-};
 
 type AddNodePackageSettings = {
   storageLocation?: string;
@@ -100,25 +106,11 @@ const createNodePackageWithStorage = async (
   services: AddNodePackageNodeService[],
   settings: AddNodePackageSettings,
 ): Promise<NodePackage> => {
-  const erigon = services.find(({ spec }) => spec.specId === 'erigon');
-  if (erigon) {
-    const packageNetwork = settings.configValues?.network;
-    const clientNetwork =
-      erigon.initialConfigValues?.network ??
-      erigon.spec.execution.input?.defaultConfig?.network;
-    if (
-      isErigonNetworkUnsupported(erigon.spec, packageNetwork) ||
-      isErigonNetworkUnsupported(erigon.spec, clientNetwork)
-    ) {
-      throw new Error('The selected network is not supported by Erigon.');
-    }
-    if (
-      typeof packageNetwork === 'string' &&
-      packageNetwork !== clientNetwork
-    ) {
-      throw new Error('Erigon must use the Ethereum package network.');
-    }
-  }
+  validatePair(
+    nodeSpec,
+    services,
+    getConfigString(settings.configValues, 'network'),
+  );
   const entry: JournalEntry & { kind: 'create-package' } = {
     id,
     kind: 'create-package',
@@ -178,7 +170,7 @@ const createNodePackageWithStorage = async (
       const serviceNode: NodeService = {
         serviceId: service.serviceId,
         serviceName: service.serviceName,
-        node,
+        node: { id: node.id },
       };
       nodePackage.services.push(serviceNode);
       if (nodePackageServiceSpec.requiresCommonJwtSecret) {
@@ -217,6 +209,11 @@ const createNodePackageWithStorage = async (
     saveJournalEntry(entry);
     nodePackageStore.addNodePackage(nodePackage);
     finishJournalEntry(id);
+    recordSyncMilestone(
+      id,
+      getNetwork(nodePackage.config.configValuesMap),
+      'initial',
+    );
     return nodePackage;
   } catch (error) {
     logger.error(`Unable to add node package ${nodeSpec.specId}`, error);
@@ -310,9 +307,7 @@ export const recoverPackageCreation = async (
     );
   }
   if (owned.length && recovery === 'runtime-ready')
-    await assertPodmanStorageUnused(
-      owned.map(({ runtime }) => runtime.dataDir),
-    );
+    await assertStorageUnused(owned.map(({ runtime }) => runtime.dataDir));
   for (const record of owned) await deleteOwnedStorage(record);
   for (const { id } of services) {
     if (nodeStore.getNode(id)) nodeStore.removeNode(id);
@@ -394,6 +389,31 @@ const startNodePackageUnlocked = async (
   );
   if (automatic && servicesToStart.length === 0) return nodePackage;
 
+  let preparedImages: Map<NodeId, string> | undefined;
+  try {
+    const serviceNodes = servicesToStart.map(({ node, serviceName }) => {
+      const current = nodeStore.getNode(node.id);
+      if (!current) throw new Error(`The ${serviceName} record is missing.`);
+      return current;
+    });
+    preparedImages = await removeLegacyRunningContainers(serviceNodes);
+  } catch (error) {
+    recordPackageFailure(
+      nodePackage,
+      NodeStatus.errorStarting,
+      createOperationError('start', error),
+    );
+    throw error;
+  }
+  if (
+    automatic &&
+    !preparedImages &&
+    deriveNodePackageStatus(getServiceStatuses(nodePackage)) ===
+      NodeStatus.running
+  ) {
+    return nodePackage;
+  }
+
   logger.info(`Starting node package ${JSON.stringify(nodePackage)}`);
   nodePackage.status = NodeStatus.starting;
   nodePackage.lastStartedTimestampMs = Date.now();
@@ -411,7 +431,9 @@ const startNodePackageUnlocked = async (
   }
   for (const service of servicesToStart) {
     try {
-      await startNodeUnlocked(service.node.id);
+      await startNodeUnlocked(service.node.id, {
+        preparedImage: preparedImages?.get(service.node.id),
+      });
     } catch (error) {
       logger.error(`Unable to start node service: ${service.serviceId}`);
       recordPackageFailure(
@@ -431,12 +453,10 @@ const startNodePackageUnlocked = async (
       if (node?.status !== NodeStatus.running) return;
 
       try {
-        const containerIds = node.runtime.processIds ?? [];
-        const details =
-          containerIds.length > 0
-            ? await getContainerDetails(containerIds)
-            : undefined;
-        if (details?.State?.Running) return;
+        const details = node.runtime.processIds?.length
+          ? await inspectNodeContainer(node)
+          : undefined;
+        if (details?.running) return;
         throw new Error(
           'The container is no longer running. Check the node logs.',
         );
@@ -556,6 +576,7 @@ export const removeNodePackage = async (
     assertPackageOwnsServices(nodePackage, serviceNodes);
     const records = [nodePackage, ...serviceNodes];
     if (options.isDeleteStorage) {
+      assertServiceRecordsPresent(nodePackage, serviceNodes);
       assertExpectedStoragePaths(records, options.expectedStoragePaths);
       for (const record of records)
         await assertOwnedStorageCanBeDeleted(record);
@@ -582,9 +603,7 @@ export const removeNodePackage = async (
 
     if (options.isDeleteStorage) {
       saveJournalEntry({ ...removal, stage: 'removing-storage' });
-      await assertPodmanStorageUnused(
-        records.map(({ runtime }) => runtime.dataDir),
-      );
+      await assertStorageUnused(records.map(({ runtime }) => runtime.dataDir));
       for (const record of records) await deleteOwnedStorage(record);
     }
 
@@ -592,14 +611,34 @@ export const removeNodePackage = async (
     for (const node of serviceNodes) {
       if (nodeStore.getNode(node.id)) nodeStore.removeNode(node.id);
     }
+    // The clients' private network is no longer needed. Leaving it
+    // behind is harmless, so a failure here doesn't stop the removal.
+    await removePackageNetwork(nodeId).catch((error) =>
+      logger.error('Unable to remove the node package network', error),
+    );
     const removed = nodePackageStore.removeNodePackage(nodeId);
     finishJournalEntry(nodeId);
+    removeSyncMilestones(nodeId);
+    forgetHistory(records.map(({ id }) => id));
     return removed;
   });
 };
 
 const getPackageServiceNodes = (nodePackage: NodePackage) =>
-  nodePackage.services.map(({ node }) => nodeStore.getNode(node.id) ?? node);
+  getServiceNodes(nodePackage, nodeStore.getNode);
+
+// Without a client's record its storage can't be verified, so only removal
+// that keeps the data is possible.
+const assertServiceRecordsPresent = (
+  nodePackage: NodePackage,
+  serviceNodes: Node[],
+) => {
+  if (serviceNodes.length !== nodePackage.services.length) {
+    throw new Error(
+      'A client record of this node is missing. Remove the node with Keep Node Data selected.',
+    );
+  }
+};
 
 const assertPackageOwnsServices = (
   nodePackage: NodePackage,
@@ -631,6 +670,7 @@ export const getBulkRemovalPlan = async (): Promise<BulkRemovalPlan> => {
   for (const nodePackage of nodePackageStore.getNodePackages()) {
     const serviceNodes = getPackageServiceNodes(nodePackage);
     assertPackageOwnsServices(nodePackage, serviceNodes);
+    assertServiceRecordsPresent(nodePackage, serviceNodes);
     const records = [nodePackage, ...serviceNodes];
     for (const record of records) await assertOwnedStorageCanBeDeleted(record);
     plan.push({
@@ -780,7 +820,6 @@ export const restartNodePackagesNotStoppedByUser = async () => {
     .filter(
       (node) =>
         node.stoppedBy !== NodeStoppedBy.user &&
-        node.status !== NodeStatus.running &&
         !getPackageOperationIds(node.id).some(
           (id) => isNodeOperationPending(id) || hasPendingJournalOperation(id),
         ) &&

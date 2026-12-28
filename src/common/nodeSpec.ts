@@ -161,6 +161,9 @@ export type NodePackageSpecification = {
   resources?: LabelValuesSectionItemsProps[];
 };
 
+export type NodeLibrary = Record<string, NodeSpecification>;
+export type NodePackageLibrary = Record<string, NodePackageSpecification>;
+
 export const isErigonNetworkUnsupported = (
   spec: NodeSpecification | undefined,
   network: ConfigValue,

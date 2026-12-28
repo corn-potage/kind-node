@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { app } from 'electron';
+import { quoteForPowerShell } from '../../../common/commandArgs';
 import { execAwait } from '../../execHelper';
 import { getNNDirPath } from '../../files';
 import logger from '../../logger';
@@ -35,7 +36,7 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
       ];
       foldersToDelete.forEach(async (folderPath) => {
         try {
-          const rmCommand = `Remove-Item -Path ${folderPath} -Recurse -Force`;
+          const rmCommand = `Remove-Item -Path ${quoteForPowerShell(folderPath)} -Recurse -Force`;
           ({ stdout, stderr } = await execAwait(rmCommand, {
             log: true,
             shell: 'powershell.exe',
@@ -62,7 +63,7 @@ const uninstallOnWindows = async (): Promise<boolean | { error: string }> => {
     // );
 
     let { stdout, stderr } = await execAwait(
-      `Start-Process -FilePath '${podmanExeFilePath}' -ArgumentList "/uninstall -Silent -Quiet" -Wait`,
+      `Start-Process -FilePath ${quoteForPowerShell(podmanExeFilePath)} -ArgumentList "/uninstall -Silent -Quiet" -Wait`,
       { log: true, shell: 'powershell.exe' },
     );
     // todo: report event if fails. Requires podman.exe specific parsing or a clever way to see

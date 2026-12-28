@@ -1,4 +1,12 @@
 {
+  "health": {
+    "connecting": "Connecting",
+    "syncing": "Syncing",
+    "synced": "Synced",
+    "unknown": "Unknown",
+    "stalled": "Stalled",
+    "degraded": "Degraded"
+  },
   "AboutSecondsRemaining": "About {{seconds}} seconds remaining",
   "AboutMinutesAndSecondsRemaining": "{{minutes}} minutes and {{remainingSeconds}} seconds remaining",
   "CheckForUpdates": "Check for updates...",
@@ -47,6 +55,8 @@
   "NoNetwork": "No Network",
   "NoConnection": "No Connection",
   "Syncing": "Syncing",
+  "RuntimeUnavailable": "Unavailable",
+  "CheckPodman": "Check Podman",
   "CatchingUp": "Catching up...",
   "InProgress": "In progress...",
   "Starting": "Starting",

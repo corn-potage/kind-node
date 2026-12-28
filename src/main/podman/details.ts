@@ -1,19 +1,10 @@
+import type { PodmanDetails } from '../../common/system';
 import {
   PODMAN_LATEST_VERSION,
   PODMAN_MIN_VERSION,
   getInstalledPodmanVersion,
 } from './install/install';
 import { isPodmanInstalled, isPodmanRunning } from './podman';
-
-export type PodmanDetails = {
-  isInstalled: boolean;
-  isRunning?: boolean;
-  installedVersion?: string;
-  minimumVersionRequired?: string;
-  latestVersionAvailable?: string;
-  isOutdated?: boolean; // user must update podman
-  isOptionalUpdateAvailable?: boolean;
-};
 
 export const getPodmanDetails = async (): Promise<PodmanDetails> => {
   const isInstalled = await isPodmanInstalled();

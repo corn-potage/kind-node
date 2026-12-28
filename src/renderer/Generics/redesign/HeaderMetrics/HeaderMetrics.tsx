@@ -33,6 +33,7 @@ export const HeaderMetrics = (props: NodeOverviewProps) => {
               statsValue={statsValue}
               statsType={assignedMetric[index]}
               rpcTranslation={rpcTranslation}
+              syncStatus={status.syncStatus}
             />
             {index !== 3 && <VerticalLine />}
           </React.Fragment>

@@ -35,12 +35,29 @@ export interface MetricTypesProps {
   statsType?: MetricStats;
   statsValue?: string | number;
   info?: string;
+  syncStatus?: import('../../../../common/health').SyncStatus;
   rpcTranslation?: KindNodeRpcTranslation;
 }
 
 const getStatusDetails = (statusValue: string, t: any) => {
   // console.log('statusValue', statusValue);
   switch (statusValue) {
+    case 'unavailable':
+      return {
+        color: yellow,
+        title: t('RuntimeUnavailable'),
+        label: t('CheckPodman'),
+      };
+    case 'connecting':
+    case 'unknown':
+    case 'stalled':
+    case 'degraded':
+      return {
+        color: statusValue === 'connecting' ? sync : yellow,
+        iconId: statusValue === 'connecting' ? 'syncing' : undefined,
+        title: t(`health.${statusValue}`),
+        label: t('Running'),
+      };
     case SYNC_STATUS.UPDATING:
       return {
         color: updating,
@@ -102,7 +119,7 @@ const getStatsDetails = (
     case 'currentBlock':
       return {
         iconId: 'slots',
-        title: `${(statsValue || 0).toLocaleString()}`,
+        title: statsValue?.toLocaleString() ?? '—',
         label:
           rpcTranslation === 'farcaster-l1'
             ? `Farcaster ${t('Messages')}`
@@ -118,7 +135,7 @@ const getStatsDetails = (
         iconId: 'peers',
         title:
           statsValue === undefined
-            ? `${0}`
+            ? '—'
             : typeof statsValue === 'string'
               ? `${(Number.parseInt(statsValue, 10) || 0).toLocaleString()}`
               : `${statsValue.toLocaleString()}`,
@@ -142,7 +159,10 @@ const getStatsDetails = (
     case 'diskUsageGBs':
       return {
         iconId: 'disks',
-        title: `${Number(statsValue).toFixed(2)} GB`,
+        title:
+          statsValue === undefined
+            ? '—'
+            : `${Number(statsValue).toFixed(2)} GB`,
         label: t('DiskUsage'),
       };
     default:
@@ -155,6 +175,7 @@ export const MetricTypes = ({
   statsValue,
   info,
   rpcTranslation,
+  syncStatus,
 }: MetricTypesProps) => {
   const { t: g } = useTranslation('genericComponents');
   const isStatusStatsType = statsType === 'status';
@@ -162,6 +183,13 @@ export const MetricTypes = ({
   let details = {};
   if (isStatusStatsType) {
     details = getStatusDetails(statsValue as string, g);
+    if (statsValue === 'degraded' && syncStatus && syncStatus !== 'unknown') {
+      details = {
+        color: yellow,
+        title: g(`health.${syncStatus}`),
+        label: g('health.degraded'),
+      };
+    }
   } else if (statsType) {
     details = getStatsDetails(
       statsType,

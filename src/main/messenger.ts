@@ -1,14 +1,22 @@
 import type { BrowserWindow } from 'electron';
+import {
+  CHANNELS,
+  type RendererChannel,
+  type RendererEvents,
+} from '../common/ipc';
+import { getMainWindow, setMainWindow } from './appWindow';
 
-// import logger from './logger';
+export { CHANNELS };
 
-let mainWindow: BrowserWindow | null = null;
+export const setWindow = (window: BrowserWindow | null): void =>
+  setMainWindow(window);
 
-export const setWindow = (inMainWindow: BrowserWindow | null): void => {
-  mainWindow = inMainWindow;
-};
-
-export const send = (channel: string, ...args: any[]): void => {
+/** Sends a message to the UI. The preload script spreads the arguments. */
+export const send = <C extends RendererChannel>(
+  channel: C,
+  ...args: RendererEvents[C]
+): void => {
+  const mainWindow = getMainWindow();
   if (
     !mainWindow ||
     mainWindow.isDestroyed() ||
@@ -16,19 +24,5 @@ export const send = (channel: string, ...args: any[]): void => {
   ) {
     return;
   }
-  // console.log('sending', channel, args);
   mainWindow.webContents.send(channel, args);
 };
-
-export const CHANNELS = {
-  userNodes: 'userNodes',
-  userNodePackages: 'userNodePackages',
-  nodeLogs: 'nodeLogs',
-  podman: 'podman',
-  podmanInstall: 'podmanInstall',
-  openPodmanModal: 'openPodmanModal',
-  openNodePackageScreen: 'openNodePackageScreen',
-  theme: 'theme',
-  notifications: 'notifications',
-};
-export const CHANNELS_ARRAY = Object.keys(CHANNELS);

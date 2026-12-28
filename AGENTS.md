@@ -24,17 +24,18 @@ installs and manages (on macOS and Windows inside a Podman VM). It is a fork of
 | All unit tests | `npm run test` |
 | Frontend tests only | `npm run testFrontend` |
 | Backend tests only | `npm run testBackend` |
-| Type check (not yet clean) | `npm run typecheck` |
-| Compare type errors with the CI baseline | `npm run typecheck:baseline` |
+| Type check | `npm run typecheck` |
 | Package for this platform | `npm run package` |
 | Build installers | `npm run make` |
 | Storybook | `npm run storybook` |
 | e2e tests (need a packaged build) | `E2E_BUILD=true npm run make` then `npm run wdio` |
+| Real Podman network check (opt-in, starts containers) | `KINDNODE_REAL_PODMAN_TEST=1 npm run testCi -- podmanNetwork` |
+| Real Podman image retention check (opt-in, builds images) | `KINDNODE_REAL_PODMAN_TEST=1 npm run testCi -- podmanImageRetention` |
 
 The pre-commit hook runs `safeFix`, `lint`, `package` and `test`, so commits
 are slow. CI (`.github/workflows/test.yml`) runs `npm ci`, `lint`, `test` and
-`typecheck:baseline` on Ubuntu. When fixing existing errors or moving lines,
-review the baseline diff as described in the README. Do not add new errors.
+`typecheck` on Ubuntu. The type check has no errors; keep it that way
+without `@ts-ignore` or similar suppressions.
 
 A local `.env` can set `KINDNODE_ENV=development`.
 
@@ -42,13 +43,24 @@ A local `.env` can set `KINDNODE_ENV=development`.
 
 - `src/main/` – Electron main process (Node.js).
   - `main.ts` entry, `preload.ts` bridge, `ipc.ts` handlers,
-    `messenger.ts` main-to-renderer channels (`CHANNELS`).
-  - `podman/` Podman install, VM (`machine.ts`), container start and metrics.
-  - `docker/` legacy Docker support, little used.
+    `messenger.ts` sends main-to-renderer messages, `appWindow.ts` holds the
+    app window and menu.
+  - `containers/` the container runtime interface (`runtime.ts`), run and
+    init specs (`containerSpec.ts`), client start/stop (`nodeContainers.ts`),
+    private networks (`networkPolicy.ts`), ports, ownership and metrics.
+  - `podman/` Podman install, VM (`machine.ts`) and `podmanRuntime.ts`, the
+    Podman implementation of the runtime interface.
   - `nodeManager.ts`, `nodePackageManager.ts`, `nodeLibraryManager.ts`
     lifecycle of nodes, node packages and the bundled spec library.
+    `upgradeRecovery.ts` and `clientVersionManager.ts` verify client
+    version changes and decide when a rollback is safe.
+  - `health/` Ethereum health monitor and runtime state sent to the UI.
+  - `history/` bounded resource and sync history in
+    `userData/history/timeseries-v1.json`.
   - `state/` persisted app state (electron-store): nodes, packages, settings,
-    notifications.
+    notifications, the operation journal. `storeMigrations.ts` versions the
+    saved state: add a migration there, with a test, when its shape
+    changes.
   - `nn-auto-updater/`, `updater.ts` app auto-update (Linux has its own path).
   - `benchbuddy/` sync benchmarking helper.
 - `src/renderer/` – React UI (Redux Toolkit state, vanilla-extract CSS).
@@ -56,6 +68,10 @@ A local `.env` can set `KINDNODE_ENV=development`.
   - `Generics/redesign/` reusable components, with Storybook stories.
   - `state/` Redux slices and services that call the main process over IPC.
 - `src/common/` – types shared by both processes, plus `NodeSpecs/`.
+  `ipc.ts` is the typed contract of every call and message between the UI
+  and the main process. `nodeSelectors.ts` resolves a package's clients
+  from their IDs. `dataCompatibility.ts` lists known client data format
+  boundaries.
   - `NodeSpecs/<client>/<client>-vX.Y.Z.json` describe each client
     (image, ports, config controls, CLI flag translation). Node packages
     such as `ethereum` combine an execution and a consensus client. Specs are
@@ -72,8 +88,10 @@ A local `.env` can set `KINDNODE_ENV=development`.
 - TypeScript, ES modules, 2-space indent, single quotes (Biome). Run
   `npm run safeFix` before committing.
 - Keep main/renderer separation: the renderer reaches the system only through
-  the preload bridge and IPC. New IPC handlers go in `src/main/ipc.ts` with a
-  matching typed entry in `src/renderer/preload.d.ts`.
+  the preload bridge and IPC, and imports types from `src/common/`, not from
+  `src/main/`. A new call needs an entry in `MainApi` and the channel list in
+  `src/common/ipc.ts` and a handler in `src/main/ipc.ts`; the preload bridge
+  picks it up from the list.
 - UI text goes through i18n (`t('Key')`), not hard-coded strings.
 - Keep the shipped UI and layouts. Propose UI changes separately rather than
   redesigning screens as part of other work.
@@ -83,6 +101,11 @@ A local `.env` can set `KINDNODE_ENV=development`.
 - Don't link to nicenode.xyz or fetch from api.nicenode.xyz. Point links at
   this repository.
 - Keep the NiceNode copyright line in `LICENSE`.
+- Run processes with an executable and an argument array, never a shell
+  string built from values. IPC handlers check the sender and validate every
+  argument (`src/main/ipcValidation.ts`); specs come from the bundled library
+  by ID. RPC ports are published on 127.0.0.1 only
+  (`src/main/containers/networkPolicy.ts`).
 
 ## Commits and pull requests
 
@@ -96,9 +119,9 @@ A local `.env` can set `KINDNODE_ENV=development`.
 
 ## Things to be careful with
 
-- Anything that touches node data folders, Podman VM settings or
-  `nuclearUninstall.ts` can destroy a multi-day sync. Treat these as high risk
-  and say so in the PR.
+- Anything that touches node data folders, Podman VM settings, saved state
+  migrations, client image changes or `nuclearUninstall.ts` can destroy a
+  multi-day sync. Treat these as high risk and say so in the PR.
 - Running a real node needs hundreds of GB of disk and hours of sync, so most
   changes can't be checked end to end in CI. Say what you did and didn't test.
 - macOS and Windows packaged builds are currently untested.

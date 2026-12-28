@@ -1,3 +1,4 @@
+import type { LogLevel, LogWithMetadata } from '../../common/system';
 // For more log levels, see page 11 of RFC spec https://www.rfc-editor.org/rfc/rfc5424
 // Docker uses RFC3339Nano timestamp, https://docs.docker.com/engine/reference/commandline/logs/#description
 // more https://pkg.go.dev/time#pkg-constants
@@ -8,13 +9,6 @@
  * timestamp: UTC timestamp in ms
  */
 import { timestampFromString } from './timestamp';
-
-export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
-export type LogWithMetadata = {
-  message: string;
-  level?: LogLevel;
-  timestamp?: number;
-};
 
 const trimLogHeader = (log: string, client: string) => {
   if (client === 'geth' || client === 'op-geth') {

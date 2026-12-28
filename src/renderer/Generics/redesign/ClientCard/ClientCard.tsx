@@ -7,7 +7,7 @@ import { Label, type LabelColor } from '../Label/Label';
 import NodeIcon from '../NodeIcon/NodeIcon';
 import ProgressBar from '../ProgressBar/ProgressBar';
 // import ProgressBar from '../ProgressBar/ProgressBar';
-import type { ClientProps, ClientStatusProps } from '../consts';
+import type { ClientProps } from '../consts';
 // import { common } from '../theme.css';
 import { SYNC_STATUS } from '../consts.js';
 import { common } from '../theme.css';
@@ -36,6 +36,7 @@ export const ClientCard = (props: ClientProps) => {
     onClick,
     stats,
     iconUrl,
+    issues,
     single,
   } = props;
 
@@ -82,13 +83,35 @@ export const ClientCard = (props: ClientProps) => {
   //     stats.highestBlock - stats.currentBlock > 10);
 
   // Only a running client can be syncing, and only once it reports progress.
+  const degraded = status.health === 'degraded';
+  const warningLabel =
+    issues?.length === 1 && issues[0] === 'lowPeers'
+      ? g('LowPeerCount')
+      : g('health.degraded');
   const showSyncProgress =
     status.running &&
+    (!status.health ||
+      status.health === 'syncing' ||
+      (degraded && status.syncStatus === 'syncing')) &&
+    (stats.highestSlot > stats.currentSlot ||
+      stats.highestBlock > stats.currentBlock) &&
     !status.noConnection &&
     !status.synchronized &&
     ((stats.currentBlock ?? 0) > 0 || (stats.currentSlot ?? 0) > 0);
 
+  const statusKeys = (
+    [
+      'synchronized',
+      'blocksBehind',
+      'lowPeerCount',
+      'noConnection',
+      'updateAvailable',
+    ] as const
+  ).filter((key) => status[key] === true);
+
   const renderContents = () => {
+    if (status.unavailable)
+      return <Label type="orange" label={g('RuntimeUnavailable')} />;
     if (
       status.stopped ||
       status.updating ||
@@ -122,12 +145,31 @@ export const ClientCard = (props: ClientProps) => {
       }
       return <Label type="gray" label={label} />;
     }
-    const { updating, running, error, ...statusLabels } = status;
-    const statusKeys = Object.keys(statusLabels).filter((k: string) => {
-      const statusKey = k as keyof ClientStatusProps;
-      return status[statusKey] === true;
-    });
-
+    if (status.health && !status.synchronized && !showSyncProgress) {
+      return (
+        <div className={clientLabels}>
+          {status.updateAvailable && (
+            <Label type="purple" label={g('UpdateAvailable')} />
+          )}
+          <Label
+            type={
+              ['degraded', 'stalled'].includes(status.health)
+                ? 'orange'
+                : 'gray'
+            }
+            label={degraded ? warningLabel : g(`health.${status.health}`)}
+          />
+          {degraded && status.syncStatus === 'synced' && (
+            <Label type="green" label={g('Synchronized')} />
+          )}
+          {degraded &&
+            (status.syncStatus === 'syncing' ||
+              status.syncStatus === 'connecting') && (
+              <Label type="gray" label={g(`health.${status.syncStatus}`)} />
+            )}
+        </div>
+      );
+    }
     // Helper function to calculate progress
     const calculateProgress = () => {
       let progress = 0;
@@ -147,8 +189,9 @@ export const ClientCard = (props: ClientProps) => {
 
     return (
       <>
-        {statusKeys.length > 0 && (
+        {(statusKeys.length > 0 || degraded) && (
           <div className={clientLabels}>
+            {degraded && <Label type="orange" label={warningLabel} />}
             {statusKeys.map((key) => {
               const labelDetails = getLabelDetails(key);
               return (
@@ -171,7 +214,11 @@ export const ClientCard = (props: ClientProps) => {
             progress={calculateProgress()}
             showPercent
             caption={
-              !status.catchingUp ? g('InitialSyncInProgress') : g('CatchingUp')
+              status.catchingUp
+                ? g('CatchingUp')
+                : status.initialSync
+                  ? g('InitialSyncInProgress')
+                  : g('Syncing')
             }
             outerStyle={{ height: '20px' }}
             innerStyle={{ height: '20px' }}
@@ -193,15 +240,7 @@ export const ClientCard = (props: ClientProps) => {
       return 186; // Height for single label states
     }
 
-    const hasStatusLabels = Object.keys(status).some(
-      (key) =>
-        key !== 'updating' &&
-        key !== 'running' &&
-        key !== 'error' &&
-        status[key as keyof ClientStatusProps],
-    );
-
-    if (showSyncProgress && hasStatusLabels) {
+    if (showSyncProgress && (statusKeys.length > 0 || degraded)) {
       return 132; // Height when both sync progress and labels are shown
     }
 
@@ -230,7 +269,6 @@ export const ClientCard = (props: ClientProps) => {
           onClick();
         }
       }}
-      // biome-ignore lint: useSemanticElements
       role="presentation"
     >
       <div

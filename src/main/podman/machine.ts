@@ -11,7 +11,7 @@ export const getKindNodeMachine = async (): Promise<
   MachineJSON | undefined
 > => {
   try {
-    const result = await runCommand('machine list --format json');
+    const result = await runCommand(['machine', 'list', '--format', 'json']);
     if (!result) {
       logger.error(`Podman machine ls result returned: ${result}`);
       return undefined;
@@ -50,7 +50,7 @@ export const startMachineIfCreated = async (): Promise<boolean> => {
         logger.info(
           "Podman machine found, but it isn't running or starting yet. Starting...",
         );
-        await runCommand(`machine start ${KINDNODE_MACHINE_NAME}`);
+        await runCommand(['machine', 'start', KINDNODE_MACHINE_NAME]);
         // todoo: validate machine started properly
       } else {
         logger.info('Podman machine in state of running or starting');
@@ -71,7 +71,7 @@ export const stopMachineIfCreated = async (): Promise<boolean> => {
   try {
     const nnMachine = await getKindNodeMachine();
     if (nnMachine) {
-      await runCommand(`machine stop ${KINDNODE_MACHINE_NAME}`);
+      await runCommand(['machine', 'stop', KINDNODE_MACHINE_NAME]);
       // todo: validate machine stopped properly
       // consider: removing the machine here if the machine is stuck
       return true;
@@ -88,11 +88,11 @@ export const stopMachineIfCreated = async (): Promise<boolean> => {
  */
 export const removeKindNodeMachine = async (): Promise<string | undefined> => {
   // --force stops the machine and does not prompt before removing
-  const command = `machine rm --force ${KINDNODE_MACHINE_NAME}`;
+  const command = ['machine', 'rm', '--force', KINDNODE_MACHINE_NAME];
   try {
     await runCommand(command);
   } catch (err) {
-    const errorMessage = `Error running command podman ${command}`;
+    const errorMessage = `Error running command podman ${command.join(' ')}`;
     logger.error(errorMessage);
     logger.error(err);
     return errorMessage;

@@ -1,31 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  relaunch: vi.fn(),
+  quit: vi.fn(),
+  spawnSync: vi.fn(),
   version: '0.7.0',
   packageType: 'deb',
   downloadFile: vi.fn(),
 }));
 
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawnSync: mocks.spawnSync,
+}));
 vi.mock('electron', () => ({
-  app: { getVersion: () => mocks.version, getPath: () => '/tmp' },
+  app: {
+    relaunch: mocks.relaunch,
+    quit: mocks.quit,
+    name: 'KindNode',
+    getVersion: () => mocks.version,
+    getPath: () => '/tmp',
+  },
 }));
 vi.mock('../../main/logger', () => ({ default: { info: vi.fn() } }));
 vi.mock('../../main/files', () => ({ getNNDirPath: () => '/does-not-exist' }));
-vi.mock('../../main/downloadFile', () => ({
+vi.mock('../../main/downloadFile', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   downloadFile: mocks.downloadFile,
+  sha256OfFile: async () => 'a'.repeat(64),
 }));
 vi.mock('../../main/nn-auto-updater/findPackageManager', () => ({
-  findPackageManager: vi.fn(),
+  findPackageManager: async () => 'dpkg',
   findPackageType: async () => mocks.packageType,
 }));
 
-const asset = (name: string) => ({
+const RELEASES =
+  'https://github.com/corn-potage/kind-node/releases/download/v0.8.0';
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+const asset = (name: string, digest: string | null = DIGEST) => ({
   name,
   size: 1,
-  browser_download_url: `https://example.com/${name}`,
+  browser_download_url: `${RELEASES}/${name}`,
+  digest,
 });
 
-const check = async (latestTag: string | null, assetNames: string[] = []) => {
+const check = async (
+  latestTag: string | null,
+  assetNames: string[] = [],
+  digest: string | null = DIGEST,
+) => {
   vi.stubGlobal('fetch', async () =>
     latestTag === null
       ? new Response('{}', { status: 404 })
@@ -33,7 +56,7 @@ const check = async (latestTag: string | null, assetNames: string[] = []) => {
           tag_name: latestTag,
           body: 'notes',
           published_at: '2026-01-01T00:00:00Z',
-          assets: assetNames.map(asset),
+          assets: assetNames.map((name) => asset(name, digest)),
         }),
   );
   // the module remembers the local package type, so load it again for each check
@@ -67,7 +90,13 @@ describe('Linux updater', () => {
       'notes',
       latest.slice(1),
       new Date('2026-01-01T00:00:00Z'),
-      'https://example.com/kind-node_amd64.deb',
+      `${RELEASES}/kind-node_amd64.deb`,
+    );
+    expect(mocks.downloadFile).toHaveBeenCalledWith(
+      `${RELEASES}/kind-node_amd64.deb`,
+      '/does-not-exist',
+      undefined,
+      { sha256: 'a'.repeat(64), size: 1 },
     );
   });
 
@@ -96,13 +125,61 @@ describe('Linux updater', () => {
       'k.arm64.rpm',
       'k.x86_64.rpm',
     ]);
-    expect(mocks.downloadFile.mock.calls[0][0]).toBe(
-      `https://example.com/${expected}`,
+    expect(mocks.downloadFile.mock.calls[0][0]).toBe(`${RELEASES}/${expected}`);
+  });
+
+  it('propagates a failed Debian install without relaunching or treating a repair as success', async () => {
+    mocks.downloadFile.mockResolvedValue('/tmp/k_amd64.deb');
+    await check('v0.8.0', ['k_amd64.deb']);
+    mocks.spawnSync.mockImplementation((tool, args) => {
+      if (tool === 'which') return { status: 0, stdout: '/usr/bin/pkexec' };
+      return args.at(-1) === 'apt-get install -y -- /tmp/k_amd64.deb'
+        ? { status: 100, stderr: 'installation failed' }
+        : { status: 0 };
+    });
+    const { quitAndInstall } = await import(
+      '../../main/nn-auto-updater/githubReleases'
     );
+    await expect(quitAndInstall()).rejects.toThrow('installation failed');
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+    expect(mocks.quit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a release file without a SHA-256 digest', async () => {
+    const emit = await check('v0.8.0', ['kind-node_amd64.deb'], null);
+    expect(emit).toHaveBeenLastCalledWith('error', expect.any(Error));
+    expect(mocks.downloadFile).not.toHaveBeenCalled();
   });
 
   it('reports an error when no package matches', async () => {
     const emit = await check('v0.8.0', ['k.zip']);
     expect(emit).toHaveBeenLastCalledWith('error', expect.any(Error));
+  });
+});
+
+describe('Linux update install command', () => {
+  it('quotes the package path and runs bash through pkexec without a shell', async () => {
+    const { buildInstallScript, buildSudoArgs } = await import(
+      '../../main/nn-auto-updater/githubReleases'
+    );
+    const script = buildInstallScript(
+      'dpkg',
+      'deb',
+      "/home/a b/it's $(x).deb",
+      'KindNode',
+    );
+    expect(script).toBe("apt-get install -y -- '/home/a b/it'\\''s $(x).deb'");
+    expect(buildSudoArgs('/usr/bin/pkexec', script, 'KindNode')).toEqual([
+      '--disable-internal-agent',
+      '/bin/bash',
+      '-c',
+      script,
+    ]);
+    expect(buildSudoArgs('/usr/bin/kdesudo', 'echo hi', 'KindNode')).toEqual([
+      '--comment',
+      'KindNode would like to update',
+      '-c',
+      "/bin/bash -c 'echo hi'",
+    ]);
   });
 });

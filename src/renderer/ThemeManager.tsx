@@ -6,8 +6,8 @@ import {
   useEffect,
   useState,
 } from 'react';
-import { CHANNELS } from '../main/messenger';
-import type { Settings } from '../main/state/settings';
+import { CHANNELS } from '../common/ipc';
+import type { Settings } from '../common/settings';
 import { darkTheme, lightTheme } from './Generics/redesign/theme.css';
 import type { ThemeSetting } from './Presentational/Preferences/Preferences';
 import electron from './electronGlobal';

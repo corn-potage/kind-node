@@ -1,5 +1,5 @@
 import type { Systeminformation } from 'systeminformation';
-import type { SystemData } from '../../../main/systemInfo';
+import type { SystemData } from '../../../common/system';
 
 export type SystemStorageLocation = {
   type: string;

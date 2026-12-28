@@ -2,6 +2,7 @@ import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import url from 'node:url';
 import checkDiskSpace from 'check-disk-space';
+import type { CheckStorageDetails } from '../common/system';
 
 import { app } from 'electron';
 import type { NodeId, NodeRuntime } from '../common/node';
@@ -114,17 +115,9 @@ export const getSystemFreeDiskSpace = async (
   diskSpacePath?: string,
 ): Promise<number> => {
   const pathToCheck: string = diskSpacePath || app.getPath('userData');
-  // https://github.com/Alex-D/check-disk-space/issues/30
-  // @ts-ignore:next-line
   const diskSpace = await checkDiskSpace(pathToCheck);
-  console.log('diskSpace: ', diskSpace);
   const freeInGBs = diskSpace.free * 1e-9;
   return freeInGBs;
-};
-
-export type CheckStorageDetails = {
-  folderPath: string;
-  freeStorageGBs: number;
 };
 
 export const getNodesDirPathDetails =
@@ -138,8 +131,6 @@ export const getNodesDirPathDetails =
   };
 
 export const getSystemDiskSize = async (): Promise<number> => {
-  // https://github.com/Alex-D/check-disk-space/issues/30
-  // @ts-ignore:next-line
   const diskSpace = await checkDiskSpace(app.getPath('userData'));
   const sizeInGBs = diskSpace.size * 1e-9;
   return sizeInGBs;

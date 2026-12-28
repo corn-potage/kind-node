@@ -1,4 +1,4 @@
-import type { PodmanDetails } from '../../../main/podman/details';
+import type { PodmanDetails } from '../../../common/system';
 
 export const arePodmanRequirementsMet = (
   podmanDetails: PodmanDetails,

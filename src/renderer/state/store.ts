@@ -1,21 +1,19 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { setupListeners } from '@reduxjs/toolkit/query/react';
 import modalReducer from './modal';
-import { RtkqNetwork } from './network';
 import nodeReducer from './node';
 import { RtkqNodeService } from './nodeService';
 import { RtkqNotificationsService } from './notificationsService';
-import { RtkqExecutionWs } from './services';
+import runtimeReducer from './runtime';
 import { RtkqSettingsService } from './settingsService';
 
 export const store = configureStore({
   reducer: {
     node: nodeReducer,
+    runtime: runtimeReducer,
     modal: modalReducer,
     [RtkqNodeService.reducerPath]: RtkqNodeService.reducer,
     [RtkqSettingsService.reducerPath]: RtkqSettingsService.reducer,
-    [RtkqExecutionWs.reducerPath]: RtkqExecutionWs.reducer,
-    [RtkqNetwork.reducerPath]: RtkqNetwork.reducer,
     [RtkqNotificationsService.reducerPath]: RtkqNotificationsService.reducer,
   },
   middleware: (getDefaultMiddleware) =>
@@ -24,8 +22,6 @@ export const store = configureStore({
     })
       .concat(RtkqNodeService.middleware)
       .concat(RtkqSettingsService.middleware)
-      .concat(RtkqExecutionWs.middleware)
-      .concat(RtkqNetwork.middleware)
       .concat(RtkqNotificationsService.middleware),
 });
 // optional, but required for refetchOnFocus/refetchOnReconnect behaviors

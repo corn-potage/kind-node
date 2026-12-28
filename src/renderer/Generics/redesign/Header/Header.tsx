@@ -70,8 +70,21 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
     label: status.stopping ? g('Stopping...') : g('Starting...'),
     iconId: 'sync',
   };
+  const locked = status.updating || status.updateLocked;
+  const checkPodman: ButtonProps = {
+    label: g('CheckPodman'),
+    iconId: 'settings',
+    onClick: () =>
+      dispatch(
+        setModalState({
+          isModalOpen: true,
+          screen: { route: modalRoutes.podman, type: 'modal' },
+        }),
+      ),
+  };
   let startStopButtonProps: ButtonProps;
-  if (status.error) {
+  if (status.unavailable) startStopButtonProps = checkPodman;
+  else if (status.error) {
     startStopButtonProps = startButtonProps; // show both buttons in case of error
   } else if (status.stopping || status.starting) {
     startStopButtonProps = transitionButtonProps;
@@ -108,7 +121,7 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
         )}
       </div>
       <div className={buttonContainer}>
-        {status.updateAvailable && (
+        {status.updateAvailable && !locked && !status.unavailable && (
           <div className={menuButtonContainer}>
             <Button
               label={g('UpdateAvailable')}
@@ -138,12 +151,14 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
           <>
             <Button
               {...startButtonProps}
+              disabled={locked}
               variant="icon-left"
               size="small"
               type="primary"
             />
             <Button
               {...stopButtonProps}
+              disabled={locked}
               variant="icon-left"
               size="small"
               type="secondary"
@@ -155,7 +170,8 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
             variant="icon-left"
             size="small"
             disabled={
-              isPodmanRunning === false ||
+              locked ||
+              (!status.unavailable && isPodmanRunning === false) ||
               startStopButtonProps.iconId === 'sync'
             }
             type={
@@ -182,6 +198,7 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
           }}
         >
           <Button
+            disabled={locked}
             id="nodeSettingsBtn"
             iconId="settings"
             variant="icon"
@@ -194,7 +211,7 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
               }
             }}
           />
-          {isSettingsDisplayed && (
+          {isSettingsDisplayed && !locked && (
             // tabindex hack to keep focus, and allow blur behavior
             <div className={popupContainer}>
               <Menu width={156}>
@@ -238,7 +255,6 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
                 )}
                 {screenType === 'nodePackage' && (
                   <MenuItem
-                    id="removeNodeMenuItem"
                     text={g('RemoveNode')}
                     onClick={() => {
                       dispatch(

@@ -65,6 +65,21 @@ KINDNODE_ENV=development
 CONTROLLER_API_URL=http://localhost:3000/api
 ```
 
+### Ethereum health checks
+
+KindNode checks each running client's local RPC every 15 seconds, even with
+the window closed to the tray. A synced result requires recent local heads,
+matching network IDs, peers and a connected execution client. If you update a
+stopped client, KindNode saves the change and checks connectivity when both
+clients run. A pair can pass that check while it is still syncing.
+
+Two external checks are optional. Set `KINDNODE_PUBLIC_RPC=1` before launching
+to compare the local block height with PublicNode for Mainnet, Sepolia or
+Hoodi. The provider receives the network requests from your IP address. The
+**Check Ports** menu action sends configured TCP port numbers to
+`port-checker.vercel.app` to check reachability from the internet. Neither
+check runs automatically with the default configuration.
+
 ### Packaging for Production
 
 To package apps for the local platform:
@@ -88,13 +103,8 @@ Run `npm test` and `npm run lint`. For backend tests that need temporary
 storage, saved state, container commands or HTTP responses, see the
 [fixture examples](src/__tests__/node/backendFixtures.test.ts).
 
-`npm run typecheck` runs the full TypeScript check. Until the existing errors
-are fixed, CI runs `npm run typecheck:baseline` to print every diagnostic and
-compare its file, position, code and message with the checked-in list.
-After fixing errors or moving affected lines, run
-`npm run typecheck:baseline -- --write` and review the changes to
-`scripts/typescript-baseline.json`. Keep fixes and line moves only. Once
-the list is empty, switch CI to `npm run typecheck`.
+`npm run typecheck` runs the full TypeScript check. It has no errors, and CI
+fails on any new one.
 
 #### Frontend (React) tests
 
@@ -103,6 +113,25 @@ the list is empty, switch CI to `npm run typecheck`.
 #### Backend (Nodejs) tests
 
 `npm run test -- --config vite.main.config.ts --dir src/__tests__/node`
+
+With Podman running, the following opt-in test starts Geth and Teku with
+temporary data on a dedicated network. It requires internet access for images
+and the bundled mainnet checkpoint. Teku peer discovery is disabled. The test
+checks RPC connectivity during startup and exits before a full sync.
+
+```bash
+KINDNODE_REAL_PODMAN_TEST=1 KINDNODE_REAL_PAIR_TEST=1 npm run testCi -- podmanNetwork
+```
+
+To test Teku checkpoint loading separately, use a local
+`docker.io/consensys/teku:latest` image. KindNode downloads the finalized
+Mainnet state from EthStaker to a temporary folder. The test mounts that
+folder read-only in a disposable container with networking disabled and
+checks that Teku loads a nonzero epoch.
+
+```bash
+KINDNODE_REAL_TEKU_TEST=1 npm run testCi -- podmanNetwork -t 'boots Teku offline'
+```
 
 #### End-to-end (e2e) tests
 

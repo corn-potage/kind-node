@@ -2,7 +2,7 @@ import moment from 'moment';
 import React, { type SetStateAction, useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { LogWithMetadata } from '../../../main/util/nodeLogUtils';
+import type { LogWithMetadata } from '../../../common/system';
 import Button from '../../Generics/redesign/Button/Button';
 import { ContentHeader } from '../../Generics/redesign/ContentHeader/ContentHeader';
 import FloatingButton from '../../Generics/redesign/FloatingButton/FloatingButton';

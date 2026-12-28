@@ -50,7 +50,7 @@ const ModalManager = () => {
     case modalRoutes.failSystemRequirements:
       return <FailSystemRequirementsModal modalOnClose={modalOnClose} />;
     case modalRoutes.podman:
-      return <PodmanModal modalOnClose={modalOnClose} data={screen.data} />;
+      return <PodmanModal modalOnClose={modalOnClose} />;
     case modalRoutes.addValidator:
       return null;
     case modalRoutes.clientVersions:

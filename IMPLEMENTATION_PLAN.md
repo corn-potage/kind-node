@@ -39,9 +39,9 @@ changing code.
 | 0 | Development baseline and CI | Foundation | Verified locally |
 | 1 | Storage safety | P0 | Implemented, runtime verification pending |
 | 2 | Node and application lifecycle, crash recovery | P0 | Initial node lifecycle implemented, follow-ups and Podman verification pending |
-| 3 | Security hardening and client version management | P0 | Pending |
-| 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Pending |
-| 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Pending |
+| 3 | Security hardening and client version management | P0 | Hardening implemented, macOS verification and version management pending |
+| 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Implemented, full sync and desktop verification pending |
+| 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Implemented, real client upgrade on desktop pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
 | 7 | Release qualification | Release gate | Pending |
 
@@ -251,22 +251,22 @@ Relevant areas include `src/main/ipc.ts`, `preload.ts`, `main.ts`,
 `corsMiddleware.ts`, `podman/`, `downloadFile.ts`, `nn-auto-updater/`
 and `src/common/nodeConfig.ts`.
 
-- [ ] Use executable and argument arrays for process execution. Validate
+- [x] Use executable and argument arrays for process execution. Validate
   arguments, remove unnecessary shell execution and separate display strings
   from actual commands. Test spaces, punctuation and platform-specific paths.
-- [ ] Validate IPC senders, frames and payloads at runtime. Resolve trusted
+- [x] Validate IPC senders, frames and payloads at runtime. Resolve trusted
   bundled node specifications by ID and restrict updates to permitted fields.
   Remove unrestricted store access.
-- [ ] Harden renderer isolation, navigation, external URL handling and CSP.
+- [x] Harden renderer isolation, navigation, external URL handling and CSP.
   Replace broad localhost CORS overrides with scoped local RPC access.
-- [ ] Apply a centralized network exposure policy. Public peer-to-peer ports
+- [x] Apply a centralized network exposure policy. Public peer-to-peer ports
   remain available. Bind application RPC and administrative APIs locally;
   connect the execution and consensus services through a private network
   with JWT authentication for the Engine API.
-- [ ] Verify installer and updater integrity using trusted signatures or
+- [x] Verify installer and updater integrity using trusted signatures or
   authenticated checksums where supported. Validate expected signing
   identities, failed responses and cached files; use atomic downloads.
-- [ ] Redact sensitive environment values, credentials and private endpoint
+- [x] Redact sensitive environment values, credentials and private endpoint
   configuration from logs and diagnostic exports.
 
 ### Client version manager (P0, continues through Phases 4 and 5)
@@ -286,6 +286,42 @@ Any unresolved security issue is documented with its release impact.
 Verify that an installed client starts with the same digest when the
 registry is offline or its default tag has moved.
 
+### Phase 3 verification
+
+- Built on the Phase 2 branch (`69c557c`, PR #9, still open). Checked on
+  Ubuntu 24.04 x64 in a container, Node 22.24.0, npm 11: lint (one existing
+  warning), 198 passing backend tests (one skipped) and 4 frontend tests,
+  the type check baseline (114 diagnostics; one existing error changed only
+  in the order of a union type) and `npm run package`.
+- Real Podman 4.9.3 (rootful) on the same Linux machine: the opt-in test
+  `KINDNODE_REAL_PODMAN_TEST=1 npm run testCi -- podmanNetwork` ran Geth with
+  the generated arguments from a storage path containing spaces, quotes and
+  `$`. HTTP RPC answered on 127.0.0.1 and not on the LAN address, peer ports
+  were published on 0.0.0.0, the Engine API was not published, and on the
+  private network it answered with the JWT (200) and refused a missing or
+  wrong one (401).
+- The packaged app ran under Xvfb. The page loaded under the new CSP and
+  sandbox, IPC worked from the app page, an invalid node ID was refused, an
+  inline script and navigation to a web page were blocked, and a child
+  frame had no bridge. Adding an Ethereum node (Nethermind and Lodestar)
+  through the UI created the package network and both containers with the
+  expected ports; Nethermind answered Engine API calls on the private
+  network with the package's JWT. Lodestar exited because this sandbox
+  blocks its checkpoint sync host. Removing the package removed both
+  containers and the network. No mainnet sync.
+- The macOS Podman installer from the pinned release (5.4.0) matches the
+  published `shasums` and is signed by "Developer ID Installer: Red Hat,
+  Inc. (HYSCB8KRL2)", read from the package itself. `pkgutil` was not run.
+- Not verified: macOS (127.0.0.1 port publishing through the Podman VM,
+  the private network, the installer signature check), rootless Podman on
+  Linux, Windows, Squirrel updates on macOS (they rely on the app's code
+  signature; packaged macOS builds are untested).
+- Release impact: hidden Layer 2 and Starknet specs that reach a local
+  Ethereum node through `host.containers.internal:8545` lose that
+  connection on Linux, because the Ethereum RPC now listens on 127.0.0.1.
+  They are hidden in v1. The renderer still contacts publicnode.com and
+  google.com (allowed by the CSP until Phase 4 makes them optional).
+
 ## Phase 4 — Ethereum sync and health monitoring
 
 Relevant areas include `src/renderer/state/rpcExecuteTranslation.ts`,
@@ -293,41 +329,41 @@ Relevant areas include `src/renderer/state/rpcExecuteTranslation.ts`,
 `src/renderer/Presentational/SidebarNodeItemWrapper/`,
 `src/main/tray.ts`, `src/main/ports.ts` and `httpReq.ts`.
 
-- [ ] Run one Ethereum health monitor in the Electron main process. Use
+- [x] Run one Ethereum health monitor in the Electron main process. Use
   Phase 2's lifecycle state to track which service clients are running.
   Poll each running client once per cycle regardless of how many views are
   open, and keep monitoring when the window closes to the tray. Cancel or
   discard in-flight results when a client stops, restarts or changes RPC
   configuration. Clean up polling on app exit.
-- [ ] Move health RPC requests into the main process and reuse the existing
+- [x] Move health RPC requests into the main process and reuse the existing
   client RPC translations. Centralize timeouts, cancellation, status checks,
   bounded retries and response validation.
-- [ ] Derive one health snapshot per Ethereum package from its execution and
+- [x] Derive one health snapshot per Ethereum package from its execution and
   consensus client readings. Include per-client availability, peer counts,
   progress, observation timestamps and detected issues. Use fresh block
   heights and slots, chain identity, sync distance, optimistic sync and
   execution-layer connectivity when evaluating package health. Keep sync
   health separate from container lifecycle state and the user's stop intent.
-- [ ] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
+- [x] Distinguish connecting, syncing, synced, stalled, degraded and unknown.
   Require fresh evidence for a synced result. Two matching but stale heads
   are insufficient, and missing RPC data must never imply success.
-- [ ] Keep the latest snapshot in main-process memory. Give the sidebar,
+- [x] Keep the latest snapshot in main-process memory. Give the sidebar,
   node screen and client cards an initial snapshot and subsequent updates
   over typed preload IPC, keyed by package and service IDs. Have the tray
   read the same state directly. Remove the replaced renderer polling and
   health calculations so each consumer only decides how to present the data.
-- [ ] Detect prolonged stalls, low peers, insufficient disk and memory,
+- [x] Detect prolonged stalls, low peers, insufficient disk and memory,
   including container OOM exits. Surface clear recovery advice.
-- [ ] Centralize port allocation and protocol handling; verify actual OS
+- [x] Centralize port allocation and protocol handling; verify actual OS
   availability and recover from allocation conflicts.
-- [ ] Make external port checks and public RPC reference comparisons optional.
+- [x] Make external port checks and public RPC reference comparisons optional.
   Respect the selected Ethereum network. Remove unnecessary Google probes.
-- [ ] **Client upgrade checks (P0).** Have the version manager validate
+- [x] **Client upgrade checks (P0).** Have the version manager validate
   the proposed execution and consensus pair for the selected network before
   changing either client. After an upgrade, use fresh health observations
   to verify both clients respond, agree on the network and communicate with
   each other. Allow a healthy client to continue syncing.
-- [ ] **Runtime state (P1).** Keep observed container state, current resource
+- [x] **Runtime state (P1).** Keep observed container state, current resource
   usage, peers and sync progress in main-process memory. Rebuild observations
   on launch. Send changed readings by ID over IPC so routine polls avoid
   rewriting or broadcasting the entire node collection.
@@ -356,33 +392,63 @@ before installation and distinguish post-upgrade connectivity failures
 from normal sync progress. A metrics poll leaves persisted configuration
 untouched.
 
+### Phase 4 implementation and verification
+
+- The main process samples running clients every 15 seconds and cancels
+  obsolete requests. A synced package needs readings at most 30 seconds old,
+  heads at most 90 seconds old and no more than two blocks apart. Tests
+  simulate a closed window, subscription replacement, late results and
+  network failures. Check tray and window behavior in a packaged app during
+  release qualification.
+- The node screen gives recovery advice after 20 minutes without progress
+  on a stale head, five minutes below five peers, less than 40 GB free,
+  95% combined container memory use or an out-of-memory exit. Observations
+  and up to 24 hours of resource samples stay in memory. Lifecycle changes
+  and pending update verification survive restarts.
+- Local TCP and UDP probes cover the configured protocols. Podman retries
+  a bind conflict once. External port checks require the menu action and
+  public height comparisons require `KINDNODE_PUBLIC_RPC=1`.
+- Pair validation uses the bundled service options, network translations,
+  image tag syntax and private Engine API endpoint. A running pair has
+  60 seconds to demonstrate fresh connectivity after an update. Failed
+  verification keeps the update journal for retry. A stopped pair waits
+  for its next start. The existing update modal distinguishes these cases.
+- The real macOS Podman test found that Teku needed its REST interface
+  enabled inside the container. The host mapping remains on loopback.
+  Geth and Teku passed the connectivity check during startup using the
+  bundled checkpoint. Full synchronization and other pairs remain untested.
+- The bundled specifications cannot establish compatibility of every
+  arbitrary image tag. Defer the release picker until a trusted version
+  catalog and database compatibility rules are available. Image pinning
+  and rollback remain in Phases 3 and 5.
+
 ## Phase 5 — Architecture simplification
 
 Move reusable application logic into testable modules while retaining the
 current renderer design.
 
-- [ ] Define a minimal container runtime interface and migrate existing
+- [x] Define a minimal container runtime interface and migrate existing
   Podman operations behind it.
-- [ ] Consolidate port, volume, environment, initialization and normal
+- [x] Consolidate port, volume, environment, initialization and normal
   startup builders.
-- [ ] Normalize package records around service/node IDs and resolve current
+- [x] Normalize package records around service/node IDs and resolve current
   state through shared selectors. Test migration and rollback.
-- [ ] **State storage (P1).** Keep durable configuration, storage ownership,
+- [x] **State storage (P1).** Keep durable configuration, storage ownership,
   installed versions, user intent and recovery records in `electron-store`.
   Move historical resource and sync samples into bounded time-series
   storage with explicit retention and batched writes. Migrate legacy records
   with backup and rollback tests. Treat old observations as historical data.
-- [ ] **Client upgrade recovery (P0).** Use the Phase 2 journal to stage
+- [x] **Client upgrade recovery (P0).** Use the Phase 2 journal to stage
   upgrades and retain the previous image identity. Check database format
   compatibility before upgrading or downgrading. If Phase 4 checks fail,
   restore the previous version only when it can safely open the current
   data. Otherwise preserve the data and provide a repair path.
-- [ ] Build on the lifecycle and health boundaries from Phases 2 and 4.
+- [x] Build on the lifecycle and health boundaries from Phases 2 and 4.
   Consolidate remaining renderer-to-main calls behind typed IPC and shared
   application modules.
-- [ ] Strengthen domain types, reduce circular dependencies and eliminate
+- [x] Strengthen domain types, reduce circular dependencies and eliminate
   the TypeScript diagnostics without blanket suppressions.
-- [ ] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
+- [x] Inventory usage of legacy Docker, PM2, hidden-client-specific code,
   obsolete logging and the vendored ethers library. Remove or isolate
   obsolete code after checking dependencies, licenses and compatibility.
 
@@ -409,6 +475,66 @@ construction and health logic, a passing TypeScript check and no regression
 of the supported UI workflows. Verify bounded history growth and migration
 from older records. Test interrupted upgrades, safe rollback and refusal
 to downgrade after an incompatible database change.
+
+### Phase 5 implementation and verification
+
+- **Removed code.** Docker support, the PM2 manager, unused GitHub and
+  utility helpers, the vendored ethers build, the JSON-RPC translation layer
+  and unused renderer components were unreferenced. `docker-cli-js`,
+  `iconv-lite`, `electron-log` and `update-electron-app` were removed. Hidden
+  node packages stay hidden, not deleted.
+- **Container runtime.** `src/main/containers/runtime.ts` defines the
+  operations KindNode needs (prepare, pull, inspect, tag, run, stop, remove,
+  networks, events, stats). `podmanRuntime` implements them with argument
+  arrays. Run and initialization specs come from one builder
+  (`containerSpec.ts`), with client quirks in `clientQuirks.ts`.
+- **Records by ID.** A package service stores only `{ id }` of its client.
+  `src/common/nodeSelectors.ts` resolves services for the main process and
+  the UI. `storeMigrations.ts` versions the saved state: it migrates in
+  memory, validates, writes a private backup next to `config.json`, saves,
+  verifies and restores the original on any failure, keeping three backups.
+  A client copy whose own record was missing becomes retained storage, so
+  storage deletion still avoids its folder.
+- **History.** Resource samples (24 hours at most one a minute) and sync
+  samples (7 days, one per 5 minutes) live in
+  `userData/history/timeseries-v1.json`, written at most once a minute and
+  on quit. Old `usage` arrays move there once. Samples from before a restart
+  are marked historical and never shown as current. Sync milestones from the
+  renderer's local storage move to the main process.
+- **Upgrade recovery.** Each client records the image it runs and the
+  newest version that opened its data. Before a version change KindNode
+  checks known data format boundaries (Erigon 2 and 3), keeps the previous
+  image under `localhost/kindnode-previous/<id>:previous` and saves the
+  change before the container starts. A floating tag that moves is
+  tracked the same way, and a moved tag that cannot open the data keeps
+  the previous image. When the new version fails to start, exits during its
+  checks or fails the pair check, KindNode goes back only if the new
+  version never ran, reports the same version or uses the same image.
+  Otherwise it stops the client, keeps the data and leaves a repair path.
+  A running pair has 3 minutes to pass. After that the check continues in
+  the background, with one notice after 30 minutes, instead of rolling back
+  a slow database migration.
+- **IPC.** `src/common/ipc.ts` defines every call and message with its
+  types. Handlers must return the contract's types, the preload bridge is
+  built from the channel list and `window.electron` is typed from it. The
+  contract found three bugs: listeners received messages wrapped in an
+  array, the Podman permission message used a different name than the
+  installer expected, and a Podman update never reported completion.
+- **Types.** `npm run typecheck` passes with no suppressions, and CI runs it
+  instead of the baseline. madge finds 14 cycles, from 47 before this
+  phase. Counting only imports that run, 3 remain, in the Podman CLI and VM
+  code.
+- **Verification.** 381 backend tests (one skipped) and 19 frontend tests.
+  An opt-in real Podman test checks that the previous image survives a
+  moved tag. The existing real network test passed. A packaged Linux build
+  with Podman 4.9 migrated a saved state written in the old format (backup
+  created, history imported), showed the package with its clients, started
+  Geth (version read from its image), and stopped it on quit.
+- **Found, not fixed here.** The bundled Lighthouse spec uses the
+  `latest-modern` tag, which still points at Lighthouse v5.2.1 from June
+  2024. That image rejects `--network hoodi` and cannot follow current
+  forks. A real client upgrade, a rollback with a large database and the
+  macOS VM remain untested.
 
 ## Phase 6 — Runtime and storage evaluation
 
@@ -480,3 +606,6 @@ real hardware qualification in progress notes.
 | Phase 0 development baseline | 40 unit tests passed, one existing lint warning, 116 TypeScript diagnostics with locked dependencies | Verify corrected baseline in Ubuntu CI and begin Phase 1 directory safety |
 | Phase 1 storage safety | Temporary filesystem tests and mocked Podman commands | Verify Linux and macOS container UID/GID access with isolated runtime resources |
 | Phase 2 node lifecycle | 110 unit tests with mocked Podman and in-memory state, packaged Linux build launched without Podman | Start, crash, stop and relaunch an Ethereum node against real Podman on Linux and macOS |
+| Phase 3 security hardening | 198 backend and 4 frontend tests, real Podman network test on Linux, packaged app run under Xvfb | Verify on macOS, then Phase 4 |
+| Phase 4 Ethereum health | Unit tests with mocked RPC and lifecycle, local socket probes and six real Podman network checks on macOS arm64 | Verify a full sync, a client upgrade and tray behavior in a packaged app |
+| Phase 5 architecture and upgrade recovery | 381 backend and 19 frontend tests, real Podman image retention and network tests, packaged Linux app migrating old records and starting Geth | Update the Lighthouse tag, then verify a real client upgrade and rollback on Linux and macOS |

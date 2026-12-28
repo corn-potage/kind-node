@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { PackageHealth } from '../common/health';
 import type Node from '../common/node';
 import {
   type NodeId,
@@ -17,42 +18,69 @@ import type {
   ConfigTranslationMap,
   ConfigValuesMap,
 } from '../common/nodeConfig';
+import {
+  pairConnected,
+  validateUpgrade,
+  verifyUpgrade,
+} from './clientVersionManager';
+import { publish } from './health/runtime';
 
+import { checkDataCompatibility } from '../common/dataCompatibility';
 import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
+import { setUpgradedClientExitHandler } from './containerEvents';
+import { getStorageSubdirectories } from './containers/clientQuirks';
+import {
+  onExit as onExitContainerMonitoring,
+  sendLogsToUI,
+  stopSendingLogsToUI,
+} from './containers/containerMonitoring';
+import {
+  assertStorageUnused,
+  removeNodeContainers,
+  verifyContainerOwnership,
+} from './containers/containerOwnership';
+import {
+  getImageReference,
+  getRetainedImageReference,
+} from './containers/containerSpec';
+import {
+  NETWORK_POLICY_LABEL,
+  NETWORK_POLICY_VERSION,
+} from './containers/networkPolicy';
+import {
+  ensurePackageNetwork,
+  getNodeNetwork,
+  getRunCommandForDisplay,
+  inspectNodeContainer,
+  prepareNodeStart,
+  startNodeContainer,
+  stopNodeContainer,
+} from './containers/nodeContainers';
+import { getContainerRuntime } from './containers/runtime';
 import {
   assertNodeStorageCanBeDeleted,
   checkAndOrCreateDir,
   createNodeStorage,
   deleteNodeStorageDirectory,
 } from './files';
+import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import {
+  areNodeStartsBlocked,
   assertNodeStartsAllowed,
   isNodeOperationPending,
   withNodeOperations,
 } from './nodeOperations';
 import { refreshNodePackageStatusForService } from './nodePackageStatus';
-import {
-  createRunCommand,
-  sendLogsToUI as dockerSendLogsToUI,
-  stopSendingLogsToUI as dockerStopSendingLogsToUI,
-  getContainerDetails,
-  onExit as onExitDocker,
-  startPodmanNode,
-  stopPodmanNode,
-} from './podman/podman';
-import {
-  assertPodmanStorageUnused,
-  removePodmanNodeForStorage,
-} from './podman/removal';
-import { checkNodePortsAndNotify } from './ports';
 import { getNodeLibrary } from './state/nodeLibrary';
-import { getNodePackages } from './state/nodePackages';
+import {
+  getNodePackageByServiceNodeId,
+  getNodePackages,
+} from './state/nodePackages';
 import * as nodeStore from './state/nodes';
-import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
 import { addNotification } from './state/notifications.js';
 import {
@@ -61,10 +89,22 @@ import {
   beginRemoval,
   finishJournalEntry,
   getJournalEntryForNode,
+  hasPendingJournalOperation,
   journalResourceFor,
   matchesJournalResource,
   saveJournalEntry,
 } from './state/operationJournal';
+import { getRetainedStoragePaths } from './state/retainedStorage';
+import { assertStoreMigrated } from './state/store';
+import {
+  applyRollback,
+  assessRollback,
+  completeUpgrade,
+  isUpgradeUnverified,
+  markNeedsRepair,
+  previousRunRisk,
+  rollbackMessage,
+} from './upgradeRecovery';
 
 const EMPTY_USAGE: NodeRuntime['usage'] = {
   diskGBs: [],
@@ -96,10 +136,8 @@ export const addNodeWithStorage = async (
   };
   let node: Node;
   try {
-    // Hubble stores its databases in two separate bind mounts.
-    if (nodeSpec.specId === 'hubble') {
-      await checkAndOrCreateDir(path.join(dataDir, 'hub'));
-      await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
+    for (const directory of getStorageSubdirectories({ spec: nodeSpec })) {
+      await checkAndOrCreateDir(path.join(dataDir, directory));
     }
     node = createNode({
       id,
@@ -125,12 +163,6 @@ export const addNodeWithStorage = async (
     throw error;
   }
 
-  setTimeout(() => {
-    const runningNode = nodeStore.getNodeBySpecId(node.spec.specId);
-    if (runningNode?.status === NodeStatus.running) {
-      checkNodePortsAndNotify(runningNode);
-    }
-  }, 600000); // 10 minutes
   return node;
 };
 
@@ -145,12 +177,7 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
 
   try {
     if (isDockerNode(node)) {
-      const dockerNode = node;
-      console.log('creating node start command');
-      // startPodmanNode(dockerNode);
-      const startCommand = `podman ${createRunCommand(dockerNode)}`;
-      console.log('created node start command', startCommand);
-
+      const startCommand = getRunCommandForDisplay(node);
       return startCommand;
     }
   } catch (err) {
@@ -198,10 +225,15 @@ const assertParentPackageAvailable = (nodeId: NodeId) => {
   if (parentPackage) assertNoPendingOperation(parentPackage.id);
 };
 
+const HEALTH_CHECKED = new Set(['eth-l1', 'eth-l1-beacon']);
+
 /** Caller must hold this node's operation lock. */
 export const startNodeUnlocked = async (
   nodeId: NodeId,
-  finishingUpdate = false,
+  {
+    finishingUpdate = false,
+    preparedImage,
+  }: { finishingUpdate?: boolean; preparedImage?: string } = {},
 ): Promise<Node> => {
   assertNodeStartsAllowed();
   if (!finishingUpdate) assertNoPendingOperation(nodeId);
@@ -218,26 +250,49 @@ export const startNodeUnlocked = async (
   }
 
   logger.info(`Starting node ${JSON.stringify(node)}`);
+  if (node.runtime.upgrade?.failure) {
+    // Starting a client that needs repair retries its new version.
+    node.runtime.upgrade = {
+      ...node.runtime.upgrade,
+      failure: undefined,
+      noticeTimestampMs: undefined,
+      startedAtMs: Date.now(),
+    };
+  }
   node.status = NodeStatus.starting;
   node.lastStartedTimestampMs = Date.now();
   node.stoppedBy = undefined;
   nodeStore.updateNode(node);
 
+  const wasPinned = node.runtime.pinnedImageId;
   try {
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only start nodes that run in Podman.');
     }
-    const containerIds = await startPodmanNode(node);
-    // startPodmanNode persists initialization progress, so continue from the
+    const containerIds = await startNodeContainer(node, preparedImage);
+    // startNodeContainer persists initialization progress, so continue from the
     // stored record rather than the copy read before starting.
     const startedNode = nodeStore.getNode(nodeId) ?? node;
     startedNode.runtime.processIds = containerIds;
+    startedNode.runtime.networkPolicyRestartPending = undefined;
     startedNode.status = NodeStatus.running;
     startedNode.stoppedBy = undefined;
     startedNode.lastError = undefined;
     nodeStore.updateNode(startedNode);
     setLastRunningTime(nodeId, 'nodeService');
-    if (getSetPortHasChanged(startedNode)) checkNodePortsAndNotify(startedNode);
+    // Without health checks, a running container is the only check there is.
+    if (
+      isUpgradeUnverified(startedNode) &&
+      !HEALTH_CHECKED.has(startedNode.spec.rpcTranslation)
+    )
+      finishUpgrade(startedNode);
+    if (startedNode.runtime.pinnedImageId && !wasPinned) {
+      // A moved tag pointed at a version that can't open this data.
+      addNotification(
+        NOTIFICATIONS.WARNING.CLIENT_VERSION_KEPT,
+        startedNode.spec.displayName,
+      );
+    }
     return nodeStore.getNode(nodeId) ?? startedNode;
   } catch (err) {
     logger.error(err);
@@ -245,11 +300,124 @@ export const startNodeUnlocked = async (
     failedNode.status = NodeStatus.errorStarting;
     failedNode.lastError = createOperationError('start', err);
     nodeStore.updateNode(failedNode);
+    if (isUpgradeUnverified(failedNode)) {
+      const recovered = await recoverFailedUpgradeUnlocked(
+        nodeId,
+        getErrorMessage(err),
+      );
+      if (recovered?.status === NodeStatus.running) return recovered;
+    }
     throw new Error(
       `${node.spec.displayName} could not start. ${getErrorMessage(err)}`,
       { cause: err },
     );
   }
+};
+
+/**
+ * Handles a new client version that failed its checks: goes back to the
+ * previous version if it can safely open the current data and starts it,
+ * otherwise keeps the data, stops the client and records how to repair it.
+ * Returns the restarted client after a rollback. Caller holds the lock.
+ */
+export const recoverFailedUpgradeUnlocked = async (
+  nodeId: NodeId,
+  cause: string,
+): Promise<Node | undefined> => {
+  const node = nodeStore.getNode(nodeId);
+  if (!node || !isUpgradeUnverified(node)) return undefined;
+  const { upgrade } = node.runtime;
+  if (
+    [NodeStatus.running, NodeStatus.starting, NodeStatus.updating].includes(
+      node.status,
+    )
+  ) {
+    // A failed stop leaves the new process potentially live. Preserve the
+    // stop error and require an explicit retry before any replacement.
+    try {
+      await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
+      node.status = NodeStatus.stopped;
+    } catch (error) {
+      const failed = nodeStore.getNode(nodeId);
+      if (failed?.runtime.upgrade) {
+        failed.stoppedBy = NodeStoppedBy.user;
+        failed.runtime.upgrade.failure = {
+          message: getErrorMessage(error),
+          timestampMs: Date.now(),
+        };
+        nodeStore.updateNode(failed);
+      }
+      notifyOperationFailed('stop', node.spec.displayName);
+      throw error;
+    }
+  }
+
+  const runtime = getContainerRuntime();
+  const changedImage = !!upgrade.from.id && upgrade.from.id !== upgrade.to.id;
+  const retained =
+    changedImage &&
+    (await runtime.imageExists(upgrade.from.id).catch((): false => false));
+  let decision = assessRollback(upgrade);
+  // Without its image, only a previous spec with its own tag can go back.
+  const previousTag = upgrade.from.spec && {
+    ...node,
+    spec: upgrade.from.spec,
+    config: { ...node.config, configValuesMap: upgrade.from.configValuesMap },
+  };
+  if (
+    decision.safe &&
+    changedImage &&
+    !retained &&
+    (!previousTag || getImageReference(previousTag) === getImageReference(node))
+  ) {
+    decision = {
+      safe: false,
+      reason: 'The previous image is no longer available.',
+    };
+  }
+  if (!decision.safe) {
+    nodeStore.updateNode(markNeedsRepair(node, cause, decision.reason));
+    addNotification(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_NEEDS_REPAIR,
+      node.spec.displayName,
+    );
+    return undefined;
+  }
+
+  const message = rollbackMessage(node, cause);
+  const restored = applyRollback(node, retained ? upgrade.from.id : undefined);
+  restored.lastError = createOperationError('start', message);
+  nodeStore.updateNode(restored);
+  // The retained tag stays while the client runs its previous image.
+  addNotification(NOTIFICATIONS.WARNING.CLIENT_ROLLED_BACK, message);
+  try {
+    return await startNodeUnlocked(nodeId, { finishingUpdate: true });
+  } catch (error) {
+    logger.error('The previous client version did not start either', error);
+    return undefined;
+  }
+};
+
+/** A client still checking its new version stopped by itself. */
+const onUpgradedClientExit = (nodeId: NodeId) => {
+  withNodeOperations([nodeId], () =>
+    recoverFailedUpgradeUnlocked(nodeId, 'it stopped unexpectedly'),
+  )
+    .catch((error) =>
+      logger.error('Unable to recover the client after its update', error),
+    )
+    .finally(() => refreshNodePackageStatusForService(nodeId));
+};
+setUpgradedClientExitHandler(onUpgradedClientExit);
+
+/** Clears a verified version change and lets go of the retained image. */
+const finishUpgrade = (node: Node, reportedVersion?: string) => {
+  const completed = completeUpgrade(node, reportedVersion);
+  nodeStore.updateNode(completed);
+  getContainerRuntime()
+    .untagImage(getRetainedImageReference(node))
+    .catch((): undefined => undefined);
+  return completed;
 };
 
 /**
@@ -295,7 +463,7 @@ export const stopNodeUnlocked = async (
     if (!isDockerNode(node)) {
       throw new Error('KindNode can only stop nodes that run in Podman.');
     }
-    await stopPodmanNode(node);
+    await stopNodeContainer(node);
     node.status = NodeStatus.stopped;
     node.lastError = undefined;
     nodeStore.updateNode(node);
@@ -386,16 +554,28 @@ export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
       throw new Error('Stop the node before changing its settings.');
     }
     const changes = validateNodeSettings(node, configValuesMap);
-    return nodeStore.updateNodeProperties(nodeId, {
-      config: {
-        ...node.config,
-        configValuesMap: {
-          ...node.config.configValuesMap,
-          ...changes,
-          dataDir: node.config.configValuesMap?.dataDir,
-        },
+    const config: Node['config'] = {
+      ...node.config,
+      configValuesMap: {
+        ...node.config.configValuesMap,
+        ...changes,
+        dataDir: node.config.configValuesMap?.dataDir,
       },
-    });
+    };
+    const pkg = getNodePackageByServiceNodeId(nodeId);
+    if (
+      pkg?.spec.specId === 'ethereum' &&
+      (config.configValuesMap.serviceVersion !==
+        node.config.configValuesMap.serviceVersion ||
+        config.configValuesMap.network !== node.config.configValuesMap.network)
+    ) {
+      validateUpgrade(pkg, { ...node, config }, getNode);
+      return nodeStore.updateNodeProperties(nodeId, {
+        config,
+        runtime: { ...node.runtime, pendingHealthCheck: true },
+      });
+    }
+    return nodeStore.updateNodeProperties(nodeId, { config });
   });
 
 export const resetNodeConfig = (nodeId: NodeId) => {
@@ -437,17 +617,16 @@ export const assertExpectedStoragePaths = (
 };
 
 const getOtherStoragePaths = (ownerId: NodeId) => {
+  assertStoreMigrated();
   const packages = getNodePackages().filter(Boolean);
   const nodes = nodeStore.getNodes().filter(Boolean);
-  const nodeIds = new Set(nodes.map(({ id }) => id));
-  const storedServices = packages.flatMap(({ services }) =>
-    services.flatMap(({ node }) =>
-      node && !nodeIds.has(node.id) ? [node] : [],
-    ),
-  );
-  return [...nodes, ...packages, ...storedServices]
-    .filter(({ id }) => id !== ownerId)
-    .map(({ runtime }) => runtime.dataDir);
+  return [
+    ...[...nodes, ...packages]
+      .filter(({ id }) => id !== ownerId)
+      .map(({ runtime }) => runtime.dataDir),
+    // Folders of lost records stay protected even without their owner.
+    ...getRetainedStoragePaths(),
+  ];
 };
 
 export const assertOwnedStorageCanBeDeleted = (record: StorageRecord) =>
@@ -496,9 +675,9 @@ export const prepareNodeForRemoval = async (node: Node) => {
                 other.runtime.processIds?.some((id) => knownIds.has(id))),
           )
       ) {
-        throw new Error('Another node references the same Podman container.');
+        throw new Error('Another node references the same container.');
       }
-      await removePodmanNodeForStorage(node);
+      await removeNodeContainers(node);
     } else if (node.lastStartedTimestampMs || node.runtime.processIds?.length) {
       throw new Error('KindNode cannot verify shutdown for this node type.');
     }
@@ -542,32 +721,32 @@ export const removeNode = (
     await prepareNodeForRemoval(node);
     if (options.isDeleteStorage) {
       saveJournalEntry({ ...removal, stage: 'removing-storage' });
-      if (isDockerNode(node))
-        await assertPodmanStorageUnused([node.runtime.dataDir]);
+      if (isDockerNode(node)) await assertStorageUnused([node.runtime.dataDir]);
       await deleteOwnedStorage(node);
     }
     saveJournalEntry({ ...removal, stage: 'removing-records' });
     const removed = nodeStore.removeNode(nodeId);
     finishJournalEntry(nodeId);
+    forgetHistory([nodeId]);
     return removed;
   });
 };
 
 export const stopSendingNodeLogs = (nodeId?: NodeId) => {
   if (nodeId === undefined) {
-    dockerStopSendingLogsToUI();
+    stopSendingLogsToUI();
     return;
   }
   const node = nodeStore.getNode(nodeId);
   if (isDockerNode(node)) {
-    dockerStopSendingLogsToUI();
+    stopSendingLogsToUI();
   }
 };
 
 export const sendNodeLogs = (nodeId: NodeId) => {
   const node = nodeStore.getNode(nodeId);
   if (isDockerNode(node)) {
-    dockerSendLogsToUI(node);
+    sendLogsToUI(node);
   }
 };
 
@@ -588,6 +767,17 @@ const compareSpecsAndUpdate = (
     // If the keys are different, overwrite node.spec.configTranslation
     if (areKeysDifferent) {
       node.spec.configTranslation = nodeLibraryConfigTranslation;
+    } else if (
+      node.spec.rpcTranslation === 'eth-l1-beacon' &&
+      nodeLibraryConfigTranslation.checkpointSyncUrl &&
+      nodeLibraryConfigTranslation.network
+    ) {
+      // Network presets can change providers without adding or removing keys.
+      // Keep the saved network and any explicit checkpoint in configValuesMap.
+      node.spec.configTranslation.network =
+        nodeLibraryConfigTranslation.network;
+      node.spec.configTranslation.checkpointSyncUrl =
+        nodeLibraryConfigTranslation.checkpointSyncUrl;
     }
   }
 };
@@ -612,10 +802,84 @@ export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
   return getCheckForControllerUpdate(nodeId);
 };
 
+const UNVERIFIED_UPGRADE_NOTICE_MS = 30 * 60 * 1000;
+
+const clientAnswered = (
+  client: PackageHealth['clients'][string],
+  since: number,
+) =>
+  client.available &&
+  client.containerStatus === NodeStatus.running &&
+  !!client.reading &&
+  client.reading.observedAt >= since;
+
+// A saved change to a stopped client, or a new client version, is confirmed
+// once the client answers live checks: the pair check for a package,
+// otherwise a reading of its own. A successful check clears the marker once.
+// Normal polls never write.
+export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
+  const now = Date.now();
+  for (const client of Object.values(snapshot.clients)) {
+    const node = getNode(client.nodeId);
+    const upgrading = isUpgradeUnverified(node);
+    if (
+      !node ||
+      (!node.runtime.pendingHealthCheck && !upgrading) ||
+      node.status !== NodeStatus.running ||
+      isNodeOperationPending(node.id)
+    )
+      continue;
+    const since = node.lastStartedTimestampMs ?? 0;
+    const pkg = getNodePackageByServiceNodeId(node.id);
+    const verified = pkg
+      ? pairConnected(pkg, snapshot, since, now)
+      : clientAnswered(client, since);
+    if (!verified) {
+      const { upgrade } = node.runtime;
+      if (
+        upgrading &&
+        !upgrade.noticeTimestampMs &&
+        now - upgrade.startedAtMs > UNVERIFIED_UPGRADE_NOTICE_MS
+      ) {
+        // Opening or migrating a large database can take a long time. Say
+        // so once, and keep checking rather than rolling back.
+        nodeStore.updateNode({
+          ...node,
+          runtime: {
+            ...node.runtime,
+            upgrade: { ...upgrade, noticeTimestampMs: now },
+          },
+        });
+        addNotification(
+          NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+          node.spec.displayName,
+        );
+      }
+      continue;
+    }
+    const confirmed = upgrading
+      ? finishUpgrade(node, client.reading?.version)
+      : node;
+    confirmed.runtime.pendingHealthCheck = undefined;
+    nodeStore.updateNode(confirmed);
+    addNotification(
+      NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+      node.spec.displayName,
+    );
+  }
+};
+
 export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
+  const pkg = getNodePackageByServiceNodeId(nodeId);
+  const locks = [
+    nodeId,
+    ...(pkg?.services.map((service) => service.node.id) ?? []),
+  ];
   try {
-    return await withNodeOperations([nodeId], async () => {
+    return await withNodeOperations(locks, async () => {
+      const id = pkg?.id ?? nodeId;
       try {
+        publish({ kind: 'update', id, value: nodeId });
         return await applyNodeUpdateUnlocked(nodeId);
       } catch (error) {
         const node = nodeStore.getNode(nodeId);
@@ -627,12 +891,16 @@ export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
           );
         }
         throw error;
+      } finally {
+        publish({ kind: 'update', id });
       }
     });
   } finally {
     refreshNodePackageStatusForService(nodeId);
   }
 };
+
+type UpdateOutcome = 'verified' | 'pending' | 'rolledBack';
 
 const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   assertNodeStartsAllowed();
@@ -650,22 +918,94 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   const restart =
     current.stoppedBy !== NodeStoppedBy.user &&
     (retryingUpdate?.restart ?? current.status === NodeStatus.running);
+  const parent = getNodePackageByServiceNodeId(nodeId);
+  const pkg = parent?.spec.specId === 'ethereum' ? parent : undefined;
+  const verifyNow =
+    restart &&
+    pkg &&
+    pkg.services.every(
+      (s) =>
+        s.node.id === nodeId ||
+        getNode(s.node.id)?.status === NodeStatus.running,
+    );
+  // Starts the new version and checks it. A failure goes back to the
+  // previous version when that is safe, otherwise leaves a repair path.
+  const restartAndCheck = async (
+    targetVersion: string,
+  ): Promise<UpdateOutcome> => {
+    // A rollback restores the previous spec or pins the previous image.
+    const rolledBack = () => {
+      const latest = getNode(nodeId);
+      return (
+        latest?.spec.version !== targetVersion || !!latest.runtime.pinnedImageId
+      );
+    };
+    try {
+      if (restart && getNode(nodeId).status !== NodeStatus.running) {
+        await startNodeUnlocked(nodeId, { finishingUpdate: true });
+        if (rolledBack()) return 'rolledBack';
+      }
+      if (!verifyNow) return 'pending';
+      let result: Awaited<ReturnType<typeof verifyUpgrade>>;
+      try {
+        result = await verifyUpgrade(pkg, Date.now());
+      } catch (error) {
+        await recoverFailedUpgradeUnlocked(nodeId, getErrorMessage(error));
+        if (rolledBack()) return 'rolledBack';
+        throw error;
+      }
+      if (result === 'pending') {
+        addNotification(
+          NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+          getNode(nodeId).spec.displayName,
+        );
+        return 'pending';
+      }
+      const verified = getNode(nodeId);
+      if (isUpgradeUnverified(verified)) finishUpgrade(verified);
+      return 'verified';
+    } catch (error) {
+      // A rollback or a repair ends the update. The person can start or
+      // update the client again.
+      if (rolledBack() || getNode(nodeId)?.runtime.upgrade?.failure)
+        finishJournalEntry(nodeId);
+      throw error;
+    }
+  };
+  const finish = (outcome: UpdateOutcome) => {
+    finishJournalEntry(nodeId);
+    if (outcome === 'rolledBack') return false;
+    const updated = nodeStore.getNode(nodeId);
+    if (updated.updateAvailable)
+      nodeStore.updateNode({ ...updated, updateAvailable: false });
+    if (outcome === 'verified')
+      addNotification(
+        NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+        updated.spec.displayName,
+      );
+    return true;
+  };
   if (retryingUpdate && current.spec.version === retryingUpdate.targetVersion) {
     // The new config was saved. Retry the intended restart without downgrading.
-    if (restart && current.status !== NodeStatus.running) {
-      await startNodeUnlocked(nodeId, true);
+    if (pkg) {
+      validateUpgrade(pkg, current, getNode);
+      if (!verifyNow) {
+        current.runtime.pendingHealthCheck = true;
+        nodeStore.updateNode(current);
+      }
     }
-    if (current.updateAvailable) {
-      const updated = nodeStore.getNode(nodeId);
-      nodeStore.updateNode({ ...updated, updateAvailable: false });
-    }
-    finishJournalEntry(nodeId);
-    return true;
+    return finish(await restartAndCheck(current.spec.version));
   }
   // todo: could put this check after stopping?
-  const newSpec = await getCheckForControllerUpdate(nodeId);
+  const availableSpec = await getCheckForControllerUpdate(nodeId);
   let node = getNode(nodeId);
-  if (newSpec === undefined) {
+  // After going back to a previous image, an update without a newer spec
+  // retries the image the spec's tag points at, keeping the settings.
+  const retryingImage =
+    !!node.runtime.pinnedImageId &&
+    (availableSpec === undefined ||
+      availableSpec.version === node.spec.version);
+  if (availableSpec === undefined && !retryingImage) {
     logger.error('Unable to update node. No newer controller found.');
     addNotification(
       NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
@@ -673,6 +1013,36 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
+  const newSpec = retryingImage ? node.spec : availableSpec;
+  if (!retryingImage) injectDefaultControllerConfig(newSpec);
+  const newConfigValuesMap = retryingImage
+    ? node.config.configValuesMap
+    : calcNewControllerConfig(newSpec, node.config.configValuesMap);
+  if (pkg)
+    validateUpgrade(
+      pkg,
+      {
+        ...node,
+        spec: newSpec,
+        config: { ...node.config, configValuesMap: newConfigValuesMap },
+      },
+      getNode,
+    );
+  // Refuse a version that can't open the data before stopping anything.
+  const compatibility = checkDataCompatibility(
+    newSpec.specId,
+    node.runtime.dataVersion ??
+      node.runtime.image?.version ??
+      (node.runtime.initialized || node.runtime.processIds?.length
+        ? getImageReference(node)
+        : undefined),
+    getImageReference({
+      ...node,
+      spec: newSpec,
+      config: { ...node.config, configValuesMap: newConfigValuesMap },
+    }),
+  );
+  if (!compatibility.compatible) throw new Error(compatibility.reason);
   // An explicit retry may select the currently available newer spec. Save
   // its intent before continuing so another interruption is recoverable.
   const update: JournalEntry = {
@@ -703,30 +1073,152 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   node.status = NodeStatus.updating;
   nodeStore.updateNode(node);
 
-  // This should always be run before calcNewControllerConfig
-  injectDefaultControllerConfig(newSpec);
-
-  // Get the new config - removes unsupported config values, etc.
-  const newConfigValuesMap = calcNewControllerConfig(
-    newSpec,
-    node.config.configValuesMap,
-  );
+  // What to restore if the new version fails. An earlier unverified change
+  // keeps the version that last passed its checks.
+  const earlier = node.runtime.upgrade?.from;
+  node.runtime.upgrade = {
+    from: {
+      ...(earlier ?? node.runtime.image),
+      specVersion: earlier?.specVersion ?? node.spec.version,
+      spec: earlier?.spec ?? structuredClone(node.spec),
+      configValuesMap:
+        earlier?.configValuesMap ??
+        structuredClone(node.config.configValuesMap),
+    },
+    to: { specVersion: newSpec.version },
+    startedAtMs: Date.now(),
+    ...previousRunRisk(node.runtime.upgrade),
+  };
+  node.runtime.pinnedImageId = undefined;
   node.config.configValuesMap = newConfigValuesMap;
   node.spec = newSpec;
+  if (pkg) node.runtime.pendingHealthCheck = !verifyNow;
   node.updateAvailable = false;
   if (!restart) {
     node.status = NodeStatus.stopped;
   }
   nodeStore.updateNode(node);
   saveJournalEntry({ ...update, stage: 'configured' });
-  if (restart) await startNodeUnlocked(nodeId, true);
-  finishJournalEntry(nodeId);
-  addNotification(
-    NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
-    node.spec.displayName,
-  );
+  return finish(await restartAndCheck(newSpec.version));
+};
 
-  return true;
+/**
+ * Prepares replacements for live legacy containers and removes only their
+ * containers. The caller holds the locks for the affected nodes and package.
+ */
+export const removeLegacyRunningContainers = async (
+  nodes: Node[],
+  preserveRestartIntent = false,
+): Promise<Map<NodeId, string> | undefined> => {
+  const candidates = nodes.filter(isDockerNode);
+  const containers = await Promise.all(
+    candidates
+      .filter(({ status }) => status === NodeStatus.running)
+      .map(async (node) => {
+        const ids = node.runtime.processIds ?? [];
+        if (ids.length === 0) {
+          throw new Error(
+            `Could not identify the running container for ${node.spec.displayName}.`,
+          );
+        }
+        const details = await inspectNodeContainer(node).catch((error) => {
+          throw new Error(
+            `Could not read the container state for ${node.spec.displayName}. ${getErrorMessage(error)}`,
+            { cause: error },
+          );
+        });
+        const current = nodeStore.getNode(node.id);
+        if (current?.status !== NodeStatus.running) return undefined;
+        if (!details.running) {
+          current.status = NodeStatus.stopped;
+          nodeStore.updateNode(current);
+          return undefined;
+        }
+        return {
+          node: current,
+          isLegacy:
+            details.labels[NETWORK_POLICY_LABEL] !== NETWORK_POLICY_VERSION,
+        };
+      }),
+  );
+  const legacy = containers.find((container) => container?.isLegacy);
+  if (!legacy) return undefined;
+
+  for (const node of candidates) await verifyContainerOwnership(node);
+
+  const preparedImages = new Map<NodeId, string>();
+  for (const node of candidates) {
+    // Preflight can recover a legacy image ID. Keep it on the same record
+    // that will be saved when the old container is removed.
+    const current = containers.find((item) => item?.node.id === node.id)?.node;
+    preparedImages.set(node.id, await prepareNodeStart(current ?? node));
+  }
+
+  // Check ownership before interrupting either client.
+  const network = getNodeNetwork(legacy.node);
+  if (network) await ensurePackageNetwork(network);
+
+  assertNodeStartsAllowed();
+  // Stop the consensus client before interrupting its execution endpoint.
+  for (const container of containers.toReversed()) {
+    if (!container) continue;
+    const { node } = container;
+    if (preserveRestartIntent) node.runtime.networkPolicyRestartPending = true;
+    node.status = NodeStatus.stopping;
+    nodeStore.updateNode(node);
+    try {
+      await removeNodeContainers(node);
+    } catch (error) {
+      node.status = NodeStatus.errorStopping;
+      node.lastError = createOperationError('stop', error);
+      nodeStore.updateNode(node);
+      throw error;
+    }
+    node.status = NodeStatus.stopped;
+    node.runtime.processIds = undefined;
+    nodeStore.updateNode(node);
+  }
+  return preparedImages;
+};
+
+export const migrateRunningStandaloneNodes = async () => {
+  for (const { id } of nodeStore.getNodes().filter(Boolean)) {
+    if (areNodeStartsBlocked()) return;
+    if (isNodeOperationPending(id) || hasPendingJournalOperation(id)) continue;
+    try {
+      await withNodeOperations([id], async () => {
+        const node = nodeStore.getNode(id);
+        if (
+          !node ||
+          !isDockerNode(node) ||
+          node.stoppedBy === NodeStoppedBy.user ||
+          getNodePackageByServiceNodeId(id)
+        ) {
+          return;
+        }
+        if (node.status === NodeStatus.running) {
+          const preparedImages = await removeLegacyRunningContainers(
+            [node],
+            true,
+          );
+          if (preparedImages)
+            await startNodeUnlocked(id, {
+              preparedImage: preparedImages.get(id),
+            });
+        } else if (node.runtime.networkPolicyRestartPending) {
+          await startNodeUnlocked(id, {
+            preparedImage: await prepareNodeStart(node),
+          });
+        }
+      });
+    } catch (error) {
+      logger.error(
+        `Unable to migrate the running node ${id} to the current network policy.`,
+        error,
+      );
+      notifyOperationFailed('start', nodeStore.getNode(id)?.spec.displayName);
+    }
+  }
 };
 
 const TRANSITIONAL_STATUSES = new Set<NodeStatus>([
@@ -749,10 +1241,8 @@ const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
     if (status !== NodeStatus.stopped) status = NodeStatus.unknown;
   } else {
     try {
-      const details = await getContainerDetails(containerIds);
-      status = details?.State?.Running
-        ? NodeStatus.running
-        : NodeStatus.stopped;
+      const details = await inspectNodeContainer(node);
+      status = details.running ? NodeStatus.running : NodeStatus.stopped;
     } catch (err) {
       // Podman is running, so the container no longer exists.
       logger.info(`No container found for node ${node.id}. ${err}`);
@@ -794,7 +1284,7 @@ export const reconcileNodes = async (isRuntimeReady: boolean) => {
 };
 
 export const onExit = () => {
-  onExitDocker();
+  onExitContainerMonitoring();
 };
 
 // logger.info(

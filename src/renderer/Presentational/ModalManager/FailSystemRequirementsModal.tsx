@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FailSystemRequirementsData } from '../../../main/minSystemRequirement';
+import type { FailSystemRequirementsData } from '../../../common/system';
 import { Checklist } from '../../Generics/redesign/Checklist/Checklist';
 import type { ChecklistItemProps } from '../../Generics/redesign/Checklist/ChecklistItem';
 import { Modal } from '../../Generics/redesign/Modal/Modal';

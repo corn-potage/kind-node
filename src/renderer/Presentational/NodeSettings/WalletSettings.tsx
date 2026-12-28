@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SingleValue } from 'react-select';
-import type {
-  ConfigTranslation,
-  ConfigValuesMap,
+import {
+  type ConfigTranslation,
+  type ConfigValuesMap,
+  getConfigString,
 } from '../../../common/nodeConfig';
 import Button from '../../Generics/redesign/Button/Button';
 import CopyButton from '../../Generics/redesign/CopyButton/CopyButton';
@@ -132,7 +133,7 @@ export const WalletSettings = ({
   const { t: g } = useTranslation('genericComponents');
   const [isOptionsOpen, setIsOptionsOpen] = useState<boolean>();
   const splitCorsDomains = splitDomainsFromValue({
-    rawCorsValue: configValuesMap?.httpCorsDomains,
+    rawCorsValue: getConfigString(configValuesMap, 'httpCorsDomains'),
     joinChar: httpCorsConfigTranslation?.valuesJoinStr,
     wrapChar: httpCorsConfigTranslation?.valuesWrapChar,
   });

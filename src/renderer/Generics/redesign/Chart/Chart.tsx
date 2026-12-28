@@ -18,43 +18,25 @@ type ChartProps = {
   metricData?: MetricData[];
 };
 
-// Function to convert GB to human-readable format (GB or TB)
-const gbToSize = (gb: number, xAxis = false) => {
-  if (gb < 1024) {
-    return xAxis ? 'GB' : '{value} GB';
-  }
-  return xAxis ? 'TB' : '{value} TB';
-};
-
-const getToolTipFormat = (value: number, tabId: string) => {
-  switch (tabId) {
-    case 'CPU':
-      return `${value}%`;
-    case 'Memory':
-      return `${value}%`;
-    case 'Disk':
-      return `${value} ${gbToSize(value, true)}`;
-    default:
-      return '';
-  }
-};
-
 export const Chart = ({ tabId, metricData }: ChartProps) => {
   const chartComponent = useRef(null);
+  const useTB = tabId === 'Disk' && (metricData?.[0]?.y ?? 0) >= 1024;
+  const diskUnit = useTB ? 'TB' : 'GB';
 
   useEffect(() => {
     if (chartComponent.current) {
       const { chart } = chartComponent.current as { chart: Highcharts.Chart };
       chart.series[0].setData(
-        metricData !== undefined
-          ? JSON.parse(JSON.stringify(metricData))
-          : [{ x: Date.now(), y: 0 }],
+        // History is newest first. Highcharts needs ascending timestamps.
+        (metricData ?? [])
+          .map(({ x, y }) => ({ x, y: useTB ? y / 1024 : y }))
+          .reverse(),
         true,
         true,
         false, // changing this to true causes the chart to render incorrectly on the 2nd render
       );
     }
-  }, [metricData]);
+  }, [metricData, useTB]);
 
   const getChartProps = () => {
     let chartProps = {
@@ -94,7 +76,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
           ],
           lineColor: 'rgba(62, 187, 100, 1)',
           toolTipColor: 'rgba(62, 187, 100, 1)',
-          yAxisFormat: gbToSize(metricData?.[0]?.y || 0),
+          yAxisFormat: `{value} ${diskUnit}`,
         };
         break;
       default:
@@ -114,7 +96,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
   const { linearGradient, lineColor, toolTipColor, yAxisFormat } =
     getChartProps();
 
-  const chartOptions = {
+  const chartOptions: Highcharts.Options = {
     chart: {
       type: 'area',
       height: 196,
@@ -136,7 +118,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
           color: vars.color.font40, // Change the Y-axis text color
           fontFamily: "'SF Pro', sans-serif",
           fontStyle: 'normal',
-          fontWeight: 400,
+          fontWeight: '400',
           fontSize: '11px',
           lineHeight: '14px',
           fontFeatureSettings: "'tnum' on, 'lnum' on",
@@ -156,7 +138,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
           color: vars.color.font40, // Change the Y-axis text color
           fontFamily: "'SF Pro', sans-serif",
           fontStyle: 'normal',
-          fontWeight: 400,
+          fontWeight: '400',
           fontSize: '11px',
           lineHeight: '14px',
           fontFeatureSettings: "'tnum' on, 'lnum' on",
@@ -171,6 +153,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
     },
     series: [
       {
+        type: 'area',
         name: '',
         color: lineColor,
         fillColor: {
@@ -209,7 +192,9 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
       },
       formatter(this: Highcharts.TooltipFormatterContextObject): string {
         const yValue = this.y || 0;
-        return getToolTipFormat(yValue, tabId);
+        return tabId === 'Disk'
+          ? `${yValue.toFixed(2)} ${diskUnit}`
+          : `${yValue}%`;
       },
     },
     credits: {

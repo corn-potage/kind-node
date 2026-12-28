@@ -1,14 +1,6 @@
-import type Node from '../../common/node';
-import {
-  type NodeId,
-  type NodePackage,
-  type NodeStatus,
-  type UserNodePackages,
-  isDockerNode,
-} from '../../common/node';
-import type { ConfigValuesMap } from '../../common/nodeConfig';
+import type { NodeId, NodePackage, UserNodePackages } from '../../common/node';
+import { findPackageForNode } from '../../common/nodeSelectors';
 import { CHANNELS, send } from '../messenger';
-import { getUserNodes } from './nodes';
 import store from './store';
 
 export const USER_NODE_PACKAGES_KEY = 'userNodePackages';
@@ -23,6 +15,9 @@ const NODE_IDS_KEY = 'nodeIds';
  *  },
  * }
  * nodeIds = [id2, id3, id1] // stored in display order
+ *
+ * A package lists its clients by reference only. Their records, and so
+ * their current state, live in the user's nodes (see state/nodes.ts).
  */
 
 /**
@@ -30,7 +25,9 @@ const NODE_IDS_KEY = 'nodeIds';
  * Initializes internal data structures for readiness.
  */
 const initialize = () => {
-  let userNodePackages = store.get(USER_NODE_PACKAGES_KEY);
+  let userNodePackages = store.get(USER_NODE_PACKAGES_KEY) as
+    | Partial<UserNodePackages>
+    | undefined;
   if (!userNodePackages || typeof userNodePackages !== 'object') {
     userNodePackages = {};
     store.set(USER_NODE_PACKAGES_KEY, {});
@@ -43,8 +40,8 @@ const initialize = () => {
   }
 
   // Notify the UI when values change
-  store.onDidChange(USER_NODE_PACKAGES_KEY, (newValue: UserNodePackages) => {
-    send(CHANNELS.userNodePackages, newValue);
+  store.onDidChange(USER_NODE_PACKAGES_KEY, (newValue) => {
+    send(CHANNELS.userNodePackages, newValue as UserNodePackages);
   });
 };
 initialize();
@@ -53,38 +50,24 @@ export const clear = () => {
   store.set(USER_NODE_PACKAGES_KEY, { [NODES_KEY]: {}, [NODE_IDS_KEY]: [] });
 };
 
-export const getUserNodePackages = (): UserNodePackages => {
-  const userNodePackages: UserNodePackages = store.get(USER_NODE_PACKAGES_KEY);
-  return userNodePackages;
-};
+export const getUserNodePackages = (): UserNodePackages =>
+  store.get(USER_NODE_PACKAGES_KEY) as UserNodePackages;
 
 export const getNodePackages = (): NodePackage[] => {
-  const userNodePackages: UserNodePackages = store.get(USER_NODE_PACKAGES_KEY);
-  const nodes = userNodePackages.nodeIds.map(
+  const userNodePackages = getUserNodePackages();
+  return userNodePackages.nodeIds.map(
     (nodeId) => userNodePackages.nodes[nodeId],
   );
-  return nodes;
 };
 
-export const getNodePackage = (nodeId: NodeId): NodePackage => {
-  return store.get(`${USER_NODE_PACKAGES_KEY}.${NODES_KEY}.${nodeId}`);
-};
+export const getNodePackage = (nodeId: NodeId): NodePackage | undefined =>
+  store.get(`${USER_NODE_PACKAGES_KEY}.${NODES_KEY}.${nodeId}`) as
+    | NodePackage
+    | undefined;
 
-export const getNodePackageBySpecId = (specId: string): Node | undefined => {
-  return getNodePackages().find(
-    (node: Node) => node && node?.spec?.specId === specId,
-  );
-};
-
-export const getNodePackageByServiceNodeId = (nodeId: NodeId) => {
-  return getNodePackages().find((nodePackage) => {
-    // Check each service in the services array of the nodePackage
-    return nodePackage.services.some((service) => {
-      // Return true if the service's node id matches the given nodeId
-      return service.node.id === nodeId;
-    });
-  });
-};
+/** The package that has this node as one of its clients, if any. */
+export const getNodePackageByServiceNodeId = (nodeId: NodeId) =>
+  findPackageForNode(getNodePackages(), nodeId);
 
 export const addNodePackage = (newNode: NodePackage) => {
   const userNodePackages = getUserNodePackages();
@@ -99,81 +82,11 @@ export const addNodePackage = (newNode: NodePackage) => {
   return newNode;
 };
 
-export const updateNodePackageProperties = (
-  nodeId: NodeId,
-  propertiesToUpdate: any,
-) => {
-  console.log(
-    'updateNodePackageProperties: propertiesToUpdate',
-    propertiesToUpdate,
-  );
-  const node = getNodePackage(nodeId);
-  const newNode = {
-    ...node,
-    ...propertiesToUpdate,
-  };
-  console.log(
-    'updateNodePackageProperties: newNode propertiesToUpdate',
-    newNode,
-    propertiesToUpdate,
-  );
-  store.set(`${USER_NODE_PACKAGES_KEY}.${NODES_KEY}.${node.id}`, newNode);
-  return getNodePackage(node.id);
-};
-
-/**
- * Update node config values passed (doesn't change values if not passed)
- * @param nodeId
- * @param newConfig
- * @returns updated Node
- */
-export const updateNodePackageConfig = (
-  nodeId: NodeId,
-  newConfig: ConfigValuesMap,
-) => {
-  console.log('updateNodePackageProperties: propertiesToUpdate', newConfig);
-  // todo: could add some validation on the config key and values with the
-  //  those detailed in the node spec
-  return updateNodePackageProperties(nodeId, { config: newConfig });
-};
-
 // todo: put a lock on anything that changes nodes array
 //  or process events in a queue?
 export const updateNodePackage = (node: NodePackage) => {
   store.set(`${USER_NODE_PACKAGES_KEY}.${NODES_KEY}.${node.id}`, { ...node });
-  return getNodePackage(node.id);
-};
-
-// todo: needed?
-/**
- * Finds a node by a docker container Id and updates the status
- * @param containerId
- * @param status
- * @returns
- */
-export const setDockerNodeStatus = (
-  containerId: string,
-  status: NodeStatus,
-) => {
-  // get all nodes
-  const nodes = getNodePackages();
-  const nodeToUpdate = nodes.find((node) => {
-    if (isDockerNode(node)) {
-      const dockerNode = node;
-      return dockerNode.runtime?.processIds?.includes(containerId);
-    }
-    return false;
-  });
-  if (!nodeToUpdate) {
-    // If it is a start event, this may not be an error.
-    throw new Error(`No node found with containerId ${containerId}`);
-  }
-  // search all contianerIds for matching one
-  store.set(
-    `${USER_NODE_PACKAGES_KEY}.${NODES_KEY}.${nodeToUpdate.id}.status`,
-    status,
-  );
-  return getNodePackage(nodeToUpdate.id);
+  return getNodePackage(node.id) as NodePackage;
 };
 
 // todo: remove node services
@@ -190,24 +103,6 @@ export const removeNodePackage = (nodeId: NodeId) => {
   const newNodeIds = nodeIds.filter((id) => id !== nodeId); // will return ['A', 'C']
   store.set(USER_NODE_PACKAGES_KEY, { nodes, nodeIds: newNodeIds });
   return nodeToRemove;
-};
-
-export const getUserNodePackagesWithNodes = async () => {
-  const userNodePackages = await getUserNodePackages();
-  const userNodes = await getUserNodes();
-
-  userNodePackages?.nodeIds.forEach((nodeId: NodeId) => {
-    const nodePackage = userNodePackages.nodes[nodeId];
-    const nodes: Node[] = [];
-
-    nodePackage.services.forEach((service) => {
-      const nodeId: NodeId = service.node.id;
-      const node = userNodes?.nodes[nodeId];
-      nodes.push(node);
-    });
-    nodePackage.nodes = nodes;
-  });
-  return userNodePackages;
 };
 
 export const openNodePackageScreen = async (nodeId: NodeId) => {

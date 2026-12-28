@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import electron from '../../../renderer/electronGlobal.js';
 import type { NodeOverviewProps } from '../../Generics/redesign/consts.js';
-import { useAppSelector } from '../../state/hooks';
-import { selectSelectedNodePackage } from '../../state/node';
-import type { ModalConfig } from '../ModalManager/modalUtils';
 import Update from './Update';
 
 export interface UpdateWrapperProps {
@@ -39,11 +36,20 @@ const UpdateWrapper = ({
   }, [deeplink]);
 
   const handleUpdate = async () => {
+    if (isUpdating) return;
     setIsUpdating(true);
+    setUpdateStatus('installing');
     try {
-      if (await electron.applyNodeUpdate(nodeOverview.nodeId))
-        setUpdateStatus('successfullyUpdated');
+      const result = await electron.applyNodeUpdate(nodeOverview.nodeId);
+      setUpdateStatus(
+        result === 'configured'
+          ? 'configured'
+          : result
+            ? 'successfullyUpdated'
+            : 'failed',
+      );
     } catch (error) {
+      setUpdateStatus('failed');
       console.error('Unable to apply the client update.', error);
     } finally {
       setIsUpdating(false);

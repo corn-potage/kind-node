@@ -7,13 +7,12 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { NodeId } from 'src/common/node.js';
-import { CHANNELS } from '../../../main/messenger';
+import { CHANNELS } from '../../../common/ipc';
 import type { NotificationItemProps } from '../../Generics/redesign/NotificationItem/NotificationItem';
 import electron from '../../electronGlobal';
 import { subscribeToChannel } from '../../ipc';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal.js';
-import { useGetNetworkConnectedQuery } from '../../state/network';
 import {
   selectSelectedNodePackageId,
   selectUserNodePackages,
@@ -37,14 +36,21 @@ export const SidebarWrapper = forwardRef<HTMLDivElement>((_, ref) => {
   const sUserNodePackages = useAppSelector(selectUserNodePackages);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const refresh = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+    };
+  }, []);
   // todo: implement a back-off polling strategy which can be "reset"
   const qIsPodmanInstalled = useGetIsPodmanInstalledQuery();
   const isPodmanInstalled = qIsPodmanInstalled?.data;
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
     pollingInterval: 15000,
-  });
-  const qNetwork = useGetNetworkConnectedQuery(null, {
-    pollingInterval: 30000,
   });
   const qPodmanDetails = useGetPodmanDetailsQuery(null, {
     pollingInterval: 15000,
@@ -140,10 +146,10 @@ export const SidebarWrapper = forwardRef<HTMLDivElement>((_, ref) => {
 
   return (
     <Sidebar
+      offline={offline}
       platform={platform}
       ref={ref}
       notifications={notifications}
-      offline={qNetwork.status === 'rejected'}
       updateAvailable={podmanDetails?.isOutdated || false}
       podmanInstalled={isPodmanInstalled}
       podmanStopped={!isPodmanRunning}

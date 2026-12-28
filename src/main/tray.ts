@@ -9,15 +9,20 @@ import {
   nativeTheme,
   screen,
 } from 'electron';
+import { type NodePackage, NodeStatus } from '../common/node';
+import { createWindow, getMainWindow } from './appWindow';
 import { applicationLifecycle } from './applicationLifecycle';
+import { getRuntime, subscribeRuntime } from './health/runtime';
+import i18n from './i18nMain';
 import logger from './logger';
-import { createWindow, getMainWindow } from './main';
 import { isLinux, isMac, isWindows } from './platform';
 import { getPodmanDetails } from './podman/details.js';
 import { getKindNodeMachine, stopMachineIfCreated } from './podman/machine';
 import { openPodmanModal } from './podman/podman.js';
+import { USER_NODE_PACKAGES_KEY } from './state/nodePackages';
 import { getUserNodePackages } from './state/nodePackages';
 import { openNodePackageScreen } from './state/nodePackages.js';
+import store from './state/store';
 
 // Can't import from main because of circular dependency
 let _getAssetPath: (...paths: string[]) => string;
@@ -113,16 +118,50 @@ const getOpenKindNodeMenu = () => {
   setTrayMenu();
 };
 
+const trayHealth = (pkg: NodePackage) => {
+  if (getRuntime().updates[pkg.id] || pkg.status === NodeStatus.updating)
+    return {
+      status: NodeStatus.updating,
+      text: i18n.t('UpdatingClient'),
+      alert: false,
+    };
+  if (pkg.status === NodeStatus.unknown)
+    return {
+      status: NodeStatus.unknown,
+      text: i18n.t('RuntimeUnavailable'),
+      alert: true,
+    };
+  const health = getRuntime().packages[pkg.id];
+  const state =
+    pkg.status === NodeStatus.running && pkg.spec.specId === 'ethereum'
+      ? (health?.status ?? 'unknown')
+      : undefined;
+  const text = state ? i18n.t(`health.${state}`) : pkg.status;
+  return {
+    status: state ?? pkg.status,
+    text:
+      state === 'degraded' &&
+      health?.syncStatus &&
+      health.syncStatus !== 'unknown'
+        ? `${i18n.t(`health.${health.syncStatus}`)} · ${text}`
+        : text,
+    alert:
+      pkg.status.includes('error') ||
+      state === 'degraded' ||
+      state === 'stalled',
+  };
+};
 const getNodePackageListMenu = () => {
   const userNodes = getUserNodePackages();
   let isAlert = false;
   nodePackageTrayMenu = userNodes.nodeIds.map((nodeId) => {
     const nodePackage = userNodes.nodes[nodeId];
-    if (nodePackage.status.toLowerCase().includes('error')) {
+    const health = trayHealth(nodePackage);
+    if (health.alert) {
       isAlert = true;
     }
     return {
-      label: `${nodePackage.spec.displayName} Node                ${nodePackage.status}`,
+      label: `${nodePackage.spec.displayName} Node                ${health.text}`,
       click: () => {
         openOrFocusWindow();
         openNodePackageScreen(nodePackage.id);
@@ -202,6 +241,7 @@ function createCustomTrayWindow() {
   trayWindow.loadURL(`file://${_getAssetPath('trayIndex.html')}`);
 
   trayWindow.on('blur', () => {
+    const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
     if (trayWindow) {
       trayWindow.hide();
     }
@@ -217,6 +257,7 @@ function createCustomTrayWindow() {
   });
 
   ipcMain.on('adjust-height', (event, height) => {
+    const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
     if (trayWindow) {
       trayWindow.setSize(300, height);
     }
@@ -272,13 +313,15 @@ const getCustomNodePackageListMenu = () => {
   let isAlert = false;
   const nodePackageTrayMenu = userNodes.nodeIds.map((nodeId) => {
     const nodePackage = userNodes.nodes[nodeId];
-    if (nodePackage.status.toLowerCase().includes('error')) {
+    const health = trayHealth(nodePackage);
+    if (health.alert) {
       isAlert = true;
     }
     return {
       //TODO: localization
       name: `${nodePackage.spec.displayName} Node`,
-      status: nodePackage.status,
+      status: health.status,
+      text: health.text,
       id: nodePackage.id,
     };
   });
@@ -338,7 +381,6 @@ const readSVGContent = async (filePath: string) => {
 };
 
 export const updateCustomTrayMenu = async () => {
-  const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
   const podmanMenuItem = await getCustomPodmanMenuItem();
 
   const statusIcons = {
@@ -359,6 +401,7 @@ export const updateCustomTrayMenu = async () => {
     ),
   };
 
+  const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
   if (trayWindow) {
     trayWindow.webContents.send('update-menu', {
       nodePackageTrayMenu,
@@ -432,6 +475,19 @@ export const initialize = (getAssetPath: (...paths: string[]) => string) => {
     updateTrayMenu();
   }
 
+  const refresh = () => {
+    if (isMac()) {
+      if (trayWindow?.isVisible()) void updateCustomTrayMenu();
+      else
+        setTrayIcon(
+          getCustomNodePackageListMenu().isAlert ? 'Alert' : 'Default',
+        );
+    } else getNodePackageListMenu();
+  };
+  store.onDidChange(USER_NODE_PACKAGES_KEY, refresh);
+  subscribeRuntime((change) => {
+    if (change.kind !== 'resources') refresh();
+  });
   tray.on('click', () => {
     // on windows, default is open/show window on click
     // on mac, default is open menu on click (no code needed)

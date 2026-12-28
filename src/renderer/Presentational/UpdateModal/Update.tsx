@@ -1,13 +1,10 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { NodePackage } from '../../../common/node';
 import { setModalState } from '../..//state/modal.js';
 import Button from '../../Generics/redesign/Button/Button.js';
 import { Icon } from '../../Generics/redesign/Icon/Icon.js';
 import { UpdateCallout } from '../../Generics/redesign/UpdateCallout/UpdateCallout.js';
 import type { NodeOverviewProps } from '../../Generics/redesign/consts.js';
 import { useAppDispatch } from '../../state/hooks.js';
-import type { ModalConfig } from '../ModalManager/modalUtils';
 import { modalRoutes } from '../ModalManager/modalUtils.js';
 import {
   container,
@@ -29,7 +26,6 @@ export interface UpdateProps {
 
 const Update = ({
   updateStatus,
-  isUpdating,
   onUpdate,
   nodeOverview,
   modalOnClose,
@@ -39,16 +35,21 @@ const Update = ({
   const { name, displayName, documentation } = nodeOverview;
 
   // Define the icon, status message, and button label based on the current update status
-  const iconClass =
-    updateStatus === 'checking'
-      ? loadingIcon
-      : updateStatus === 'latestVersion' ||
-          updateStatus === 'successfullyUpdated'
-        ? successIcon
-        : null;
+  const busy = updateStatus === 'checking' || updateStatus === 'installing';
+  const iconClass = busy
+    ? loadingIcon
+    : updateStatus === 'latestVersion' || updateStatus === 'successfullyUpdated'
+      ? successIcon
+      : null;
 
   const status = (() => {
     switch (updateStatus) {
+      case 'installing':
+        return t('ClientUpdating');
+      case 'failed':
+        return t('ClientUpdateUnverified');
+      case 'configured':
+        return t('ClientUpdateConfigured');
       case 'checking':
         return t('CheckingForUpdates');
       case 'latestVersion':
@@ -64,6 +65,9 @@ const Update = ({
     switch (updateStatus) {
       case 'checking':
         return t('Cancel');
+      case 'installing':
+      case 'failed':
+      case 'configured':
       case 'latestVersion':
         return t('Close');
       case 'successfullyUpdated':
@@ -98,13 +102,7 @@ const Update = ({
           {iconClass && (
             <div className={statusIcon}>
               <div className={iconClass}>
-                <Icon
-                  iconId={
-                    updateStatus === 'checking'
-                      ? 'spinnerendless'
-                      : 'checkcirclefilled'
-                  }
-                />
+                <Icon iconId={busy ? 'spinnerendless' : 'checkcirclefilled'} />
               </div>
             </div>
           )}

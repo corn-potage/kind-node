@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
 import type { NodePackageSpecification } from '../../../common/nodeSpec';
-import type { AddNodePackageNodeService } from '../../../main/nodePackageManager';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
+import { Message } from '../../Generics/redesign/Message/Message';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
-import { useAppDispatch } from '../../state/hooks';
-import { updateSelectedNodePackageId } from '../../state/node';
 import { useGetPodmanDetailsQuery } from '../../state/settingsService';
-import { logNodeActionError } from '../../utils';
-import { mergePackageAndClientConfigValues } from '../AddNodeConfiguration/mergePackageAndClientConfigValues';
 import AddNodeStepperModal from '../AddNodeStepper/AddNodeStepperModal';
 import { arePodmanRequirementsMet } from '../AddNodeStepper/podmanRequirements';
+import { useCreateNode } from '../AddNodeStepper/useCreateNode';
 import { type ModalConfig, modalOnChangeConfig } from './modalUtils';
 
 type Props = {
@@ -31,6 +25,10 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
   const [sNodeLibrary, setNodeLibrary] = useState<NodeLibrary>();
   const [sNodePackageLibrary, setNodePackageLibrary] =
     useState<NodePackageLibrary>();
+  const { submit, creating, error, clearError } = useCreateNode(
+    sNodeLibrary,
+    sNodePackageLibrary,
+  );
   const { t } = useTranslation();
 
   // useEffect(() => {}, []);
@@ -50,8 +48,6 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
     pollingInterval: 15000,
   });
   const podmanDetails = qPodmanDetails?.data;
-
-  const dispatch = useAppDispatch();
 
   useEffect(() => {
     if (modalConfig?.node && sNodePackageLibrary?.[modalConfig.node]) {
@@ -93,86 +89,16 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
   const buttonCancelLabel = step === 0 ? t('Cancel') : t('Back');
   const buttonSaveVariant = startNode ? 'icon-left' : 'text';
 
-  const modalOnSaveConfig = async (updatedConfig: ModalConfig | undefined) => {
-    const {
-      node,
-      clientSelections,
-      clientConfigValues,
-      storageLocation,
-      nodePackageConfigValues,
-    } = updatedConfig || (modalConfig as ModalConfig);
-
-    // uses a state value because they were being overwritten by a bug
-    //  in modelConfig and updateModalConfig
-    const nodePackageLibrary = sNodePackageLibrary;
-    const nodeLibrary = sNodeLibrary;
-
-    console.log('AddNodeModal modalOnSaveConfig(updatedConfig)', updatedConfig);
-    // Mostly duplicate code with AddNodeStepper.addNodes()
-    let nodePackageSpec: NodePackageSpecification;
-    if (nodePackageLibrary && node) {
-      nodePackageSpec = nodePackageLibrary?.[node];
-    } else {
-      console.error('nodePackageLibrary, node: ', nodePackageLibrary, node);
-      throw new Error('No Node Package Spec found for the selected node');
-    }
-    const services: AddNodePackageNodeService[] = [];
-    if (nodeLibrary && clientSelections) {
-      for (const [serviceId, selectOption] of Object.entries(
-        clientSelections,
-      )) {
-        console.log(`${serviceId}: ${selectOption}`);
-        const clientId = selectOption.value;
-        const serviceNodeSpec =
-          nodeLibrary?.[clientId] ?? nodeLibrary?.[`${clientId}-beacon`];
-        if (!serviceNodeSpec) {
-          console.error(
-            'No service node spec found when finishing add node flow.',
-            serviceId,
-            clientId,
-          );
-          throw new Error(
-            'No service node spec found when finishing add node flow.',
-          );
-        }
-        const serviceDefinition = nodePackageSpec.execution.services.find(
-          (service) => service.serviceId === serviceId,
-        );
-        const mergedPackageAndClientConfigValues =
-          mergePackageAndClientConfigValues({
-            nodePackageSpec,
-            nodePackageConfigValues:
-              nodePackageConfigValues?.[nodePackageSpec.specId],
-            clientConfigValues: clientConfigValues?.[clientId],
-            serviceId,
-          });
-        services.push({
-          serviceId,
-          serviceName: serviceDefinition?.name ?? serviceId,
-          spec: serviceNodeSpec,
-          initialConfigValues: mergedPackageAndClientConfigValues,
-        });
-      }
-    }
-    const { node: nodePackage } = await electron.addNodePackage(
-      nodePackageSpec,
-      services,
-      {
-        storageLocation,
-        configValues: nodePackageConfigValues?.[nodePackageSpec.specId],
-      },
-    );
-    console.log('nodePackage result: ', nodePackage);
-    dispatch(updateSelectedNodePackageId(nodePackage.id));
-
-    electron.startNodePackage(nodePackage.id).catch(logNodeActionError);
-  };
+  const modalOnSaveConfig = (updatedConfig?: ModalConfig) =>
+    submit(updatedConfig ?? modalConfig, modalOnClose);
 
   const disableSaveButton = useCallback((value: boolean) => {
     setIsSaveButtonDisabled(value);
   }, []);
 
   const onCancel = () => {
+    if (creating) return;
+    clearError();
     if (step === 0) {
       modalOnClose();
     } else {
@@ -185,26 +111,9 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
   };
 
   const onSave = () => {
-    // From AddNode screen, advance NodeSelections (client selections & settings) screen
-    if (step === 0) {
-      setStep(1);
-      // advance to NodeRequirements checklist screen
-    } else if (step === 1) {
-      setStep(2);
-      // optionally advance to Podman screen (install or start)
-    } else if (step === 2) {
-      const isPodmanRequirementsMet = arePodmanRequirementsMet(podmanDetails);
-      if (isPodmanRequirementsMet) {
-        modalOnSaveConfig(undefined);
-        modalOnClose();
-      } else {
-        setStep(3);
-      }
-      // Advance to Add and start node, close modal
-    } else {
-      modalOnSaveConfig(undefined);
-      modalOnClose();
-    }
+    if (creating) return;
+    if (step < 2 || (step === 2 && !isPodmanRequirementsMet)) setStep(step + 1);
+    else void modalOnSaveConfig();
   };
 
   const onSetPodmanInstallDone = () => {
@@ -223,28 +132,38 @@ export const AddNodeModal = ({ modalOnClose }: Props) => {
       buttonSaveIcon="play"
       buttonCancelLabel={buttonCancelLabel}
       modalOnSaveConfig={onSave}
-      modalOnClose={modalOnClose}
+      modalOnClose={() => {
+        if (!creating) modalOnClose();
+      }}
       modalOnCancel={onCancel}
-      isSaveButtonDisabled={isSaveButtonDisabled}
+      isCancelButtonDisabled={creating}
+      isSaveButtonDisabled={creating || isSaveButtonDisabled}
     >
-      <AddNodeStepperModal
-        step={step}
-        nodeLibrary={sNodeLibrary}
-        nodePackageLibrary={sNodePackageLibrary}
-        setPodmanInstallDone={onSetPodmanInstallDone}
-        modal
-        modalConfig={modalConfig}
-        modalOnChangeConfig={(config, save) => {
-          modalOnChangeConfig(
-            config,
-            modalConfig,
-            setModalConfig,
-            save,
-            modalOnSaveConfig,
-          );
-        }}
-        disableSaveButton={disableSaveButton}
-      />
+      <>
+        {error && (
+          <div role="alert">
+            <Message type="error" title={error} />
+          </div>
+        )}
+        <AddNodeStepperModal
+          step={step}
+          nodeLibrary={sNodeLibrary}
+          nodePackageLibrary={sNodePackageLibrary}
+          setPodmanInstallDone={onSetPodmanInstallDone}
+          modal
+          modalConfig={modalConfig}
+          modalOnChangeConfig={(config, save) => {
+            modalOnChangeConfig(
+              config,
+              modalConfig,
+              setModalConfig,
+              save,
+              modalOnSaveConfig,
+            );
+          }}
+          disableSaveButton={disableSaveButton}
+        />
+      </>
     </Modal>
   );
 };

@@ -1,22 +1,8 @@
-import moment from 'moment';
-import { useCallback, useEffect, useState } from 'react';
 import { type NodePackage, NodeStatus } from '../../../common/node';
+import { getNetwork } from '../../../common/nodeConfig';
 import { SidebarNodeItem } from '../../Generics/redesign/SidebarNodeItem/SidebarNodeItem';
-import { SYNC_STATUS } from '../../Generics/redesign/consts.js';
-import {
-  getIsNodePackageSyncing,
-  getStatusObject,
-  getSyncStatus,
-} from '../../Generics/redesign/utils';
-import { useAppDispatch, useAppSelector } from '../../state/hooks';
-import { selectUserNodes } from '../../state/node';
-import {
-  useGetExecutionIsSyncingQuery,
-  useGetExecutionLatestBlockQuery,
-  useGetExecutionPeersQuery,
-} from '../../state/services';
-import { getSyncDataForServiceAndNode } from '../../utils.js';
-
+import { getStatusObject, getSyncStatus } from '../../Generics/redesign/utils';
+import { useAppSelector } from '../../state/hooks';
 export type SidebarNodeStatus =
   | 'online'
   | 'warning'
@@ -54,7 +40,11 @@ const NODE_SIDEBAR_STATUS_MAP: Record<string, SidebarNodeStatus> = {
   [NodeStatus.errorStarting]: STATUS_ERROR,
   [NodeStatus.errorStopping]: STATUS_ERROR,
   catchingUp: STATUS_SYNC,
-  unknown: STATUS_ERROR,
+  connecting: STATUS_SYNC,
+  stalled: STATUS_WARNING,
+  degraded: STATUS_WARNING,
+  unknown: STATUS_WARNING,
+  unavailable: STATUS_WARNING,
   error: STATUS_ERROR,
 };
 
@@ -67,7 +57,6 @@ export interface SidebarNodeItemWrapperProps {
    * What's the status?
    */
   status?: SidebarNodeStatus;
-  offline?: boolean;
   /**
    * Optional click handler
    */
@@ -84,145 +73,14 @@ export const SidebarNodeItemWrapper = ({
   selected,
   id,
   node,
-  offline,
 }: SidebarNodeItemWrapperProps) => {
-  const pollingInterval = node?.status === SYNC_STATUS.RUNNING ? 15000 : 0;
-  const sUserNodes = useAppSelector(selectUserNodes);
-  const executionService = node?.services.find(
-    (service: { serviceId: string }) => service.serviceId === 'executionClient',
-  );
-  const consensusService = node?.services.find(
-    (service: { serviceId: string }) => service.serviceId === 'consensusClient',
-  );
-  const executionServiceId = executionService?.node.id;
-  const consensusServiceId = consensusService?.node.id;
-  const executionNode = sUserNodes?.nodes[executionServiceId];
-  const consensusNode = sUserNodes?.nodes[consensusServiceId];
-  const executionHttpPort =
-    executionServiceId && executionNode?.config.configValuesMap.httpPort;
-  const consensusHttpPort =
-    consensusServiceId && consensusNode?.config.configValuesMap.httpPort;
-  const isEthereumNodePackage = node?.spec?.specId === 'ethereum';
-  const executionRpcTranslation = executionService?.node?.spec?.rpcTranslation;
-  const consensusRpcTranslation = consensusService?.node?.spec?.rpcTranslation;
-  const qPublicExecutionLatestBlock = useGetExecutionLatestBlockQuery(
-    {
-      rpcTranslation: executionRpcTranslation,
-      httpPort: executionHttpPort,
-      url: 'https://ethereum-rpc.publicnode.com',
-    },
-    { pollingInterval },
-  );
-  const qExecutionIsSyncing = useGetExecutionIsSyncingQuery(
-    {
-      rpcTranslation: executionRpcTranslation,
-      httpPort: executionHttpPort,
-      specId: executionNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  const qExecutionPeers = useGetExecutionPeersQuery(
-    {
-      rpcTranslation: executionRpcTranslation,
-      httpPort: executionHttpPort,
-      specId: executionNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  const qExecutionLatestBlock = useGetExecutionLatestBlockQuery(
-    { rpcTranslation: executionRpcTranslation, httpPort: executionHttpPort },
-    { pollingInterval },
-  );
-  const qConsensusIsSyncing = useGetExecutionIsSyncingQuery(
-    {
-      rpcTranslation: consensusRpcTranslation,
-      httpPort: consensusHttpPort,
-      specId: consensusNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  const qConsensusPeers = useGetExecutionPeersQuery(
-    {
-      rpcTranslation: consensusRpcTranslation,
-      httpPort: consensusHttpPort,
-      specId: consensusNode?.spec.specId,
-    },
-    { pollingInterval },
-  );
-  const qConsensusLatestBlock = useGetExecutionLatestBlockQuery(
-    {
-      rpcTranslation: consensusRpcTranslation,
-      httpPort: consensusHttpPort,
-    },
-    { pollingInterval },
-  );
-
   const { spec, status } = node;
-
-  const getSyncDataForService = useCallback(
-    (service: any, node: any) => {
-      return getSyncDataForServiceAndNode(
-        service,
-        node,
-        qExecutionIsSyncing,
-        qConsensusIsSyncing,
-        qExecutionPeers,
-        qConsensusPeers,
-        offline,
-      );
-    },
-    [
-      qExecutionIsSyncing,
-      qConsensusIsSyncing,
-      qExecutionPeers,
-      qConsensusPeers,
-      offline,
-    ],
+  const health = useAppSelector((state) => state.runtime.packages[node.id]);
+  const updating = useAppSelector((state) => state.runtime.updates[node.id]);
+  const nodeStatus = getStatusObject(
+    updating ? NodeStatus.updating : status,
+    health?.status,
   );
-
-  const executionSyncData =
-    executionService && executionNode
-      ? getSyncDataForService(executionService, executionNode)
-      : undefined;
-  const consensusSyncData =
-    consensusService && consensusNode
-      ? getSyncDataForService(consensusService, consensusNode)
-      : undefined;
-
-  const isEthereumNodePackageSynced = () => {
-    const isSynced = (
-      executionBlockNumber: number,
-      otherBlockNumber: number,
-    ) => {
-      return Math.abs(executionBlockNumber - otherBlockNumber) < 120; // ~30 minutes of blocks, should be fairly close to be considered synced
-    };
-    const executionLatestBlockNumber = qExecutionLatestBlock?.data;
-    return (
-      // Check if the execution block is close to the execution block contained within the consensus block
-      isSynced(
-        executionLatestBlockNumber,
-        qConsensusLatestBlock?.data?.message?.body?.execution_payload
-          ?.block_number,
-      ) ||
-      // If not, check if our execution block number is close to the public node that is already synced
-      isSynced(executionLatestBlockNumber, qPublicExecutionLatestBlock?.data)
-    );
-  };
-
-  const isNodePackageSyncing = getIsNodePackageSyncing({
-    status,
-    executionIsSyncing: executionSyncData?.isSyncing,
-    consensusIsSyncing: consensusSyncData?.isSyncing,
-    ethereumPackageBehind:
-      isEthereumNodePackage && !isEthereumNodePackageSynced(),
-  });
-
-  const nodePackageSyncData = {
-    ...executionSyncData,
-    isSyncing: isNodePackageSyncing,
-  };
-
-  const nodeStatus = getStatusObject(status, nodePackageSyncData);
   const sidebarStatus = NODE_SIDEBAR_STATUS_MAP[getSyncStatus(nodeStatus)];
 
   return (
@@ -232,7 +90,7 @@ export const SidebarNodeItemWrapper = ({
       iconId={spec.specId?.replace('-beacon', '')}
       title={spec.displayName}
       iconUrl={spec.iconUrl}
-      info={node?.config?.configValuesMap?.network ?? 'Mainnet'}
+      info={getNetwork(node?.config?.configValuesMap)}
       status={sidebarStatus}
       selected={selected}
       onClick={onClick}

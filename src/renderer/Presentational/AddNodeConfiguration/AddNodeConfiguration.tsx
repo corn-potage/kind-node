@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
+import type { CheckStorageDetails } from '../../../common/system';
 
 import type { NodeId } from '../../../common/node';
 import {
@@ -8,10 +10,6 @@ import {
   type NodeSpecification,
   isErigonNetworkUnsupported,
 } from '../../../common/nodeSpec';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
 import { HorizontalLine } from '../../Generics/redesign/HorizontalLine/HorizontalLine';
 import FolderInput from '../../Generics/redesign/Input/FolderInput';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
@@ -40,10 +38,19 @@ export type ClientSelections = {
   [serviceId: string]: SelectOption;
 };
 
+/**
+ * What the Add Node flow keeps while the person moves between steps: each
+ * client's settings by client ID, and the chosen clients.
+ */
+export type AddNodeDraft = ClientConfigValues & {
+  clientSelections?: ClientSelections;
+};
+
 export type AddNodeConfigurationValues = {
   clientSelections?: ClientSelections;
   clientConfigValues?: ClientConfigValues;
   storageLocation?: string;
+  storageDetails?: CheckStorageDetails;
   nodePackageConfigValues?: ClientConfigValues;
   isNetworkUnsupported?: boolean;
 };
@@ -52,11 +59,11 @@ export interface AddNodeConfigurationProps {
   nodeLibrary?: NodeLibrary;
   nodePackageLibrary?: NodePackageLibrary;
   onChange?: (newValue: AddNodeConfigurationValues) => void;
-  nodeStorageLocation?: string;
+  storageDetails?: CheckStorageDetails;
   shouldHideTitle?: boolean;
   disableSaveButton?: (value: boolean) => void;
   setTemporaryClientConfigValues?: (value: any) => void;
-  tempConfigValues?: ClientConfigValues;
+  tempConfigValues?: AddNodeDraft;
 }
 
 const nodeSpecToSelectOption = (nodeSpec: NodeSpecification) => {
@@ -74,7 +81,7 @@ const nodeSpecToSelectOption = (nodeSpec: NodeSpecification) => {
 
 const AddNodeConfiguration = ({
   nodeId,
-  nodeStorageLocation,
+  storageDetails,
   nodeLibrary,
   nodePackageLibrary,
   shouldHideTitle,
@@ -94,23 +101,25 @@ const AddNodeConfiguration = ({
   const [sClientSelections, setClientSelections] = useState<ClientSelections>(
     {},
   );
-  const [sNodeStorageLocation, setNodeStorageLocation] = useState<string>(
-    nodeStorageLocation || '',
-  );
+  const [storage, setStorage] = useState(storageDetails);
+  const sNodeStorageLocation = storage?.folderPath;
   const [sClientNodeSpecifications, setClientNodeSpecifications] = useState<
     NodeSpecification[]
   >([]);
   const [sClientConfigValues, dispatchClientConfigValues] = useReducer(
-    mergeObjectReducer,
+    mergeObjectReducer<ClientConfigValues>,
     tempConfigValues ?? {},
-    (values) =>
+    ({ clientSelections: _selections, ...clients }: AddNodeDraft) =>
       Object.fromEntries(
-        Object.entries(values).filter(([id]) => nodeLibrary?.[id]),
+        Object.entries(clients).filter(([id]) => nodeLibrary?.[id]),
       ),
   );
   const [sNodePackageConfigValues, dispatchNodePackageConfigValues] =
-    useReducer(mergeObjectReducer, tempConfigValues ?? {}, (values) =>
-      nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
+    useReducer(
+      mergeObjectReducer<ClientConfigValues>,
+      tempConfigValues ?? {},
+      (values) =>
+        nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
     );
 
   const onChangeClientConfigValues = (value: any) => {
@@ -127,10 +136,6 @@ const AddNodeConfiguration = ({
     });
   };
 
-  const [
-    sNodeStorageLocationFreeStorageGBs,
-    setNodeStorageLocationFreeStorageGBs,
-  ] = useState<number>();
   const [sIsAdvancedOptionsOpen, setIsAdvancedOptionsOpen] =
     useState<boolean>();
 
@@ -306,24 +311,13 @@ const AddNodeConfiguration = ({
   }, [sClientSelections, nodeLibrary]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      const defaultNodesStorageDetails =
-        await electron.getNodesDefaultStorageLocation();
-      console.log('defaultNodesStorageDetails', defaultNodesStorageDetails);
-      setNodeStorageLocation(
-        tempConfigValues?.storageLocation ||
-          defaultNodesStorageDetails.folderPath,
-      );
-      setNodeStorageLocationFreeStorageGBs(
-        defaultNodesStorageDetails.freeStorageGBs,
-      );
+    if (storage) return;
+    const loadDefault = async () => {
+      const details = await electron.getNodesDefaultStorageLocation();
+      // A folder selected while the request was pending takes precedence.
+      setStorage((current) => current ?? details);
     };
-    fetchData();
-
-    // Parent needs updated with the default initial value
-    if (setClientSelections) {
-      setClientSelections(sClientSelections);
-    }
+    void loadDefault();
   }, []);
 
   const onChangeServiceSelection = (
@@ -349,6 +343,7 @@ const AddNodeConfiguration = ({
         clientSelections: sClientSelections,
         clientConfigValues: sClientConfigValues,
         storageLocation: sNodeStorageLocation,
+        storageDetails: storage,
         nodePackageConfigValues: sNodePackageConfigValues,
         isNetworkUnsupported,
       });
@@ -356,7 +351,7 @@ const AddNodeConfiguration = ({
     // todo: try useCallback in parent component
   }, [
     sClientSelections,
-    sNodeStorageLocation,
+    storage,
     sClientConfigValues,
     sNodePackageConfigValues,
     isNetworkUnsupported,
@@ -419,21 +414,13 @@ const AddNodeConfiguration = ({
           <p className={captionText}>{t('ChangingLocation')}</p>
           <FolderInput
             placeholder={sNodeStorageLocation ?? t('loadingDotDotDot')}
-            freeStorageSpaceGBs={sNodeStorageLocationFreeStorageGBs}
+            freeStorageSpaceGBs={storage?.freeStorageGBs}
             onClickChange={async () => {
               const storageLocationDetails =
                 await electron.openDialogForStorageLocation();
               console.log('storageLocationDetails', storageLocationDetails);
               if (storageLocationDetails) {
-                setNodeStorageLocation(storageLocationDetails.folderPath);
-                setTemporaryClientConfigValues({
-                  payload: {
-                    storageLocation: storageLocationDetails.folderPath,
-                  },
-                });
-                setNodeStorageLocationFreeStorageGBs(
-                  storageLocationDetails.freeStorageGBs,
-                );
+                setStorage(storageLocationDetails);
               } else {
                 // user didn't change the folder path
               }

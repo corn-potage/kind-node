@@ -37,6 +37,7 @@ import itzgMinecraftv1 from '../common/NodeSpecs/itzg-minecraft/itzg-minecraft-v
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
 import type { NodeId } from '../common/node.js';
 import type Node from '../common/node.js';
+import type { NodeLibrary, NodePackageLibrary } from '../common/nodeSpec';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -45,8 +46,6 @@ import type {
 import { httpGetJson } from './httpReq.js';
 import logger from './logger';
 import {
-  type NodeLibrary,
-  type NodePackageLibrary,
   updateNodeLibrary,
   updateNodePackageLibrary,
 } from './state/nodeLibrary';
@@ -234,11 +233,18 @@ export const getCheckForControllerUpdate = async (
       updateNode(node);
       return latestController;
     }
+    if (node.runtime.pinnedImageId) {
+      // KindNode went back to a previous image. Updating retries the image
+      // the spec's tag points at.
+      if (!node.updateAvailable) updateNode({ ...node, updateAvailable: true });
+      return node.spec;
+    }
     logger.info(
       `getCheckForControllerUpdate: Node ${node.spec.displayName} does NOT have an update available`,
     );
   } else {
     logger.error(`getCheckForControllerUpdate: Node ${nodeId} not found`);
+    return undefined;
   }
   node.updateAvailable = false;
   updateNode(node);

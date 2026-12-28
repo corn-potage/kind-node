@@ -1,13 +1,13 @@
+import { useCallback, useEffect, useReducer, useState } from 'react';
 // This component could be made into a Generic "FullScreenStepper" component
 // Just make sure to always render each child so that children component state isn't cleard
-import { useCallback, useEffect, useReducer, useState } from 'react';
-
-import type { SystemRequirements } from '../../../common/systemRequirements';
 import type {
   NodeLibrary,
   NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
-import type { SelectOption } from '../../Generics/redesign/SpecialSelect/SpecialSelect';
+  NodePackageSpecification,
+} from '../../../common/nodeSpec';
+
+import type { SystemRequirements } from '../../../common/systemRequirements';
 import AddNode, { type AddNodeValues } from '../AddNode/AddNode';
 import AddNodeConfiguration, {
   type AddNodeConfigurationValues,
@@ -105,7 +105,7 @@ const AddNodeStepperModal = ({
   }, [modalConfig, nodeLibrary]);
 
   const setNode = useCallback(
-    (nodeSelectOption: SelectOption, nodeConfig: AddNodeValues) => {
+    (nodeSelectOption: NodePackageSpecification, nodeConfig: AddNodeValues) => {
       const config = { ...nodeConfig, node: nodeSelectOption };
       console.log('AddNodeStepperModal calling modalOnChangeConfig()', {
         ...modalConfig,
@@ -155,7 +155,7 @@ const AddNodeStepperModal = ({
             nodeId={sNodeConfig?.node?.specId}
             nodeLibrary={nodeLibrary}
             nodePackageLibrary={nodePackageLibrary}
-            nodeStorageLocation={sEthereumNodeConfig?.storageLocation}
+            storageDetails={sEthereumNodeConfig?.storageDetails}
             onChange={onChangeAddNodeConfiguration}
             disableSaveButton={disableSaveButton}
             shouldHideTitle

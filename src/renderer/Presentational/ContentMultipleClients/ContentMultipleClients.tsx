@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { NodeId } from 'src/common/node.js';
+import type { HealthIssue } from '../../../common/health';
 import { ClientCard } from '../../Generics/redesign/ClientCard/ClientCard';
 import { Header } from '../../Generics/redesign/Header/Header';
 import { HeaderMetrics } from '../../Generics/redesign/HeaderMetrics/HeaderMetrics';
@@ -13,10 +13,8 @@ import type {
   ClientProps,
   NodeOverviewProps,
 } from '../../Generics/redesign/consts';
-import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodeId } from '../../state/node';
-import { logNodeActionError } from '../../utils';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
 import {
   clientCardsContainer,
@@ -28,6 +26,8 @@ import {
 } from './contentMultipleClients.css';
 
 const ContentMultipleClients = (props: {
+  syncKey?: string;
+  issues?: HealthIssue[];
   clients: ClientProps[];
   nodeContent: SingleNodeContent | undefined;
   isPodmanRunning: boolean;
@@ -45,8 +45,9 @@ const ContentMultipleClients = (props: {
 
   const initialWalletDismissedState =
     localStorage.getItem('walletDismissed') === 'true';
+  const dismissalKey = `${props.syncKey ?? nodeContent.nodeId}:dismissed`;
   const initialSyncMessageDismissedState =
-    localStorage.getItem('initialSyncMessageDismissed') === 'true';
+    localStorage.getItem(dismissalKey) === 'true';
   const [walletDismissed, setWalletDismissed] = useState<boolean>(
     initialWalletDismissedState,
   );
@@ -62,25 +63,6 @@ const ContentMultipleClients = (props: {
     // TODO: open wallet screen
     onDismissClick();
   }, [onDismissClick]);
-
-  const onAction = useCallback((action: any, nodeId: NodeId) => {
-    // todo: handle nodeContent.nodeId undefined error
-    if (!nodeId) {
-      return;
-    }
-    if (action === 'start') {
-      electron.startNodePackage(nodeId).catch(logNodeActionError);
-    } else if (action === 'stop') {
-      electron.stopNodePackage(nodeId).catch(logNodeActionError);
-    }
-  }, []);
-
-  const elClient = clients.find(
-    (client) => client?.serviceId === 'executionClient',
-  );
-  const clClient = clients.find(
-    (client) => client?.serviceId === 'consensusClient',
-  );
 
   const resourceData = useMemo(() => {
     const resourceData: { title: string; items: any[] } = {
@@ -110,14 +92,17 @@ const ContentMultipleClients = (props: {
   }, [clients, t, nodeContent]);
 
   const renderPrompt = () => {
-    const synchronized =
-      clClient?.status.synchronized && elClient?.status.synchronized;
-    if (
-      synchronized &&
-      !clClient?.status.updating &&
-      !elClient?.status.updating &&
-      !walletDismissed
-    ) {
+    if (props.issues?.length)
+      return (
+        <Message
+          type="warning"
+          title={t('HealthAdvice')}
+          description={props.issues
+            .map((issue) => t(`healthAdvice.${issue}`))
+            .join(' ')}
+        />
+      );
+    if (nodeContent?.status?.synchronized && !walletDismissed) {
       return (
         <WalletPrompt
           onSetupClick={onSetupClick}
@@ -126,12 +111,8 @@ const ContentMultipleClients = (props: {
       );
     }
     if (
-      // !clClient?.status.initialized &&
-      // !elClient?.status.initialized &&
-      !synchronized &&
-      // Only while both clients run; a stopped or failed node isn't syncing.
-      clClient?.status.running &&
-      elClient?.status.running &&
+      nodeContent?.status?.initialSync &&
+      nodeContent.status.health === 'syncing' &&
       !initialSyncMessageDismissed
     ) {
       return (
@@ -140,7 +121,7 @@ const ContentMultipleClients = (props: {
           title={t('InitialSyncStarted')}
           description={t('InitialSyncDescription')}
           onClick={() => {
-            localStorage.setItem('initialSyncMessageDismissed', 'true');
+            localStorage.setItem(dismissalKey, 'true');
             setinitialSyncMessageDismissed(true);
           }}
         />
@@ -150,49 +131,6 @@ const ContentMultipleClients = (props: {
   };
 
   const nodeOverview = useMemo(() => {
-    // useEffect, used only in Header and Metrics
-
-    // TODO: loop over all node's services/clients for missing statuses in nodeOverview
-    // if (clClient && elClient) {
-    //   // Ethereum Node
-    //   nodeOverview = {
-    //     name: 'ethereum',
-    //     title: 'Ethereum node',
-    //     info: 'Non-Validating Node — Ethereum mainnet',
-    //     type: 'nodePackage',
-    //     status: {
-    //       updating: clClient?.status.updating || elClient?.status.updating,
-    //       synchronized:
-    //         clClient?.status.synchronized && elClient?.status.synchronized,
-    //       initialized:
-    //         clClient?.status.initialized || elClient?.status.initialized,
-    //       blocksBehind:
-    //         clClient?.status.blocksBehind || elClient?.status.blocksBehind,
-    //       lowPeerCount:
-    //         clClient?.status.lowPeerCount || elClient?.status.lowPeerCount,
-    //       updateAvailable:
-    //         clClient?.status.updateAvailable ||
-    //         elClient?.status.updateAvailable,
-    //       noConnection:
-    //         clClient?.status.noConnection || elClient?.status.noConnection,
-    //       stopped: clClient?.status.stopped || elClient?.status.stopped, // both should be stopped
-    //       error: clClient?.status.error || elClient?.status.error,
-    //     },
-    //     stats: {
-    //       currentBlock: elClient?.stats.currentBlock,
-    //       highestBlock: elClient?.stats.highestBlock,
-    //       currentSlot: clClient?.stats.currentSlot,
-    //       highestSlot: clClient?.stats.highestSlot,
-    //       cpuLoad:
-    //         (clClient?.stats.cpuLoad || 0) + (elClient?.stats.cpuLoad || 0),
-    //       diskUsageGBs:
-    //         (clClient?.stats.diskUsageGBs || 0) +
-    //         (elClient?.stats.diskUsageGBs || 0),
-    //     },
-    //   };
-    //   return nodeOverview;
-    // }
-    // non-Ethereum node conditions added here
     if (!nodeContent) {
       return {};
     }
@@ -206,9 +144,8 @@ const ContentMultipleClients = (props: {
       status: nodeContent.status ?? {},
       stats: nodeContent.stats ?? {},
       description: nodeContent.description ?? '',
-      onAction,
+      onAction: nodeContent.onAction,
       rpcTranslation: 'eth-l1', // todo
-      releaseNotesUrl: nodeContent.documentation?.releaseNotesUrl,
     };
     return nodeOverview;
   }, [
@@ -221,11 +158,7 @@ const ContentMultipleClients = (props: {
     (clientId: string | undefined) => {
       console.log('ContentMultipleClients client on click!', clientId);
       dispatch(updateSelectedNodeId(clientId));
-      // Added a delay to navigate because NodeScreen can't handle a
-      // node change properly here after NodeScreen renders
-      setTimeout(() => {
-        navigate('/main/node');
-      }, 500);
+      navigate('/main/node');
     },
     [dispatch, navigate],
   );
@@ -248,7 +181,6 @@ const ContentMultipleClients = (props: {
           if (!client || !client.id) return null;
           return (
             <ClientCard
-              packageName={nodeContent.name}
               key={client.id}
               single={clients.length === 1}
               {...client}

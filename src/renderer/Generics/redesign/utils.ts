@@ -3,19 +3,20 @@ import { type ClientStatusProps, SYNC_STATUS } from './consts';
 
 export const getStatusObject = (
   status: NodeStatus,
-  syncData: {
-    isSyncing: boolean;
-    peers: number;
-    minutesPassedSinceLastRun: number;
-    offline: boolean;
-    updateAvailable: boolean;
-    initialSyncFinished: boolean;
-  },
-) => {
-  console.log('Status in getStatusObject:', status);
-  // console.log('SyncData in getStatusObject:', syncData);
-
+  health: ClientStatusProps['health'] = 'unknown',
+  updateAvailable = false,
+  syncStatus?: ClientStatusProps['syncStatus'],
+  history?: string | null,
+): ClientStatusProps => {
   return {
+    initialSync: history === 'initial',
+    catchingUp:
+      status === NodeStatus.running &&
+      history === 'synced' &&
+      (syncStatus ?? health) === 'syncing',
+    unavailable: status === NodeStatus.unknown,
+    health: status === NodeStatus.running ? health : undefined,
+    syncStatus: status === NodeStatus.running ? syncStatus : undefined,
     [SYNC_STATUS.REMOVING]: status === NodeStatus.removing,
     [SYNC_STATUS.STARTING]:
       status === NodeStatus.starting || status === NodeStatus.created,
@@ -23,27 +24,20 @@ export const getStatusObject = (
     [SYNC_STATUS.STOPPING]: status === NodeStatus.stopping,
     [SYNC_STATUS.STOPPED]: status === NodeStatus.stopped,
     [SYNC_STATUS.UPDATING]: status === NodeStatus.updating,
-    updateAvailable: syncData?.updateAvailable,
-    [SYNC_STATUS.ERROR]: status.includes('error'),
-    [SYNC_STATUS.SYNCHRONIZED]:
-      syncData?.isSyncing === false && status === NodeStatus.running,
-    [SYNC_STATUS.LOW_PEER_COUNT]:
-      syncData?.peers < 5 &&
-      syncData?.minutesPassedSinceLastRun > 20 &&
-      status === NodeStatus.running,
-    [SYNC_STATUS.NO_CONNECTION]:
-      syncData?.offline &&
-      (status === NodeStatus.running || status === 'error starting'),
-    [SYNC_STATUS.CATCHING_UP]:
-      syncData?.isSyncing === true &&
-      status === NodeStatus.running &&
-      syncData?.initialSyncFinished,
-    // initialized: status === NodeStatus.initialized,
-    // blocksBehind: status === NodeStatus.blocksBehind,
+    updateAvailable,
+    error: status.includes('error'),
+    synchronized: status === NodeStatus.running && health === 'synced',
   };
 };
 
 export const getSyncStatus = (status: ClientStatusProps) => {
+  if (status.unavailable) return 'unavailable';
+  if (
+    status.health &&
+    status.health !== 'synced' &&
+    status.health !== 'syncing'
+  )
+    return status.health;
   let syncStatus;
   // console.log('getSyncStatus', status);
   switch (true) {
@@ -94,25 +88,3 @@ export const getSyncStatus = (status: ClientStatusProps) => {
   // console.log('syncStatus', syncStatus);
   return syncStatus;
 };
-
-/**
- * A node package is only syncing while it runs. When neither client answers,
- * their sync state is unknown, which counts as syncing only for a running
- * package; a stopped or failed package must not look like it is syncing.
- */
-export const getIsNodePackageSyncing = ({
-  status,
-  executionIsSyncing,
-  consensusIsSyncing,
-  ethereumPackageBehind,
-}: {
-  status: NodeStatus;
-  executionIsSyncing?: boolean;
-  consensusIsSyncing?: boolean;
-  ethereumPackageBehind: boolean;
-}) =>
-  status === NodeStatus.running &&
-  (executionIsSyncing === true ||
-    consensusIsSyncing === true ||
-    (executionIsSyncing === undefined && consensusIsSyncing === undefined) ||
-    ethereumPackageBehind);

@@ -1,4 +1,5 @@
 import type { Meta } from '@storybook/react-vite';
+import type { SystemData } from '../../common/system';
 
 import NodeRequirements from '../../renderer/Presentational/NodeRequirements/NodeRequirements';
 
@@ -430,7 +431,7 @@ export const Primary = {
           temperature: null,
         },
       ],
-    },
+    } as SystemData,
   },
 };
 

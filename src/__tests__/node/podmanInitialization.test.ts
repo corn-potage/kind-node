@@ -6,14 +6,21 @@ import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { catchUpContainerEvents } from '../../main/containerEvents';
-import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
-  createRunCommand,
   onExit,
   startMonitoring,
-  startPodmanNode,
-} from '../../main/podman/podman';
+} from '../../main/containers/containerMonitoring';
+import { removeNodeContainers as removePodmanNodeForStorage } from '../../main/containers/containerOwnership';
+import * as metricsPolling from '../../main/containers/metricsPolling';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  prepareNodeStart as preparePodmanStart,
+  removePackageNetwork as removePrivateNetwork,
+  startNodeContainer as startPodmanNode,
+} from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import { assignPortsToNode } from '../../main/ports';
 
 const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
@@ -42,7 +49,7 @@ vi.mock('../../main/containerEvents', () => ({
 }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({
+vi.mock('../../main/containers/metricsPolling', () => ({
   initialize: vi.fn(),
   onExit: vi.fn(),
 }));
@@ -55,17 +62,27 @@ vi.mock('../../main/podman/start', () => ({
 }));
 vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
   execPromise: vi.fn(),
+  getPodmanCli: (): string => 'podman',
 }));
 vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
-  escapeVolumePath: (value: string) => value,
-  getManagedStorageUserNamespace: () => '',
+  assertVolumePath: (value: string) => value,
+  getManagedStorageUserNamespace: (): string[] => [],
+}));
+vi.mock('../../main/containers/containerOwnership', () => ({
+  removeNodeContainers: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
 }));
+vi.mock('../../main/state/nodePackages', () => ({
+  getNodePackageByServiceNodeId: vi.fn(),
+}));
 vi.mock('../../main/state/nodes', () => ({
+  getNode: vi.fn(),
   updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
   id: 'hub',
@@ -96,13 +113,16 @@ const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
 
 const INIT_RUN = / run -q --name /;
 const MAIN_RUN = / run -q -d /;
+const IMAGE = JSON.stringify({ Id: 'sha256:image', RepoDigests: [] });
 const commands: string[] = [];
 const mockPodman = (failures: RegExp[] = []) =>
-  vi.mocked(execPromise).mockImplementation(async (command: string) => {
+  vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
+    const command = ` ${args.join(' ')}`;
     commands.push(command);
     if (failures.some((failure) => failure.test(command))) {
       throw new Error(`failed: ${command}`);
     }
+    if (command.startsWith(' image inspect ')) return IMAGE;
     return MAIN_RUN.test(command) ? 'container-id' : '';
   });
 
@@ -147,9 +167,9 @@ test('a failed init command fails the start and runs again next time', async () 
     initialized: true,
   });
   expect(nodes.get('hub')?.runtime.initCommandCompleted).toBeUndefined();
-  expect(assignPortsToNode).not.toHaveBeenCalled();
+  expect(assignPortsToNode).toHaveBeenCalledOnce();
   // The init container is cleaned up even though it failed.
-  expect(commands.some((c) => c.includes('container rm'))).toBe(true);
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
 
   commands.length = 0;
   mockPodman();
@@ -157,6 +177,13 @@ test('a failed init command fails the start and runs again next time', async () 
     'container-id',
   ]);
   expect(commands.filter((c) => INIT_RUN.test(c))).toHaveLength(1);
+  const launches = commands.filter((command) => command.startsWith(' run '));
+  expect(launches).toHaveLength(2);
+  for (const command of launches) {
+    expect(command).toContain('--pull=never');
+    expect(command).toContain('sha256:image');
+    expect(command).not.toContain('example/hub:latest');
+  }
   expect(nodes.get('hub')?.runtime).toMatchObject({
     initCommandCompleted: true,
     portsAssigned: true,
@@ -187,28 +214,90 @@ test('nodes initialized by earlier versions skip setup', async () => {
   expect(assignPortsToNode).not.toHaveBeenCalled();
 });
 
-vi.mock('../../main/podman/removal', () => ({
-  removePodmanNodeForStorage: vi.fn(),
-}));
+test('refuses to adopt or remove a network with another owner', async () => {
+  vi.mocked(execPromise).mockResolvedValue(
+    JSON.stringify([
+      {
+        name: 'kindnode-app-package',
+        id: 'existing-network',
+        labels: { 'io.kindnode.package': 'other-package' },
+      },
+    ]),
+  );
 
-test.each(['Mainnet', 'Hoodi', 'Sepolia'])(
-  'Reth %s uses the mounted folder for its database',
-  (network) => {
-    const node = createNode();
-    node.spec = reth as NodeSpecification;
-    node.config.configValuesMap = { network };
-    const command = createRunCommand(node);
-    const target = reth.execution.input.docker.containerVolumePath;
-    expect(command).toContain(`:${target}`);
-    expect(command).toContain(`--datadir ${target}`);
-    expect(command).toContain(`--chain ${network.toLowerCase()}`);
-  },
-);
+  await expect(
+    ensurePrivateNetwork({
+      name: 'kindnode-app-package',
+      packageId: 'app-package',
+      role: 'execution',
+      executionNode: createNode(),
+    }),
+  ).rejects.toThrow('is not owned by this node package');
+  await expect(removePrivateNetwork('app-package')).rejects.toThrow(
+    'is not owned by this node package',
+  );
+  expect(vi.mocked(execPromise).mock.calls.map(([, args]) => args)).toEqual([
+    ['network', 'ls', '--format', 'json'],
+    ['network', 'ls', '--format', 'json'],
+  ]);
+});
+
+test('removes an owned network using the inspected ID', async () => {
+  vi.mocked(execPromise)
+    .mockResolvedValueOnce(
+      JSON.stringify([
+        {
+          name: 'kindnode-app-package',
+          id: 'owned-network',
+          labels: { 'io.kindnode.package': 'app-package' },
+        },
+      ]),
+    )
+    .mockResolvedValueOnce('');
+
+  await removePrivateNetwork('app-package');
+  expect(execPromise).toHaveBeenLastCalledWith(
+    'podman',
+    ['network', 'rm', 'owned-network'],
+    { shell: false },
+  );
+});
+
+test('normal start and retry both refuse a container with unverified ownership', async () => {
+  mockPodman();
+  vi.mocked(removePodmanNodeForStorage)
+    .mockRejectedValueOnce(
+      new Error('Podman name now refers to a different container'),
+    )
+    .mockRejectedValueOnce(
+      new Error('Podman name now refers to a different container'),
+    );
+  const node = createNode({ initialized: true });
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await expect(startPodmanNode(node)).rejects.toThrow(
+      'Podman name now refers to a different container',
+    );
+  }
+
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
+  expect(
+    commands.some((command) => / (stop|container rm|run) /.test(command)),
+  ).toBe(false);
+});
+
+test('reuses an image that preflight found locally without pulling it again', async () => {
+  mockPodman();
+  const node = createNode({ initialized: true });
+
+  const image = await preparePodmanStart(node);
+  await startPodmanNode(node, image);
+
+  expect(commands).toContain(` image exists ${image}`);
+  expect(commands.some((command) => command.includes(' pull '))).toBe(false);
+});
 
 test('Reth restart stops before replacement if storage is unverified', async () => {
-  const { removePodmanNodeForStorage } = await import(
-    '../../main/podman/removal'
-  );
   const node = createNode();
   node.spec = reth as NodeSpecification;
   mockPodman();
@@ -219,4 +308,19 @@ test('Reth restart stops before replacement if storage is unverified', async () 
   expect(
     commands.some((c) => c.includes('container rm') || MAIN_RUN.test(c)),
   ).toBe(false);
+});
+
+test('reallocates a port taken between the host probe and Podman bind just once', async () => {
+  const node = createNode({ initialized: true });
+  node.spec.configTranslation = {};
+  node.config.configValuesMap.httpPort = '8545';
+  vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
+    if (args[0] === 'run')
+      throw new Error('bind 127.0.0.1:8545: address already in use');
+    return args[0] === 'image' && args[1] === 'inspect' ? IMAGE : '';
+  });
+  await expect(startPodmanNode(node)).rejects.toThrow('address already in use');
+  expect(assignPortsToNode).toHaveBeenCalledTimes(2);
+  expect(assignPortsToNode).toHaveBeenLastCalledWith(node, 8545);
+  expect(removePodmanNodeForStorage).toHaveBeenCalledTimes(2);
 });

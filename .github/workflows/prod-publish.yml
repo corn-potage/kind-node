@@ -6,12 +6,14 @@ on:
       - release/*
   workflow_dispatch:
 
+concurrency:
+  group: production-publish
+
 jobs:
-  publish:
-    # all published versions are considered "staging" until we release a non-alpha version
+  build:
     environment: prod
     permissions:
-      contents: write
+      contents: read
 
     runs-on: ${{ matrix.os }}
 
@@ -19,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         # The current RPM maker expects the build directory layout used by Ubuntu 24.04.
-        os: [macos-latest, ubuntu-24.04, windows-latest]
+        os: [macos-latest, ubuntu-24.04]
 
     steps:
       - if: runner.os == 'Linux'
@@ -31,10 +33,6 @@ jobs:
       # https://github.com/electron/forge/issues/2807
       - if: ${{ matrix.os == 'macos-latest' }}
         run: python3 -m pip install setuptools --break-system-packages
-
-      - name: Used variables
-        run: |
-          echo "KINDNODE_ENV variable : ${{ vars.KINDNODE_ENV }}"
 
       - name: Checkout git repo
         uses: actions/checkout@v4
@@ -56,7 +54,7 @@ jobs:
           p12-file-base64: ${{ secrets.CSC_LINK }}
           p12-password: ${{ secrets.CSC_KEY_PASSWORD }}
 
-      - name: Publish releases
+      - name: Build installers
         env:
           # macOS code signing and notarization
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -67,14 +65,76 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_BASE64 }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD_2 }}
-          # CSC_IDENTITY_AUTO_DISCOVERY: false
           KINDNODE_ENV: ${{ vars.KINDNODE_ENV }}
-          # This is used for uploading release assets to github
-          GITHUB_TOKEN: ${{ github.token }}
 
         run: |
-          npm run publish -- --arch=x64
-          npm run publish -- --arch=arm64
+          npm run make -- --arch=x64
+          npm run make -- --arch=arm64
+
+      - name: Upload installers for publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: out/make/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: installers
+
+      - name: Attach installers to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -er .version package.json)"
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]')
+
+          if jq -e 'any(.[]; .draft == false)' <<< "$releases" >/dev/null; then
+            echo "Cannot update $tag because a published release already exists." >&2
+            exit 1
+          fi
+
+          # Prefer the draft with Linux assets if a legacy Windows draft also exists.
+          drafts=$(jq '[.[] | select(all(.assets[].name;
+            test("(?i)win32|windows|\\.exe$|\\.nupkg$|^RELEASES$") | not))]' <<< "$releases")
+          count=$(jq length <<< "$drafts")
+          if [[ "$count" == 1 ]]; then
+            release=$(jq -c '.[0]' <<< "$drafts")
+          elif [[ "$count" == 0 && $(jq length <<< "$releases") == 0 ]]; then
+            release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$tag" -f name="$tag" -f target_commitish="$GITHUB_SHA" \
+              -F draft=true -F prerelease=true -F generate_release_notes=true)
+          else
+            echo "Cannot identify a single macOS/Linux draft for $tag." >&2
+            exit 1
+          fi
+
+          upload_url=$(jq -er '.upload_url | split("{")[0]' <<< "$release")
+          while IFS= read -r -d '' installer; do
+            name=$(basename "$installer")
+            if jq -e --arg name "$name" 'any(.assets[]; .name == $name and .state == "uploaded")' \
+              <<< "$release" >/dev/null; then
+              echo "Already attached: $name"
+              continue
+            fi
+
+            encoded_name=$(jq -rn --arg name "$name" '$name | @uri')
+            curl --fail-with-body --silent --show-error --request POST \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Content-Type: application/octet-stream' \
+              --data-binary "@$installer" "$upload_url?name=$encoded_name" |
+              jq -er '.name'
+          done < <(find installers -type f -print0)
 

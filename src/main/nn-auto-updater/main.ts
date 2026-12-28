@@ -76,13 +76,11 @@ export class nnAutoUpdater
       return this.nativeUpdater.getFeedURL();
     }
   }
-  quitAndInstall(): void {
+  async quitAndInstall(): Promise<void> {
     console.log('nnAutoUpdater quitAndInstall called');
     if (isLinux()) {
       console.log('nnAutoUpdater quitAndInstall in linux!');
-      githubReleases.quitAndInstall().catch((err) => {
-        this.emit('error', err);
-      });
+      await githubReleases.quitAndInstall();
     } else {
       this.nativeUpdater.quitAndInstall();
     }

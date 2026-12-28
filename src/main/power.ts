@@ -1,12 +1,8 @@
 import { powerMonitor, powerSaveBlocker } from 'electron';
 
+import { applicationLifecycle } from './applicationLifecycle';
 // import { getIsStartOnLogin, watchIsStartOnLogin } from './state/store';
 import logger from './logger';
-import {
-  restartNodes,
-  onShutDown as shutdownNodes,
-} from './nodePackageManager';
-import { onStartUp } from './podman/start';
 
 let id: number | undefined;
 export const dontSuspendSystem = () => {
@@ -25,20 +21,19 @@ export const allowSuspendSystem = () => {
 
 export const onShutdown = () => {
   logger.info("powerMonitor.on('shutdown'). Shutting down nodes.");
-  shutdownNodes();
+  void applicationLifecycle
+    .requestQuit()
+    .catch((error) =>
+      logger.error('Unable to quit for system shutdown.', error),
+    );
 };
 export const onSuspend = () => {
   logger.info("powerMonitor.on('suspend'). Shutting down nodes.");
-  shutdownNodes();
+  void applicationLifecycle.suspend();
 };
-// Not used on('resume') because this logic is called everytime the app is opened
-//  This is we already do this elsewhere more frequently, so it would be redundant
-//  and possibly cause issues if we call these multiple times. Only used for dev testing
-//  in the menu bar.
-export const onResume = async () => {
+export const onResume = () => {
   logger.info('onResume: Starting Podman and previously running nodes.');
-  await onStartUp();
-  restartNodes();
+  return applicationLifecycle.resume();
 };
 
 export const initialize = () => {
@@ -49,11 +44,16 @@ export const initialize = () => {
   // Electron 26+ has a bug where these have to be set AFTER
   //  app.whenReady()
   // https://github.com/electron/electron/issues/40694
-  powerMonitor.on('shutdown', () => {
+  powerMonitor.on('shutdown', (event?: { preventDefault: () => void }) => {
+    // Electron documents this event argument, but its types omit it.
+    event?.preventDefault();
     onShutdown();
   });
   powerMonitor.on('suspend', () => {
     onSuspend();
+  });
+  powerMonitor.on('resume', () => {
+    void onResume();
   });
   powerMonitor.on('on-battery', () => {
     logger.info('PowerChange: On battery!');

@@ -22,6 +22,7 @@ import {
 } from '../../state/services';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
 import { hexToDecimal } from '../../utils';
+import { logNodeActionError } from '../../utils';
 import { getSyncData } from '../../utils.js';
 import ContentSingleClient, {
   type SingleNodeContent,
@@ -170,9 +171,9 @@ const NodeScreen = () => {
       console.log('NodeAction for node: ', action, selectedNode);
       if (selectedNode) {
         if (action === 'start') {
-          electron.startNode(selectedNode.id);
+          electron.startNode(selectedNode.id).catch(logNodeActionError);
         } else if (action === 'stop') {
-          electron.stopNode(selectedNode.id);
+          electron.stopNode(selectedNode.id).catch(logNodeActionError);
         } else if (action === 'logs') {
           // show logs
         } else if (action === 'settings') {

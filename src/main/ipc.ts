@@ -1,10 +1,11 @@
-import { app, ipcMain } from 'electron';
+import { ipcMain } from 'electron';
 import { type NodeId, type NodePackage, NodeStoppedBy } from '../common/node';
 import type { ConfigValuesMap } from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
+import { applicationLifecycle } from './applicationLifecycle';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
 import { openDialogForStorageLocation } from './dialog';
@@ -23,7 +24,6 @@ import {
   getMainProcessUsage,
   updateNodeLastSyncedBlock,
 } from './monitor';
-import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
 import {
   addNode,
   getNodeStartCommand,
@@ -33,8 +33,9 @@ import {
   startNode,
   stopNode,
   stopSendingNodeLogs,
+  updateNodeSettings,
 } from './nodeManager';
-import { applyNodeUpdate } from './nodeManager.js';
+import { applyNodeUpdate, getNodeUpdateForDisplay } from './nodeManager.js';
 import {
   type AddNodePackageNodeService,
   addNodePackage,
@@ -54,7 +55,7 @@ import {
   getUserNodePackages,
   updateNodePackageProperties,
 } from './state/nodePackages';
-import { getNodes, getUserNodes, updateNodeProperties } from './state/nodes';
+import { getNodes, getUserNodes } from './state/nodes';
 import {
   addNotification,
   getNotifications,
@@ -130,7 +131,7 @@ export const initialize = () => {
   ipcMain.handle('runBenchmark', runBenchmark);
 
   ipcMain.handle('getFailSystemRequirements', getFailSystemRequirements);
-  ipcMain.handle('closeApp', () => app.quit());
+  ipcMain.handle('closeApp', () => applicationLifecycle.requestQuit());
 
   // Multi-nodegetUserNodes
   ipcMain.handle('getNodes', getNodes);
@@ -194,9 +195,10 @@ export const initialize = () => {
       ) {
         throw new Error('Unsupported node update.');
       }
-      return updateNodeProperties(nodeId, {
-        config: propertiesToUpdate.config,
-      });
+      return updateNodeSettings(
+        nodeId,
+        propertiesToUpdate.config?.configValuesMap,
+      );
     },
   );
   ipcMain.handle('removeNode', (_event, nodeId: NodeId, options: unknown) => {
@@ -231,7 +233,7 @@ export const initialize = () => {
   ipcMain.handle('getNodeLibrary', getNodeLibrary);
   ipcMain.handle('getNodePackageLibrary', getNodePackageLibrary);
   ipcMain.handle('getCheckForControllerUpdate', (_event, nodeId: NodeId) => {
-    return getCheckForControllerUpdate(nodeId);
+    return getNodeUpdateForDisplay(nodeId);
   });
   ipcMain.handle('applyNodeUpdate', (_event, nodeId: NodeId) => {
     return applyNodeUpdate(nodeId);

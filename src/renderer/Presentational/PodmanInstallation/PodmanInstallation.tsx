@@ -11,6 +11,7 @@ import { Message } from '../../Generics/redesign/Message/Message';
 import ProgressBar from '../../Generics/redesign/ProgressBar/ProgressBar';
 import TimedProgressBar from '../../Generics/redesign/ProgressBar/TimedProgressBar';
 import electron from '../../electronGlobal';
+import { subscribeToChannel } from '../../ipc';
 import {
   useGetIsPodmanInstalledQuery,
   useGetIsPodmanRunningQuery,
@@ -167,17 +168,12 @@ const PodmanInstallation = ({
 
   useEffect(() => {
     console.log('PodmanInstallation.tsx: listenForPodmanInstallUpdates .');
-    electron.ipcRenderer.on(CHANNELS.podman, podmanMessageListener);
-    electron.ipcRenderer.on(
-      CHANNELS.podmanInstall,
-      podmanInstallMessageListener,
-    );
+    const unsubscribers = [
+      subscribeToChannel(CHANNELS.podman, podmanMessageListener),
+      subscribeToChannel(CHANNELS.podmanInstall, podmanInstallMessageListener),
+    ];
     return () => {
-      electron.ipcRenderer.removeAllListeners(CHANNELS.podman);
-      electron.ipcRenderer.removeListener(
-        CHANNELS.podmanInstall,
-        podmanInstallMessageListener,
-      );
+      for (const unsubscribe of unsubscribers) unsubscribe();
     };
   }, [podmanInstallMessageListener]);
 

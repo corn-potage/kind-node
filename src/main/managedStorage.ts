@@ -81,6 +81,7 @@ const resolveStorageReference = async (reference: string): Promise<string> => {
 export const createManagedStorage = async (
   ownerId: NodeId,
   storageLocation: string,
+  onPlanned?: (dataDir: string) => void,
 ): Promise<OwnedStorage> => {
   if (!path.isAbsolute(storageLocation)) {
     throw new Error('Choose an existing absolute path for node storage.');
@@ -103,6 +104,7 @@ export const createManagedStorage = async (
   }
 
   const dataDir = path.join(parentPath, getStorageName(ownerId));
+  onPlanned?.(dataDir);
   // Non-recursive mkdir must fail if anything already uses this name.
   await mkdir(dataDir, { mode: 0o700 });
   try {
@@ -138,6 +140,24 @@ export const createManagedStorage = async (
     // The attempt created this directory. Remove it only while empty.
     await rmdir(dataDir).catch(() => {});
     throw error;
+  }
+};
+
+export const assertPlannedStorageAbsent = async (
+  ownerId: NodeId,
+  dataDir: string,
+) => {
+  const parentPath = path.dirname(dataDir);
+  if (
+    !path.isAbsolute(dataDir) ||
+    path.basename(dataDir) !== getStorageName(ownerId) ||
+    (await realpath(parentPath)) !== parentPath ||
+    (await readEntry(dataDir)) ||
+    (await readEntry(getMarkerPath(dataDir)))
+  ) {
+    throw new Error(
+      `Cannot verify ownership of interrupted storage at "${dataDir}".`,
+    );
   }
 };
 

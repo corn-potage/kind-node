@@ -2,6 +2,7 @@ import { execAwait } from '../execHelper';
 import logger from '../logger';
 import * as platform from '../platform';
 import { delay } from '../util/delay';
+import { refreshKindNodeConnection } from './connection';
 import { startMachineIfCreated } from './machine';
 
 import {
@@ -117,6 +118,7 @@ const waitForPodmanToFinishStarting = async (maxTime?: number) => {
  */
 const startPodman = async (): Promise<any> => {
   logger.info('Starting podman...');
+  await refreshKindNodeConnection();
 
   if (await isPodmanRunning()) {
     logger.info('startPodman: Podman is already running.');
@@ -141,6 +143,8 @@ const startPodman = async (): Promise<any> => {
     // Machine not req'd on Linux
     result = { error: 'Unable to start Podman on this operating system.' };
   }
+  // A newly created machine adds its connection.
+  await refreshKindNodeConnection();
   logger.info('Finished starting podman. Result:', result);
   return result;
 };

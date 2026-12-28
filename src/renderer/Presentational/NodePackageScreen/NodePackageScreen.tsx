@@ -7,7 +7,10 @@ import { NodeStatus } from '../../../common/node.js';
 import Button from '../../Generics/redesign/Button/Button';
 import type { ClientProps, NodeAction } from '../../Generics/redesign/consts';
 import { SYNC_STATUS } from '../../Generics/redesign/consts';
-import { getStatusObject } from '../../Generics/redesign/utils.js';
+import {
+  getIsNodePackageSyncing,
+  getStatusObject,
+} from '../../Generics/redesign/utils.js';
 import type { NodeBackgroundId } from '../../assets/images/nodeBackgrounds';
 import electron from '../../electronGlobal';
 // import { useGetNodesQuery } from './state/nodeService';
@@ -21,6 +24,7 @@ import {
   useGetExecutionPeersQuery,
 } from '../../state/services';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
+import { logNodeActionError } from '../../utils';
 import { getSyncDataForServiceAndNode } from '../../utils.js';
 import ContentMultipleClients from '../ContentMultipleClients/ContentMultipleClients';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
@@ -163,9 +167,13 @@ const NodePackageScreen = () => {
       console.log('NodeAction for node: ', action, selectedNodePackage);
       if (selectedNodePackage) {
         if (action === 'start') {
-          electron.startNode(selectedNodePackage.id);
+          electron
+            .startNodePackage(selectedNodePackage.id)
+            .catch(logNodeActionError);
         } else if (action === 'stop') {
-          electron.stopNode(selectedNodePackage.id);
+          electron
+            .stopNodePackage(selectedNodePackage.id)
+            .catch(logNodeActionError);
         } else if (action === 'logs') {
           // show logs
         } else if (action === 'settings') {
@@ -240,7 +248,13 @@ const NodePackageScreen = () => {
         };
       }) ?? [];
     setFormattedServices(formattedServices);
-  }, [selectedNodePackage?.services, sUserNodes]);
+  }, [
+    selectedNodePackage?.services,
+    sUserNodes,
+    getSyncDataForService,
+    qExecutionIsSyncing?.data,
+    qConsensusIsSyncing?.data,
+  ]);
 
   // Check and stop the NodePackage if all services are stopped
   useEffect(() => {
@@ -254,7 +268,9 @@ const NodePackageScreen = () => {
           },
         );
         if (allServicesStopped) {
-          await electron.stopNodePackage(selectedNodePackage.id);
+          await electron
+            .stopNodePackage(selectedNodePackage.id)
+            .catch(logNodeActionError);
         }
       }
     };
@@ -338,12 +354,13 @@ const NodePackageScreen = () => {
     );
   };
 
-  const isNodePackageSyncing =
-    executionSyncData?.isSyncing ||
-    consensusSyncData?.isSyncing ||
-    (executionSyncData?.isSyncing === undefined &&
-      consensusSyncData?.isSyncing === undefined) ||
-    (isEthereumNodePackage && !isEthereumNodePackageSynced());
+  const isNodePackageSyncing = getIsNodePackageSyncing({
+    status,
+    executionIsSyncing: executionSyncData?.isSyncing,
+    consensusIsSyncing: consensusSyncData?.isSyncing,
+    ethereumPackageBehind:
+      isEthereumNodePackage && !isEthereumNodePackageSynced(),
+  });
 
   const nodePackageSyncData = {
     ...executionSyncData,

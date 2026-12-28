@@ -3,6 +3,7 @@ import path from 'node:path';
 import type Node from '../common/node';
 import {
   type NodeId,
+  type NodeOperationError,
   type NodeRuntime,
   NodeStatus,
   NodeStoppedBy,
@@ -17,7 +18,7 @@ import type {
   ConfigValuesMap,
 } from '../common/nodeConfig';
 
-import type { NodeSpecification } from '../common/nodeSpec';
+import type { DockerExecution, NodeSpecification } from '../common/nodeSpec';
 import { NOTIFICATIONS } from './consts/notifications.js';
 import {
   assertNodeStorageCanBeDeleted,
@@ -27,14 +28,18 @@ import {
 } from './files';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
-import { initialize as initNodeLibrary } from './nodeLibraryManager';
 import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
+import {
+  assertNodeStartsAllowed,
+  isNodeOperationPending,
+  withNodeOperations,
+} from './nodeOperations';
+import { refreshNodePackageStatusForService } from './nodePackageStatus';
 import {
   createRunCommand,
   sendLogsToUI as dockerSendLogsToUI,
   stopSendingLogsToUI as dockerStopSendingLogsToUI,
   getContainerDetails,
-  initialize as initDocker,
   onExit as onExitDocker,
   startPodmanNode,
   stopPodmanNode,
@@ -50,6 +55,23 @@ import * as nodeStore from './state/nodes';
 import { getSetPortHasChanged } from './state/nodes';
 import { getNode } from './state/nodes.js';
 import { addNotification } from './state/notifications.js';
+import {
+  type JournalEntry,
+  assertNoPendingOperation,
+  beginRemoval,
+  finishJournalEntry,
+  getJournalEntryForNode,
+  journalResourceFor,
+  matchesJournalResource,
+  saveJournalEntry,
+} from './state/operationJournal';
+
+const EMPTY_USAGE: NodeRuntime['usage'] = {
+  diskGBs: [],
+  memoryBytes: [],
+  cpuPercent: [],
+  syncedBlock: 0,
+};
 
 export const addNode = async (
   nodeSpec: NodeSpecification,
@@ -58,34 +80,50 @@ export const addNode = async (
 ): Promise<Node> => {
   const id = randomUUID();
   const storage = await createNodeStorage(id, storageLocation);
+  return addNodeWithStorage(id, nodeSpec, storage, initialConfigFromUser);
+};
+
+export const addNodeWithStorage = async (
+  id: NodeId,
+  nodeSpec: NodeSpecification,
+  storage: Awaited<ReturnType<typeof createNodeStorage>>,
+  initialConfigFromUser?: ConfigValuesMap,
+): Promise<Node> => {
   const { dataDir } = storage;
-  // We really do not want to have conditionals for specific nodes, however,
-  //  this is justified as we iterate quickly for funding and prove NN works
-  if (nodeSpec.specId === 'hubble') {
-    await checkAndOrCreateDir(path.join(dataDir, 'hub'));
-    await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
-  }
-  console.log('adding node with dataDir: ', dataDir);
-  console.log(
-    'adding node with initialConfigFromUser: ',
-    initialConfigFromUser,
-  );
   const nodeRuntime: NodeRuntime = {
     ...storage,
-    usage: {
-      diskGBs: [],
-      memoryBytes: [],
-      cpuPercent: [],
-      syncedBlock: 0,
-    },
+    usage: structuredClone(EMPTY_USAGE),
   };
-  const node: Node = createNode({
-    id,
-    spec: nodeSpec,
-    runtime: nodeRuntime,
-    initialConfigFromUser,
-  });
-  nodeStore.addNode(node);
+  let node: Node;
+  try {
+    // Hubble stores its databases in two separate bind mounts.
+    if (nodeSpec.specId === 'hubble') {
+      await checkAndOrCreateDir(path.join(dataDir, 'hub'));
+      await checkAndOrCreateDir(path.join(dataDir, 'rocks'));
+    }
+    node = createNode({
+      id,
+      spec: nodeSpec,
+      runtime: nodeRuntime,
+      initialConfigFromUser,
+    });
+    nodeStore.addNode(node);
+  } catch (error) {
+    try {
+      // A store change listener may throw after the record was written.
+      if (nodeStore.getNode(id)?.runtime.dataDir === dataDir) {
+        nodeStore.removeNode(id);
+      }
+      await deleteOwnedStorage({ id, runtime: nodeRuntime });
+    } catch (cleanupError) {
+      logger.error(cleanupError);
+      throw new Error(
+        `${getErrorMessage(error)} Could not roll back node storage at ${dataDir}: ${getErrorMessage(cleanupError)}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 
   setTimeout(() => {
     const runningNode = nodeStore.getNodeBySpecId(node.spec.specId);
@@ -121,30 +159,63 @@ export const getNodeStartCommand = (nodeId: NodeId): string => {
   return '';
 };
 
-const activeNodeOperations = new Set<NodeId>();
+export { withNodeOperations } from './nodeOperations';
 
-/** Start, stop and data removal cannot overlap for the same node. */
-export const withNodeOperations = async <T>(
-  nodeIds: NodeId[],
-  operation: () => Promise<T>,
-): Promise<T> => {
-  if (nodeIds.some((id) => activeNodeOperations.has(id))) {
-    throw new Error('A node operation is in progress. Wait and try again.');
-  }
-  for (const id of nodeIds) activeNodeOperations.add(id);
+export const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+export const createOperationError = (
+  operation: NodeOperationError['operation'],
+  error: unknown,
+  serviceId?: string,
+): NodeOperationError => ({
+  operation,
+  message: getErrorMessage(error),
+  timestampMs: Date.now(),
+  ...(serviceId ? { serviceId } : {}),
+});
+
+/**
+ * Starts a node, waiting for any earlier operation on it to finish first.
+ * Rejects with the failure after recording it on the node.
+ */
+export const startNode = async (nodeId: NodeId) => {
   try {
-    return await operation();
+    return await withNodeOperations([nodeId], () => startNodeUnlocked(nodeId));
+  } catch (error) {
+    notifyOperationFailed('start', nodeStore.getNode(nodeId)?.spec.displayName);
+    throw error;
   } finally {
-    for (const id of nodeIds) activeNodeOperations.delete(id);
+    // Starting one client of a package can change the package's status.
+    refreshNodePackageStatusForService(nodeId);
   }
 };
 
-export const startNode = (nodeId: NodeId) =>
-  withNodeOperations([nodeId], () => startNodeUnlocked(nodeId));
+const assertParentPackageAvailable = (nodeId: NodeId) => {
+  const parentPackage = getNodePackages().find((nodePackage) =>
+    nodePackage?.services.some(({ node }) => node.id === nodeId),
+  );
+  if (parentPackage) assertNoPendingOperation(parentPackage.id);
+};
 
-const startNodeUnlocked = async (nodeId: NodeId) => {
+/** Caller must hold this node's operation lock. */
+export const startNodeUnlocked = async (
+  nodeId: NodeId,
+  finishingUpdate = false,
+): Promise<Node> => {
+  assertNodeStartsAllowed();
+  if (!finishingUpdate) assertNoPendingOperation(nodeId);
+  assertParentPackageAvailable(nodeId);
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to start node ${nodeId}. Node not found.`);
+  if (node.status === NodeStatus.running) {
+    // A queued start that a previous start already satisfied.
+    if (node.stoppedBy !== undefined) {
+      node.stoppedBy = undefined;
+      nodeStore.updateNode(node);
+    }
+    return node;
+  }
 
   logger.info(`Starting node ${JSON.stringify(node)}`);
   node.status = NodeStatus.starting;
@@ -153,46 +224,179 @@ const startNodeUnlocked = async (nodeId: NodeId) => {
   nodeStore.updateNode(node);
 
   try {
-    if (isDockerNode(node)) {
-      const containerIds = await startPodmanNode(node);
-      node.runtime.processIds = containerIds;
-      node.status = NodeStatus.running;
-      setLastRunningTime(nodeId, 'nodeService');
-      if (getSetPortHasChanged(node)) checkNodePortsAndNotify(node);
+    if (!isDockerNode(node)) {
+      throw new Error('KindNode can only start nodes that run in Podman.');
     }
+    const containerIds = await startPodmanNode(node);
+    // startPodmanNode persists initialization progress, so continue from the
+    // stored record rather than the copy read before starting.
+    const startedNode = nodeStore.getNode(nodeId) ?? node;
+    startedNode.runtime.processIds = containerIds;
+    startedNode.status = NodeStatus.running;
+    startedNode.stoppedBy = undefined;
+    startedNode.lastError = undefined;
+    nodeStore.updateNode(startedNode);
+    setLastRunningTime(nodeId, 'nodeService');
+    if (getSetPortHasChanged(startedNode)) checkNodePortsAndNotify(startedNode);
+    return nodeStore.getNode(nodeId) ?? startedNode;
   } catch (err) {
     logger.error(err);
-    node.status = NodeStatus.errorStarting;
-  } finally {
-    nodeStore.updateNode(node);
+    const failedNode = nodeStore.getNode(nodeId) ?? node;
+    failedNode.status = NodeStatus.errorStarting;
+    failedNode.lastError = createOperationError('start', err);
+    nodeStore.updateNode(failedNode);
+    throw new Error(
+      `${node.spec.displayName} could not start. ${getErrorMessage(err)}`,
+      { cause: err },
+    );
   }
 };
 
-export const stopNode = (nodeId: NodeId, stoppedBy: NodeStoppedBy) =>
-  withNodeOperations([nodeId], () => stopNodeUnlocked(nodeId, stoppedBy));
+/**
+ * Stops a node, waiting for any earlier operation on it to finish first.
+ * Rejects with the failure after recording it on the node.
+ */
+export const stopNode = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
+  try {
+    return await withNodeOperations([nodeId], () =>
+      stopNodeUnlocked(nodeId, stoppedBy),
+    );
+  } catch (error) {
+    notifyOperationFailed('stop', nodeStore.getNode(nodeId)?.spec.displayName);
+    throw error;
+  } finally {
+    refreshNodePackageStatusForService(nodeId);
+  }
+};
 
-const stopNodeUnlocked = async (nodeId: NodeId, stoppedBy: NodeStoppedBy) => {
+/** Caller must hold this node's operation lock. */
+export const stopNodeUnlocked = async (
+  nodeId: NodeId,
+  stoppedBy: NodeStoppedBy,
+): Promise<Node> => {
   const node = nodeStore.getNode(nodeId);
   if (!node) throw new Error(`Unable to stop node ${nodeId}. Node not found.`);
+  const stopReason =
+    node.stoppedBy === NodeStoppedBy.user ? NodeStoppedBy.user : stoppedBy;
+  if (node.status === NodeStatus.stopped) {
+    // Already stopped: only record who wants it to stay stopped.
+    node.stoppedBy = stopReason;
+    nodeStore.updateNode(node);
+    return node;
+  }
 
   logger.info(`Stopping node ${JSON.stringify(node)}`);
   node.status = NodeStatus.stopping;
   node.lastStoppedTimestampMs = Date.now();
-  node.stoppedBy = stoppedBy;
+  node.stoppedBy = stopReason;
   nodeStore.updateNode(node);
 
   try {
-    if (isDockerNode(node)) {
-      await stopPodmanNode(node);
-      node.status = NodeStatus.stopped;
+    if (!isDockerNode(node)) {
+      throw new Error('KindNode can only stop nodes that run in Podman.');
     }
+    await stopPodmanNode(node);
+    node.status = NodeStatus.stopped;
+    node.lastError = undefined;
+    nodeStore.updateNode(node);
+    return node;
   } catch (err) {
     logger.error(err);
-  } finally {
-    node.status = NodeStatus.stopped;
+    node.status = NodeStatus.errorStopping;
+    node.lastError = createOperationError('stop', err);
     nodeStore.updateNode(node);
+    throw new Error(
+      `${node.spec.displayName} could not be stopped. ${getErrorMessage(err)}`,
+      { cause: err },
+    );
   }
 };
+
+export const notifyOperationFailed = (
+  operation: 'start' | 'stop',
+  displayName = 'Node',
+) => {
+  try {
+    addNotification(
+      operation === 'start'
+        ? NOTIFICATIONS.WARNING.NODE_START_ERROR
+        : NOTIFICATIONS.WARNING.NODE_STOP_ERROR,
+      displayName,
+    );
+  } catch (error) {
+    logger.error(error);
+  }
+};
+
+const SETTINGS_LOCKED_STATUSES = new Set<NodeStatus>([
+  NodeStatus.starting,
+  NodeStatus.running,
+  NodeStatus.stopping,
+  NodeStatus.updating,
+  NodeStatus.removing,
+]);
+
+/**
+ * Validates new config values for a node against its current spec and
+ * config. Keys the current spec doesn't define are rejected, so values
+ * from a settings dialog opened before a client update can't be saved.
+ * The storage location can't be changed here.
+ */
+export const validateNodeSettings = (
+  node: Node,
+  configValuesMap: unknown,
+): ConfigValuesMap => {
+  if (
+    !configValuesMap ||
+    typeof configValuesMap !== 'object' ||
+    Array.isArray(configValuesMap)
+  ) {
+    throw new Error('The settings are not valid.');
+  }
+  const translation = node.spec.configTranslation ?? {};
+  const current = node.config.configValuesMap ?? {};
+  const validated: ConfigValuesMap = {};
+  for (const [key, value] of Object.entries(configValuesMap)) {
+    if (key === 'dataDir') continue;
+    if (!Object.hasOwn(translation, key) && !Object.hasOwn(current, key)) {
+      throw new Error(
+        `The setting ${key} is not available for ${node.spec.displayName}. Close the settings and open them again.`,
+      );
+    }
+    const isStringList =
+      Array.isArray(value) && value.every((item) => typeof item === 'string');
+    if (typeof value !== 'string' && !isStringList && value !== undefined) {
+      throw new Error(`The value for ${key} is not valid.`);
+    }
+    validated[key] = value as ConfigValuesMap[string];
+  }
+  return validated;
+};
+
+/**
+ * Saves a node's settings by ID as one update merged onto the stored config.
+ * Waits for other operations on the node and refuses while it is running,
+ * since settings only apply when the node starts.
+ */
+export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
+  withNodeOperations([nodeId], async () => {
+    const node = nodeStore.getNode(nodeId);
+    if (!node) throw new Error('The node no longer exists.');
+    if (SETTINGS_LOCKED_STATUSES.has(node.status)) {
+      throw new Error('Stop the node before changing its settings.');
+    }
+    const changes = validateNodeSettings(node, configValuesMap);
+    return nodeStore.updateNodeProperties(nodeId, {
+      config: {
+        ...node.config,
+        configValuesMap: {
+          ...node.config.configValuesMap,
+          ...changes,
+          dataDir: node.config.configValuesMap?.dataDir,
+        },
+      },
+    });
+  });
 
 export const resetNodeConfig = (nodeId: NodeId) => {
   const existingNode = nodeStore.getNode(nodeId);
@@ -208,7 +412,10 @@ export type RemovalOptions = {
   expectedStoragePaths?: string[];
 };
 
-type StorageRecord = Pick<Node, 'id' | 'runtime'>;
+type StorageRecord = {
+  id: NodeId;
+  runtime: Pick<NodeRuntime, 'dataDir' | 'storageOwnership'>;
+};
 
 export const assertExpectedStoragePaths = (
   records: StorageRecord[],
@@ -327,13 +534,22 @@ export const removeNode = (
       assertExpectedStoragePaths([node], options.expectedStoragePaths);
       await assertOwnedStorageCanBeDeleted(node);
     }
+    const removal = beginRemoval(
+      'remove-node',
+      [node],
+      options.isDeleteStorage,
+    );
     await prepareNodeForRemoval(node);
     if (options.isDeleteStorage) {
+      saveJournalEntry({ ...removal, stage: 'removing-storage' });
       if (isDockerNode(node))
         await assertPodmanStorageUnused([node.runtime.dataDir]);
       await deleteOwnedStorage(node);
     }
-    return nodeStore.removeNode(nodeId);
+    saveJournalEntry({ ...removal, stage: 'removing-records' });
+    const removed = nodeStore.removeNode(nodeId);
+    finishJournalEntry(nodeId);
+    return removed;
   });
 };
 
@@ -383,10 +599,69 @@ const compareSpecsAndUpdate = (
  * @param nodeId
  * @param newSpec
  */
-export const applyNodeUpdate = (nodeId: NodeId): Promise<boolean> =>
-  withNodeOperations([nodeId], () => applyNodeUpdateUnlocked(nodeId));
+export const getNodeUpdateForDisplay = (nodeId: NodeId) => {
+  const pending = getJournalEntryForNode(nodeId);
+  const node = nodeStore.getNode(nodeId);
+  if (
+    pending?.kind === 'update-client' &&
+    node &&
+    matchesJournalResource(node, pending.resources[0])
+  ) {
+    return Promise.resolve(node.spec);
+  }
+  return getCheckForControllerUpdate(nodeId);
+};
+
+export const applyNodeUpdate = async (nodeId: NodeId): Promise<boolean> => {
+  try {
+    return await withNodeOperations([nodeId], async () => {
+      try {
+        return await applyNodeUpdateUnlocked(nodeId);
+      } catch (error) {
+        const node = nodeStore.getNode(nodeId);
+        if (node && getJournalEntryForNode(nodeId)?.kind === 'update-client') {
+          nodeStore.updateNode({ ...node, updateAvailable: true });
+          addNotification(
+            NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
+            node.spec.displayName,
+          );
+        }
+        throw error;
+      }
+    });
+  } finally {
+    refreshNodePackageStatusForService(nodeId);
+  }
+};
 
 const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
+  assertNodeStartsAllowed();
+  const current = getNode(nodeId);
+  if (!current)
+    throw new Error(`Unable to update node ${nodeId}. Node not found.`);
+  const pending = getJournalEntryForNode(nodeId);
+  const retryingUpdate =
+    pending?.kind === 'update-client' &&
+    matchesJournalResource(current, pending.resources[0])
+      ? pending
+      : undefined;
+  assertParentPackageAvailable(nodeId);
+  if (!retryingUpdate) assertNoPendingOperation(nodeId);
+  const restart =
+    current.stoppedBy !== NodeStoppedBy.user &&
+    (retryingUpdate?.restart ?? current.status === NodeStatus.running);
+  if (retryingUpdate && current.spec.version === retryingUpdate.targetVersion) {
+    // The new config was saved. Retry the intended restart without downgrading.
+    if (restart && current.status !== NodeStatus.running) {
+      await startNodeUnlocked(nodeId, true);
+    }
+    if (current.updateAvailable) {
+      const updated = nodeStore.getNode(nodeId);
+      nodeStore.updateNode({ ...updated, updateAvailable: false });
+    }
+    finishJournalEntry(nodeId);
+    return true;
+  }
   // todo: could put this check after stopping?
   const newSpec = await getCheckForControllerUpdate(nodeId);
   let node = getNode(nodeId);
@@ -398,22 +673,30 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     );
     return false;
   }
-  const isRunningBeforeUpdate = node.status === NodeStatus.running;
+  // An explicit retry may select the currently available newer spec. Save
+  // its intent before continuing so another interruption is recoverable.
+  const update: JournalEntry = {
+    kind: 'update-client',
+    stage: 'updating',
+    id: nodeId,
+    resources: [journalResourceFor(node)],
+    targetVersion: newSpec.version,
+    restart,
+  };
+  saveJournalEntry(update);
   if (node.status !== NodeStatus.stopped) {
-    await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
-    node = getNode(nodeId);
-  }
-  if (
-    node.status !== NodeStatus.stopped &&
-    node.status !== NodeStatus.errorStopping
-  ) {
-    addNotification(
-      NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
-      node.spec.displayName,
-    );
-    throw new Error(
-      'Unable to stop node before updating. Node is not stopped or is not error stopping.',
-    );
+    try {
+      await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
+    } catch (error) {
+      addNotification(
+        NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
+        node.spec.displayName,
+      );
+      throw new Error(
+        `Unable to stop ${node.spec.displayName} before updating. ${getErrorMessage(error)}`,
+        { cause: error },
+      );
+    }
   }
 
   node = getNode(nodeId);
@@ -431,86 +714,81 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   node.config.configValuesMap = newConfigValuesMap;
   node.spec = newSpec;
   node.updateAvailable = false;
-  if (!isRunningBeforeUpdate) {
+  if (!restart) {
     node.status = NodeStatus.stopped;
   }
   nodeStore.updateNode(node);
-
-  // Successful update notification
+  saveJournalEntry({ ...update, stage: 'configured' });
+  if (restart) await startNodeUnlocked(nodeId, true);
+  finishJournalEntry(nodeId);
   addNotification(
     NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
     node.spec.displayName,
   );
 
-  if (isRunningBeforeUpdate) {
-    await startNodeUnlocked(nodeId);
-  }
-
   return true;
 };
 
-/**
- * Called on app launch.
- * Check's node processes and updates internal KindNode records.
- */
-export const initialize = async () => {
-  initDocker();
-  initNodeLibrary();
-  const nodeLibrary = getNodeLibrary();
+const TRANSITIONAL_STATUSES = new Set<NodeStatus>([
+  NodeStatus.starting,
+  NodeStatus.stopping,
+  NodeStatus.updating,
+  NodeStatus.removing,
+]);
 
-  // get all nodes
-  const nodes = nodeStore.getNodes();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    if (isDockerNode(node) && !activeNodeOperations.has(node.id)) {
-      const dockerNode = node;
-      if (Array.isArray(dockerNode?.runtime?.processIds)) {
-        try {
-          const containerDetails = await getContainerDetails(
-            dockerNode.runtime.processIds,
-          );
-          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
-            continue;
-          // console.log(
-          //   'NodeManager.initialize containerDetails: ',
-          //   containerDetails,
-          // );
-          // {..."State": {
-          //     "Status": "exited",
-          //     "Running": false,
-          //     "Paused": false,
-          //     "Restarting": false,
-          //     "OOMKilled": false,
-          //     "Dead": false,
-          //     "Pid": 0,
-          //     "ExitCode": 0,
-          //     "Error": "",
-          //     "StartedAt": "2022-05-03T00:03:29.261322736Z",
-          //     "FinishedAt": "2022-05-03T00:04:03.188681812Z"
-          // },
-          if (containerDetails?.State?.Running) {
-            node.status = NodeStatus.running;
-            // console.log('checkNode: running', node);
-          } else {
-            node.status = NodeStatus.stopped;
-            // console.log('checkNode: stoppeds', node);
-          }
-          compareSpecsAndUpdate(
-            node,
-            nodeLibrary[node.spec.specId].configTranslation,
-          );
-          nodeStore.updateNode(node);
-        } catch (err) {
-          if (!nodeStore.getNode(node.id) || activeNodeOperations.has(node.id))
-            continue;
-          // Podman is likely stopped
-          // console.error(`Podman found no container for nodeId ${node.id}`);
-          node.status = NodeStatus.stopped;
-          nodeStore.updateNode(node);
-        }
-      } else {
-        throw new Error(`No containerIds found for nodeId ${node.id}`);
-      }
+const reconcileNode = async (node: Node, isRuntimeReady: boolean) => {
+  const containerIds = node.runtime?.processIds?.filter(Boolean) ?? [];
+  let status = node.status;
+  if (containerIds.length === 0) {
+    // No container yet: an interrupted first start or a node never started.
+    if (TRANSITIONAL_STATUSES.has(status) || status === NodeStatus.running) {
+      status = NodeStatus.stopped;
+    }
+  } else if (!isRuntimeReady) {
+    // Podman isn't available, so the container state can't be known.
+    if (status !== NodeStatus.stopped) status = NodeStatus.unknown;
+  } else {
+    try {
+      const details = await getContainerDetails(containerIds);
+      status = details?.State?.Running
+        ? NodeStatus.running
+        : NodeStatus.stopped;
+    } catch (err) {
+      // Podman is running, so the container no longer exists.
+      logger.info(`No container found for node ${node.id}. ${err}`);
+      status = NodeStatus.stopped;
+    }
+  }
+
+  const current = nodeStore.getNode(node.id);
+  if (!current || isNodeOperationPending(node.id)) return;
+  current.status = status;
+  const bundled = getNodeLibrary()?.[current.spec.specId];
+  // A saved image and its flags must move together. In particular a
+  // thorax/erigon 2.x installation cannot consume erigontech's 3.x flags.
+  if (
+    bundled &&
+    (bundled.execution as DockerExecution).imageName ===
+      (current.spec.execution as DockerExecution).imageName
+  ) {
+    compareSpecsAndUpdate(current, bundled.configTranslation);
+  }
+  nodeStore.updateNode(current);
+};
+
+/**
+ * Updates each node's status from its container. A node that can't be
+ * inspected doesn't stop the others from being reconciled.
+ */
+export const reconcileNodes = async (isRuntimeReady: boolean) => {
+  for (const node of nodeStore.getNodes()) {
+    if (!node || !isDockerNode(node) || isNodeOperationPending(node.id)) {
+      continue;
+    }
+    try {
+      await reconcileNode(node, isRuntimeReady);
+    } catch (err) {
+      logger.error(`Unable to reconcile node ${node.id}`, err);
     }
   }
 };

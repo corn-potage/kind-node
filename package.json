@@ -1,6 +1,6 @@
 {
   "name": "kind-node",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Run a node at home, the easy way.",
   "homepage": "https://github.com/corn-potage/kind-node",
   "productName": "KindNode",

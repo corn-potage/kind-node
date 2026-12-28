@@ -7,10 +7,10 @@ import { NOTIFICATIONS } from './consts/notifications';
 import logger from './logger';
 import * as storeNodes from './state/nodes';
 import { addNotification } from './state/notifications';
-import { delay } from './util/delay';
 
 const watchProcessPollingInterval = 300000; // 5 minutes
 let monitoringInterval: ReturnType<typeof setTimeout>;
+let initialHardwareCheck: ReturnType<typeof setTimeout>;
 
 export const getProcessUsageByPid = async (pid: number) => {
   const stats = await pidusage(pid);
@@ -76,17 +76,19 @@ export const updateNodeLastSyncedBlock = async (
   }
 };
 
-export const initialize = async () => {
+export const initialize = () => {
   // Delay the initial system check for 20 seconds after the app opens
   //  Operating systems take some time to connect to wifi after starting up
-  await delay(20000);
-  checkSystemHardware();
-  monitoringInterval = setInterval(
-    checkSystemHardware,
-    watchProcessPollingInterval,
-  );
+  initialHardwareCheck = setTimeout(() => {
+    void checkSystemHardware();
+    monitoringInterval = setInterval(
+      checkSystemHardware,
+      watchProcessPollingInterval,
+    );
+  }, 20000);
 };
 
 export const onExit = () => {
+  clearTimeout(initialHardwareCheck);
   clearInterval(monitoringInterval);
 };

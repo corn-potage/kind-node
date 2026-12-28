@@ -16,6 +16,7 @@ import type {
 import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
 import { updateSelectedNodeId } from '../../state/node';
+import { logNodeActionError } from '../../utils';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
 import {
   clientCardsContainer,
@@ -68,9 +69,9 @@ const ContentMultipleClients = (props: {
       return;
     }
     if (action === 'start') {
-      electron.startNodePackage(nodeId);
+      electron.startNodePackage(nodeId).catch(logNodeActionError);
     } else if (action === 'stop') {
-      electron.stopNodePackage(nodeId);
+      electron.stopNodePackage(nodeId).catch(logNodeActionError);
     }
   }, []);
 
@@ -128,6 +129,9 @@ const ContentMultipleClients = (props: {
       // !clClient?.status.initialized &&
       // !elClient?.status.initialized &&
       !synchronized &&
+      // Only while both clients run; a stopped or failed node isn't syncing.
+      clClient?.status.running &&
+      elClient?.status.running &&
       !initialSyncMessageDismissed
     ) {
       return (

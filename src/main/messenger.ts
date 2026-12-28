@@ -2,14 +2,18 @@ import type { BrowserWindow } from 'electron';
 
 // import logger from './logger';
 
-let mainWindow: BrowserWindow;
+let mainWindow: BrowserWindow | null = null;
 
-export const setWindow = (inMainWindow: BrowserWindow): void => {
+export const setWindow = (inMainWindow: BrowserWindow | null): void => {
   mainWindow = inMainWindow;
 };
 
 export const send = (channel: string, ...args: any[]): void => {
-  if (!mainWindow) {
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    mainWindow.webContents.isDestroyed()
+  ) {
     return;
   }
   // console.log('sending', channel, args);

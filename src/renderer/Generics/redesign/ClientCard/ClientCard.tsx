@@ -81,14 +81,25 @@ export const ClientCard = (props: ClientProps) => {
   //     stats.currentBlock &&
   //     stats.highestBlock - stats.currentBlock > 10);
 
+  // Only a running client can be syncing, and only once it reports progress.
+  const showSyncProgress =
+    status.running &&
+    !status.noConnection &&
+    !status.synchronized &&
+    ((stats.currentBlock ?? 0) > 0 || (stats.currentSlot ?? 0) > 0);
+
   const renderContents = () => {
     if (
       status.stopped ||
       status.updating ||
       status.stopping ||
       status.starting ||
-      status.removing
+      status.removing ||
+      status.error
     ) {
+      if (status.error) {
+        return <Label type="red" label={g('Error')} />;
+      }
       let label;
       switch (true) {
         case status.removing:
@@ -128,6 +139,12 @@ export const ClientCard = (props: ClientProps) => {
       return progress * 100;
     };
 
+    // A running client that hasn't reported sync progress yet, for example
+    // a consensus client waiting for its execution client.
+    if (statusKeys.length === 0 && !showSyncProgress && status.running) {
+      return <Label type="gray" label={g('Running')} />;
+    }
+
     return (
       <>
         {statusKeys.length > 0 && (
@@ -144,26 +161,22 @@ export const ClientCard = (props: ClientProps) => {
             })}
           </div>
         )}
-        {!status.noConnection &&
-          !status.synchronized &&
-          (stats.currentBlock !== 0 || stats.currentSlot !== 0) && (
-            <ProgressBar
-              card
-              color={
-                common.color[name.replace('-beacon', '') as NodeBackgroundId] ??
-                common.color.geth
-              }
-              progress={calculateProgress()}
-              showPercent
-              caption={
-                !status.catchingUp
-                  ? g('InitialSyncInProgress')
-                  : g('CatchingUp')
-              }
-              outerStyle={{ height: '20px' }}
-              innerStyle={{ height: '20px' }}
-            />
-          )}
+        {showSyncProgress && (
+          <ProgressBar
+            card
+            color={
+              common.color[name.replace('-beacon', '') as NodeBackgroundId] ??
+              common.color.geth
+            }
+            progress={calculateProgress()}
+            showPercent
+            caption={
+              !status.catchingUp ? g('InitialSyncInProgress') : g('CatchingUp')
+            }
+            outerStyle={{ height: '20px' }}
+            innerStyle={{ height: '20px' }}
+          />
+        )}
       </>
     );
   };
@@ -174,15 +187,11 @@ export const ClientCard = (props: ClientProps) => {
       status.updating ||
       status.stopping ||
       status.starting ||
-      status.removing
+      status.removing ||
+      status.error
     ) {
       return 186; // Height for single label states
     }
-
-    const showSyncProgress =
-      !status.noConnection &&
-      !status.synchronized &&
-      (stats.currentBlock !== 0 || stats.currentSlot !== 0);
 
     const hasStatusLabels = Object.keys(status).some(
       (key) =>

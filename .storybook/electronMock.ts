@@ -20,7 +20,7 @@ const responses: Record<string, unknown> = {
 const noop = () => {};
 
 const ipcRenderer = {
-  on: noop,
+  on: () => noop,
   once: noop,
   removeListener: noop,
   removeAllListeners: noop,

@@ -94,3 +94,25 @@ export const getSyncStatus = (status: ClientStatusProps) => {
   // console.log('syncStatus', syncStatus);
   return syncStatus;
 };
+
+/**
+ * A node package is only syncing while it runs. When neither client answers,
+ * their sync state is unknown, which counts as syncing only for a running
+ * package; a stopped or failed package must not look like it is syncing.
+ */
+export const getIsNodePackageSyncing = ({
+  status,
+  executionIsSyncing,
+  consensusIsSyncing,
+  ethereumPackageBehind,
+}: {
+  status: NodeStatus;
+  executionIsSyncing?: boolean;
+  consensusIsSyncing?: boolean;
+  ethereumPackageBehind: boolean;
+}) =>
+  status === NodeStatus.running &&
+  (executionIsSyncing === true ||
+    consensusIsSyncing === true ||
+    (executionIsSyncing === undefined && consensusIsSyncing === undefined) ||
+    ethereumPackageBehind);

@@ -6,7 +6,6 @@ import semver from 'semver';
 import { downloadFile } from '../downloadFile';
 import { getNNDirPath } from '../files';
 import logger from '../logger';
-import { setFullQuitForNextQuit } from '../main';
 import {
   type PackageManager,
   type PackageType,
@@ -149,6 +148,12 @@ const spawnSyncLog = (cmd: string, args: string[] = [], env = {}): string => {
     encoding: 'utf-8',
     shell: true,
   });
+  if (response.error) throw response.error;
+  if (response.status !== 0) {
+    throw new Error(
+      `Update command failed (${response.signal ?? response.status}).`,
+    );
+  }
   return response.stdout.trim();
 };
 
@@ -224,7 +229,6 @@ export const quitAndInstall = async () => {
   ]);
   //if (options.isForceRunAfter) {
   logger.info('quitAndInstall install done. relaunching ');
-  setFullQuitForNextQuit(true);
   app.relaunch();
   app.quit();
   //}

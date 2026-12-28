@@ -10,7 +10,6 @@ vi.mock('electron', () => ({
   app: { getVersion: () => mocks.version, getPath: () => '/tmp' },
 }));
 vi.mock('../../main/logger', () => ({ default: { info: vi.fn() } }));
-vi.mock('../../main/main', () => ({ setFullQuitForNextQuit: vi.fn() }));
 vi.mock('../../main/files', () => ({ getNNDirPath: () => '/does-not-exist' }));
 vi.mock('../../main/downloadFile', () => ({
   downloadFile: mocks.downloadFile,

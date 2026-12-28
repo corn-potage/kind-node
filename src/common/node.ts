@@ -38,6 +38,20 @@ export enum NodeStoppedBy {
   nodeUpdate = 'nodeUpdate',
 }
 
+export type NodeOperation = 'start' | 'stop' | 'initialize' | 'run';
+
+/**
+ * The most recent failure of a lifecycle operation, kept until the same
+ * node or package next starts or stops successfully.
+ */
+export type NodeOperationError = {
+  operation: NodeOperation;
+  message: string;
+  timestampMs: number;
+  /** The package service that failed, for node package errors */
+  serviceId?: string;
+};
+
 export type NodeConfig = {
   executionType?: ExecutionTypes;
   configValuesMap: ConfigValuesMap;
@@ -61,7 +75,11 @@ export type NodeRuntime = {
     directoryInode: string;
   };
   processIds?: string[];
+  /** All one-time setup has completed. */
   initialized?: boolean;
+  /** One-time setup stages, each recorded only after it succeeds. */
+  initCommandCompleted?: boolean;
+  portsAssigned?: boolean;
   usage: {
     diskGBs: MetricData[] | [];
     memoryBytes: MetricData[] | [];
@@ -85,6 +103,7 @@ type Node = {
   lastStoppedTimestampMs?: number;
   stoppedBy?: NodeStoppedBy;
   updateAvailable?: boolean;
+  lastError?: NodeOperationError;
 };
 type NodeMap = Record<string, Node>;
 export type UserNodes = {
@@ -127,6 +146,7 @@ export type NodePackage = {
    * Examples: 'shutdown', 'user', 'crash', or undefined if the node is running
    */
   stoppedBy?: NodeStoppedBy;
+  lastError?: NodeOperationError;
 };
 export type NodePackageMap = Record<string, NodePackage>;
 

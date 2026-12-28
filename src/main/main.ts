@@ -15,6 +15,7 @@ import {
   REACT_DEVELOPER_TOOLS,
   installExtension,
 } from 'electron-extension-installer';
+import { applicationLifecycle } from './applicationLifecycle';
 import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import * as i18nMain from './i18nMain';
@@ -23,10 +24,7 @@ import logger from './logger';
 import MenuBuilder from './menu';
 import { setWindow } from './messenger';
 import * as monitor from './monitor';
-import {
-  initialize as initNodeManager,
-  onExit as onExitNodeManager,
-} from './nodeManager';
+import { onExit as onExitNodeManager } from './nodeManager';
 import { isLinux } from './platform';
 import * as power from './power';
 import * as processExit from './processExit';
@@ -162,6 +160,7 @@ export const createWindow = async () => {
   });
 
   mainWindow.on('closed', () => {
+    setWindow(null);
     mainWindow = null;
   });
 
@@ -196,24 +195,16 @@ export const createWindow = async () => {
  */
 
 app.on('window-all-closed', () => {
-  // Respect the OSX convention of having the application in memory even
-  // after all windows have been closed
-  if (process.platform !== 'darwin') {
-    onExit();
-    app.quit();
+  // Keep servicing the tray and nodes when the main window closes.
+  if (process.env.NODE_ENV === 'development' && process.platform !== 'darwin') {
+    requestFullQuit();
   }
 });
 
-// This is called by the tray icon "Quit" menu item
-let isFullQuit = false;
-export const fullQuit = () => {
-  isFullQuit = true;
-  onExit();
-  app.quit();
-};
-
-export const setFullQuitForNextQuit = (_isNextQuitAFullQuit: boolean) => {
-  isFullQuit = _isNextQuitAFullQuit;
+const requestFullQuit = () => {
+  void applicationLifecycle
+    .requestQuit()
+    .catch((error) => logger.error('Unable to quit KindNode.', error));
 };
 
 // app.on('will-quit') is emitted on app.quit() after all windows have been closed
@@ -221,21 +212,15 @@ export const setFullQuitForNextQuit = (_isNextQuitAFullQuit: boolean) => {
 // it before it closes the tray window, and we only close the main window.
 
 app.on('before-quit', (e) => {
-  // Remove dev env check to test background. This is to prevent
-  // multiple instances of the app staying open in dev env where we
-  // regularly quit the app.
-  logger.info(`app.on('will-quit'): isFullQuit: ${isFullQuit}`);
-  if (isFullQuit || process.env.NODE_ENV === 'development') {
-    // if (isFullQuit) {
-    logger.info('quitting app from background');
-    onExit();
-    // continue with quitting
+  if (applicationLifecycle.isExitAllowed()) return;
+  e.preventDefault();
+  if (process.env.NODE_ENV === 'development') {
+    requestFullQuit();
   } else {
     logger.info('quitting app from foreground');
     // This allows NN to run in the background. The purpose is to keep a tray icon updated,
     // monitor node's statuses and alert the user when a node is down, and to continuously
     // track node usage.
-    e.preventDefault(); // halts electron's full quitting action
     mainWindow?.close(); // close the main window
     if (process.platform === 'darwin' && app.dock) {
       app.dock.hide(); // app appears "quitted" in the dock
@@ -254,21 +239,21 @@ app.on('activate', () => {
   if (mainWindow === null) createWindow();
 });
 
-const onExit = () => {
+app.once('will-quit', () => {
   onExitNodeManager();
   monitor.onExit();
   cronJobs.onExit();
-};
+});
 
 // no blocking work
 const initialize = () => {
   logger.info('Initializing main process work...');
   ipc.initialize();
   power.initialize();
-  initNodeManager();
+  void applicationLifecycle.initialize();
   systemInfo.initialize();
   processExit.initialize();
-  processExit.registerExitHandler(fullQuit);
+  processExit.registerExitHandler(requestFullQuit);
   monitor.initialize();
   cronJobs.initialize();
   i18nMain.initialize();

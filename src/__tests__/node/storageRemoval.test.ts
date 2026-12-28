@@ -20,7 +20,15 @@ import {
   removeAllNodePackages,
   removeNodePackage,
 } from '../../main/nodePackageManager';
+import { recoverNodeOperations } from '../../main/operationRecovery';
 import { startPodmanNode } from '../../main/podman/podman';
+import {
+  type JournalEntry,
+  finishJournalEntry,
+  getJournalEntries,
+  journalResourceFor,
+  saveJournalEntry,
+} from '../../main/state/operationJournal';
 import { test } from './fixtures/backend';
 
 const { nodes, packages, runPodman } = vi.hoisted(() => ({
@@ -43,6 +51,16 @@ vi.mock('node:child_process', () => ({
   },
 }));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
+vi.mock('../../main/state/store', () => {
+  const values = new Map<string, unknown>();
+  return {
+    default: {
+      get: (key: string) => structuredClone(values.get(key)),
+      set: (key: string, value: unknown) =>
+        values.set(key, structuredClone(value)),
+    },
+  };
+});
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -53,7 +71,7 @@ vi.mock('../../main/nodeLibraryManager', () => ({}));
 vi.mock('../../main/podman/podman', () => ({ startPodmanNode: vi.fn() }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
-vi.mock('../../main/state/notifications', () => ({}));
+vi.mock('../../main/state/notifications', () => ({ addNotification: vi.fn() }));
 vi.mock('../../main/state/nodes', () => ({
   getNode: (id: string) => nodes.get(id),
   getNodes: () => [...nodes.values()],
@@ -126,9 +144,72 @@ const seedPodman = (services: Node[]) => {
 };
 
 beforeEach(() => {
+  for (const { id } of getJournalEntries()) finishJournalEntry(id);
   nodes.clear();
   packages.clear();
   vi.resetAllMocks();
+});
+
+test('an interrupted removal requires fresh approval before deleting chain data', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  saveJournalEntry({
+    kind: 'remove-node',
+    id: node.id,
+    resources: [journalResourceFor(node)],
+    stage: 'removing-storage',
+    deleteStorage: true,
+  });
+
+  await recoverNodeOperations(true);
+  expect(getJournalEntries()).toHaveLength(1);
+  expect(
+    await readFile(path.join(node.runtime.dataDir, 'chain.db'), 'utf8'),
+  ).toBe('geth');
+  await expect(startNode(node.id)).rejects.toThrow('interrupted');
+  expect(runPodman).not.toHaveBeenCalled();
+
+  await removeNode(node.id, { isDeleteStorage: false });
+  expect(getJournalEntries()).toEqual([]);
+  expect(nodes.has(node.id)).toBe(false);
+  expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+});
+
+test('replays record removal after containers and data have already been removed', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  const entry: JournalEntry = {
+    kind: 'remove-node',
+    id: node.id,
+    resources: [journalResourceFor(node)],
+    stage: 'removing-records',
+    deleteStorage: true,
+  };
+  await removeNode(node.id, {
+    isDeleteStorage: true,
+    expectedStoragePaths: [node.runtime.dataDir],
+  });
+  nodes.set(node.id, node); // Restore the metadata a crash would have left.
+  saveJournalEntry(entry);
+  await recoverNodeOperations(true);
+  await recoverNodeOperations(true);
+
+  expect(nodes.has(node.id)).toBe(false);
+  expect(getJournalEntries()).toEqual([]);
 });
 
 test('requires the original path confirmation and a successful Podman query', async ({
@@ -311,7 +392,7 @@ test('retains the record when storage changes during shutdown', async ({
   ).toBe('geth');
 });
 
-test('cannot delete a node while its start operation is pending', async ({
+test('waits for a pending start before removing a node and its data', async ({
   storage,
 }) => {
   vi.mocked(app.getPath).mockReturnValue(storage.userData);
@@ -320,7 +401,8 @@ test('cannot delete a node while its start operation is pending', async ({
     'geth',
     'a'.repeat(64),
   );
-  let finishStart: (containerIds: string[]) => void;
+  node.status = NodeStatus.stopped;
+  let finishStart: (containerIds: string[]) => void = () => {};
   vi.mocked(startPodmanNode).mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -328,19 +410,23 @@ test('cannot delete a node while its start operation is pending', async ({
       }),
   );
   const start = startNode(node.id);
-  try {
-    await expect(
-      removeNode(node.id, {
-        isDeleteStorage: true,
-        expectedStoragePaths: [node.runtime.dataDir],
-      }),
-    ).rejects.toThrow('operation is in progress');
-    expect(runPodman).not.toHaveBeenCalled();
-    expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
-  } finally {
-    finishStart(node.runtime.processIds);
-    await start;
-  }
+  seedPodman([node]);
+  const removal = removeNode(node.id, {
+    isDeleteStorage: true,
+    expectedStoragePaths: [node.runtime.dataDir],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(runPodman).not.toHaveBeenCalled();
+  expect(nodes.get(node.id)?.status).toBe(NodeStatus.starting);
+  expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+
+  finishStart(node.runtime.processIds);
+  await start;
+  await removal;
+  expect(nodes.has(node.id)).toBe(false);
+  await expect(stat(node.runtime.dataDir)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
 });
 
 test('never stops a renamed container and a different container using its old name', async ({
@@ -434,4 +520,46 @@ test('refuses to remove a package service still referenced by another package', 
   expect(runPodman).not.toHaveBeenCalled();
   expect(packages.size).toBe(2);
   expect(nodes.has(node.id)).toBe(true);
+});
+
+test('refuses to replace Reth with testnet data outside its bind mount', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const id = 'a'.repeat(64);
+  const node = await createServiceFixture(storage.selectedStorage, 'reth', id);
+  const target = '/root/.local/share/reth/mainnet';
+  const cmd = ['node', '--chain', 'hoodi'];
+  let source = node.runtime.dataDir;
+  let present = true;
+  runPodman.mockImplementation(async (args) => {
+    if (args[0] === 'ps')
+      return present ? `${id} ${getContainerName(node)}` : '';
+    if (args[1] === 'inspect')
+      return JSON.stringify({
+        Config: { Cmd: cmd },
+        Mounts: [{ Type: 'bind', Source: source, Destination: target }],
+      });
+    if (args[1] === 'rm') present = false;
+    return '';
+  });
+  const { removePodmanNodeForStorage } = await import(
+    '../../main/podman/removal'
+  );
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  expect(runPodman.mock.calls.map(([args]) => args[0])).toEqual([
+    'ps',
+    'container',
+  ]);
+  cmd.length = 0;
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('verify');
+  cmd.push('node', '--chain=sepolia');
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  cmd.push('--datadir', target);
+  source = storage.userData;
+  await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
+  expect(present).toBe(true);
+  source = node.runtime.dataDir;
+  await removePodmanNodeForStorage(node);
+  expect(present).toBe(false);
 });

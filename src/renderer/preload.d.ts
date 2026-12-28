@@ -51,7 +51,8 @@ declare global {
   interface Window {
     electron: {
       ipcRenderer: {
-        on(channel: string, func: (...args: any[]) => void): void;
+        /** Returns a function that removes this subscription. */
+        on(channel: string, func: (...args: any[]) => void): () => void;
         once(channel: string, func: (...args: any[]) => void): void;
         removeListener(
           channel: string,
@@ -79,8 +80,8 @@ declare global {
       getNodes(): Node[];
       getUserNodes(): UserNodes;
       getUserNodePackages(): UserNodePackages;
-      startNodePackage(nodeId: NodeId): void;
-      stopNodePackage(nodeId: NodeId): void;
+      startNodePackage(nodeId: NodeId): Promise<NodePackage>;
+      stopNodePackage(nodeId: NodeId): Promise<NodePackage>;
       updateNodePackage(nodeId: NodeId, propertiesToUpdate: any): Node;
       removeNodePackage(
         nodeId: NodeId,
@@ -95,11 +96,11 @@ declare global {
         },
       ): { node: NodePackage };
       addNode(nodeSpec: NodeSpecification, storageLocation?: string): Node;
-      updateNode(nodeId: NodeId, propertiesToUpdate: any): Node;
+      updateNode(nodeId: NodeId, propertiesToUpdate: any): Promise<Node>;
       removeNode(nodeId: NodeId, options: RemovalOptions): Promise<Node>;
-      startNode(nodeId: NodeId): void;
+      startNode(nodeId: NodeId): Promise<Node>;
       getNodeStartCommand(nodeId: NodeId): string;
-      stopNode(nodeId: NodeId): void;
+      stopNode(nodeId: NodeId): Promise<Node>;
       openDialogForStorageLocation(): CheckStorageDetails;
       updateNodeLastSyncedBlock(nodeId: NodeId, block: number): void;
       resetNodeConfig(nodeId: NodeId): boolean;

@@ -36,7 +36,7 @@ const listContainers = async () => {
   });
 };
 
-const getMatchingContainerIds = async (node: Node) => {
+const findContainerIds = async (node: Node) => {
   const containerName = getContainerName(node);
   const knownIds = new Set(node.runtime.processIds ?? []);
   const containers = await listContainers();
@@ -71,6 +71,64 @@ const getMatchingContainerIds = async (node: Node) => {
   return [byName.id];
 };
 
+// Earlier Reth specs mounted only the mainnet folder, even on testnets.
+// Inspect the actual container before replacement, migration or removal:
+// the saved config can already have changed since its last start.
+const assertRethStorageMounted = async (node: Node, id: string) => {
+  const details = JSON.parse(
+    await runPodman(['container', 'inspect', '--format', '{{json .}}', id]),
+  );
+  const args: string[] = details?.Config?.Cmd;
+  if (
+    !Array.isArray(args) ||
+    args[0] !== 'node' ||
+    !args.every((arg) => typeof arg === 'string')
+  ) {
+    throw new Error('Could not verify the Reth container command.');
+  }
+  const values = (flag: string) =>
+    args.flatMap((arg, index) =>
+      arg === flag
+        ? [args[index + 1]]
+        : arg.startsWith(`${flag}=`)
+          ? [arg.slice(flag.length + 1)]
+          : [],
+    );
+  const dirs = values('--datadir');
+  const chains = values('--chain');
+  const mainnet =
+    chains.length === 0 || (chains.length === 1 && chains[0] === 'mainnet');
+  const target =
+    dirs.length === 1
+      ? dirs[0]
+      : dirs.length === 0 && mainnet
+        ? '/root/.local/share/reth/mainnet'
+        : undefined;
+  const source = await resolveMountSource(node.runtime.dataDir);
+  if (target && Array.isArray(details.Mounts)) {
+    for (const mount of details.Mounts) {
+      if (
+        mount.Type === 'bind' &&
+        mount.Destination === target &&
+        typeof mount.Source === 'string' &&
+        (await resolveMountSource(mount.Source)) === source
+      )
+        return;
+    }
+  }
+  throw new Error(
+    'Reth may have its database inside the container. Keep the container and back up its chain data before replacing or removing it.',
+  );
+};
+
+const getMatchingContainerIds = async (node: Node) => {
+  const ids = await findContainerIds(node);
+  if (node.spec.specId === 'reth') {
+    for (const id of ids) await assertRethStorageMounted(node, id);
+  }
+  return ids;
+};
+
 /** A successful runtime query is required even if the node has no saved ID. */
 export const removePodmanNodeForStorage = async (node: Node) => {
   const containerIds = await getMatchingContainerIds(node);
@@ -82,6 +140,12 @@ export const removePodmanNodeForStorage = async (node: Node) => {
     await runPodman(['container', 'rm', '--ignore', id]);
   }
   if (containerIds.length > 0 && (await getMatchingContainerIds(node)).length) {
+    throw new Error('Podman still lists a container for this node.');
+  }
+};
+
+export const assertPodmanNodeRemoved = async (node: Node) => {
+  if ((await getMatchingContainerIds(node)).length) {
     throw new Error('Podman still lists a container for this node.');
   }
 };

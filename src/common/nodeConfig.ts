@@ -144,7 +144,16 @@ export const buildCliConfig = ({
               configTranslation.uiControl.controlTranslations,
             );
             if (cliConfigs.length > 0) {
-              currCliString += cliConfigs[0];
+              // The network preset contains a fallback checkpoint. A user
+              // override is emitted separately by the checkpointSyncUrl key.
+              const preset = cliConfigs[0];
+              currCliString +=
+                configKey === 'network' && configValuesMap.checkpointSyncUrl
+                  ? preset.replace(
+                      /\s+--(?:checkpoint-sync-url|checkpointSyncUrl)(?:=|\s+)\S+/gu,
+                      '',
+                    )
+                  : preset;
             } else {
               console.error(
                 `Unable to add config value during buildCliConfig. No configs found for ${configValue}`,

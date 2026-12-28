@@ -15,10 +15,11 @@ jobs:
 
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # The current RPM maker expects the build directory layout used by Ubuntu 24.04.
+        os: [macos-latest, ubuntu-24.04, windows-latest]
 
     steps:
-      - if: matrix.os == 'ubuntu-latest'
+      - if: runner.os == 'Linux'
         name: Install packages for building
         run: |
           sudo apt-get install --no-install-recommends -y rpm libarchive-tools

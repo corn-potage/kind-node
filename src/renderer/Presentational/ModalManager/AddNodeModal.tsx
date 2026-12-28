@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
 import type { NodePackageSpecification } from '../../../common/nodeSpec';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
 import { Message } from '../../Generics/redesign/Message/Message';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';

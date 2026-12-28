@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type {
+  FileDownloadProgress,
+  PodmanInstallMessage,
+} from '../../../common/system';
 
-import type { FileDownloadProgress } from '../../../main/downloadFile';
-import { CHANNELS } from '../../../main/messenger';
-import type { IpcMessage } from '../../../main/podman/messageFrontEnd';
+import { CHANNELS, podmanActionSucceeded } from '../../../common/ipc';
 import Button from '../../Generics/redesign/Button/Button';
 import { Icon } from '../../Generics/redesign/Icon/Icon';
 import ExternalLink from '../../Generics/redesign/Link/ExternalLink';
@@ -94,7 +96,7 @@ const PodmanInstallation = ({
     const installResult = await electron.installPodman();
     qIsPodmanInstalled.refetch();
     qIsPodmanRunning.refetch();
-    if (installResult && !installResult.error) {
+    if (podmanActionSucceeded(installResult)) {
       setInstallComplete(true);
       // notify parent that everything is done
       // todo: confirm/check podman version installed?
@@ -119,23 +121,23 @@ const PodmanInstallation = ({
     qIsPodmanInstalled.refetch();
     qIsPodmanRunning.refetch();
     qPodmanDetails.refetch();
-    if (updateResult && !updateResult.error) {
+    if (podmanActionSucceeded(updateResult)) {
       setInstallComplete(true);
     }
     console.log('updatePodman finished. Start result: ', updateResult);
   };
 
-  const podmanMessageListener = (message: FileDownloadProgress[]) => {
+  const podmanMessageListener = (progress: FileDownloadProgress) => {
     // set totalSize & progress
-    if (message[0]) {
-      console.log('downloadupdate: ', message[0]);
-      setTotalSizeBytes(message[0].totalBytes);
-      setDownloadedBytes(message[0].downloadedBytes);
+    if (progress) {
+      console.log('downloadupdate: ', progress);
+      setTotalSizeBytes(progress.totalBytes);
+      setDownloadedBytes(progress.downloadedBytes);
       setDownloadProgress(
-        (message[0].downloadedBytes / message[0].totalBytes) * 100,
+        (progress.downloadedBytes / progress.totalBytes) * 100,
       );
       // if downloaded = total, then complete?
-      if (message[0].downloadedBytes === message[0].totalBytes) {
+      if (progress.downloadedBytes === progress.totalBytes) {
         console.log('downloaded = total bytes. download complete');
         setDownloadComplete(true);
       }
@@ -145,17 +147,12 @@ const PodmanInstallation = ({
   };
 
   const podmanInstallMessageListener = useCallback(
-    (messageArray: [IpcMessage]) => {
-      // set totalSize & progress
-      const message = messageArray[0];
+    (message: PodmanInstallMessage) => {
       console.log('podmanInstallMessageListener message: ', message);
-      if (message.messageId === 'isGrantPermission') {
-        console.log('message: ', message);
+      if (message.messageId === 'isGrantedPermission') {
         // if false, notify user that podman is required and allow them another try
         //  to grant permissions
-        setDidUserGrantPermissionToInstallPodman(message?.value as boolean);
-      } else {
-        // ignore for now?
+        setDidUserGrantPermissionToInstallPodman(message.value);
       }
     },
     [],

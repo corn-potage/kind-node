@@ -10,16 +10,18 @@ import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, createNode } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { pairConnected } from '../../main/clientVersionManager';
+import { getPrivateNetworkForNode } from '../../main/containers/networkPolicy';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  removePackageNetwork as removePrivateNetwork,
+} from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { evaluate } from '../../main/health/evaluate';
 import { readClient } from '../../main/health/rpc';
-import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
-import {
-  createRunArgs,
-  ensurePrivateNetwork,
-  removePrivateNetwork,
-  runCommand,
-} from '../../main/podman/podman';
+import { runCommand } from '../../main/podman/podman';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import { prepareTekuCheckpoint } from '../../main/podman/tekuCheckpoint';
+import { createRunArgs } from '../fixtures/containerArgs';
 
 /**
  * Runs a real Geth container with the arguments KindNode builds and checks
@@ -40,7 +42,9 @@ vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
 vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/containers/metricsPolling', () => ({
+  initialize: vi.fn(),
+}));
 vi.mock('../../main/podman/start', () => ({
   default: vi.fn(),
   onStartUp: vi.fn(),
@@ -53,6 +57,8 @@ vi.mock('../../main/state/nodes', () => ({
 vi.mock('../../main/state/nodePackages', () => ({
   getNodePackageByServiceNodeId: vi.fn(),
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const runId = randomUUID().slice(0, 8);
 const ports = { http: '28545', ws: '28546', engine: '28551', p2p: '30393' };
@@ -147,11 +153,14 @@ describe.runIf(enabled)('network policy with real Podman', () => {
     const nodePackage = {
       id: `test-${runId}`,
       services: [
-        { serviceId: 'executionClient', node: geth },
-        { serviceId: 'consensusClient', node: consensus },
+        { serviceId: 'executionClient', node: { id: geth.id } },
+        { serviceId: 'consensusClient', node: { id: consensus.id } },
       ],
     } as unknown as NodePackage;
-    network = getPrivateNetworkForNode(geth, nodePackage, () => undefined);
+    const records = new Map([geth, consensus].map((node) => [node.id, node]));
+    network = getPrivateNetworkForNode(geth, nodePackage, (id) =>
+      records.get(id),
+    );
     if (!network) throw new Error('Expected a private network.');
     await ensurePrivateNetwork(network);
     const args = createRunArgs(geth, network);
@@ -210,8 +219,8 @@ describe.runIf(enabled)('network policy with real Podman', () => {
         id: network.packageId,
         config: { configValuesMap: { network: 'Mainnet' } },
         services: [
-          { serviceId: 'executionClient', node: geth },
-          { serviceId: 'consensusClient', node: teku },
+          { serviceId: 'executionClient', node: { id: geth.id } },
+          { serviceId: 'consensusClient', node: { id: teku.id } },
         ],
       } as unknown as NodePackage;
       // Use the bundled mainnet checkpoint. Keep the
@@ -232,7 +241,10 @@ describe.runIf(enabled)('network policy with real Podman', () => {
           await vi.waitFor(
             async () => {
               const observations = await Promise.all(
-                pkg.services.map(async ({ serviceId, node }) => ({
+                [
+                  { serviceId: 'executionClient', node: geth },
+                  { serviceId: 'consensusClient', node: teku },
+                ].map(async ({ serviceId, node }) => ({
                   serviceId,
                   nodeId: node.id,
                   containerStatus: NodeStatus.running,
@@ -357,7 +369,7 @@ test.runIf(process.env.KINDNODE_REAL_TEKU_TEST === '1')(
     const staged = await prepareTekuCheckpoint(
       node,
       createRunArgs(node),
-      runCommand,
+      podmanRuntime.recentLogs,
     );
     expect(staged).toBeDefined();
     try {

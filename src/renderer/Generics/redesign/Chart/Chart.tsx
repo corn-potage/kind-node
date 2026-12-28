@@ -96,7 +96,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
   const { linearGradient, lineColor, toolTipColor, yAxisFormat } =
     getChartProps();
 
-  const chartOptions = {
+  const chartOptions: Highcharts.Options = {
     chart: {
       type: 'area',
       height: 196,
@@ -118,7 +118,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
           color: vars.color.font40, // Change the Y-axis text color
           fontFamily: "'SF Pro', sans-serif",
           fontStyle: 'normal',
-          fontWeight: 400,
+          fontWeight: '400',
           fontSize: '11px',
           lineHeight: '14px',
           fontFeatureSettings: "'tnum' on, 'lnum' on",
@@ -138,7 +138,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
           color: vars.color.font40, // Change the Y-axis text color
           fontFamily: "'SF Pro', sans-serif",
           fontStyle: 'normal',
-          fontWeight: 400,
+          fontWeight: '400',
           fontSize: '11px',
           lineHeight: '14px',
           fontFeatureSettings: "'tnum' on, 'lnum' on",
@@ -153,6 +153,7 @@ export const Chart = ({ tabId, metricData }: ChartProps) => {
     },
     series: [
       {
+        type: 'area',
         name: '',
         color: lineColor,
         fillColor: {

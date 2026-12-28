@@ -6,17 +6,21 @@ import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
 import type { NodeSpecification } from '../../common/nodeSpec';
 import { catchUpContainerEvents } from '../../main/containerEvents';
-import * as metricsPolling from '../../main/podman/metricsPolling';
 import {
-  ensurePrivateNetwork,
   onExit,
-  preparePodmanStart,
-  removePrivateNetwork,
   startMonitoring,
-  startPodmanNode,
-} from '../../main/podman/podman';
+} from '../../main/containers/containerMonitoring';
+import { removeNodeContainers as removePodmanNodeForStorage } from '../../main/containers/containerOwnership';
+import * as metricsPolling from '../../main/containers/metricsPolling';
+import {
+  ensurePackageNetwork as ensurePrivateNetwork,
+  prepareNodeStart as preparePodmanStart,
+  removePackageNetwork as removePrivateNetwork,
+  startNodeContainer as startPodmanNode,
+} from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { execPromise } from '../../main/podman/podman-desktop/podman-cli';
-import { removePodmanNodeForStorage } from '../../main/podman/removal';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import { assignPortsToNode } from '../../main/ports';
 
 const { nodes } = vi.hoisted(() => ({ nodes: new Map<string, Node>() }));
@@ -45,7 +49,7 @@ vi.mock('../../main/containerEvents', () => ({
 }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({
+vi.mock('../../main/containers/metricsPolling', () => ({
   initialize: vi.fn(),
   onExit: vi.fn(),
 }));
@@ -64,8 +68,8 @@ vi.mock('../../main/podman/managedStorageUserNamespace', () => ({
   assertVolumePath: (value: string) => value,
   getManagedStorageUserNamespace: (): string[] => [],
 }));
-vi.mock('../../main/podman/removal', () => ({
-  removePodmanNodeForStorage: vi.fn(),
+vi.mock('../../main/containers/containerOwnership', () => ({
+  removeNodeContainers: vi.fn(),
 }));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn((node: Node) => node),
@@ -77,6 +81,8 @@ vi.mock('../../main/state/nodes', () => ({
   getNode: vi.fn(),
   updateNode: (node: Node) => nodes.set(node.id, structuredClone(node)),
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
   id: 'hub',
@@ -107,6 +113,7 @@ const createNode = (runtime: Partial<Node['runtime']> = {}): Node => ({
 
 const INIT_RUN = / run -q --name /;
 const MAIN_RUN = / run -q -d /;
+const IMAGE = JSON.stringify({ Id: 'sha256:image', RepoDigests: [] });
 const commands: string[] = [];
 const mockPodman = (failures: RegExp[] = []) =>
   vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
@@ -115,6 +122,7 @@ const mockPodman = (failures: RegExp[] = []) =>
     if (failures.some((failure) => failure.test(command))) {
       throw new Error(`failed: ${command}`);
     }
+    if (command.startsWith(' image inspect ')) return IMAGE;
     return MAIN_RUN.test(command) ? 'container-id' : '';
   });
 
@@ -169,6 +177,13 @@ test('a failed init command fails the start and runs again next time', async () 
     'container-id',
   ]);
   expect(commands.filter((c) => INIT_RUN.test(c))).toHaveLength(1);
+  const launches = commands.filter((command) => command.startsWith(' run '));
+  expect(launches).toHaveLength(2);
+  for (const command of launches) {
+    expect(command).toContain('--pull=never');
+    expect(command).toContain('sha256:image');
+    expect(command).not.toContain('example/hub:latest');
+  }
   expect(nodes.get('hub')?.runtime).toMatchObject({
     initCommandCompleted: true,
     portsAssigned: true,
@@ -302,7 +317,7 @@ test('reallocates a port taken between the host probe and Podman bind just once'
   vi.mocked(execPromise).mockImplementation(async (_cli, args = []) => {
     if (args[0] === 'run')
       throw new Error('bind 127.0.0.1:8545: address already in use');
-    return '';
+    return args[0] === 'image' && args[1] === 'inspect' ? IMAGE : '';
   });
   await expect(startPodmanNode(node)).rejects.toThrow('address already in use');
   expect(assignPortsToNode).toHaveBeenCalledTimes(2);

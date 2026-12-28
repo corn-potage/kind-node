@@ -1,5 +1,7 @@
 import { type IpcMainInvokeEvent, ipcMain } from 'electron';
+import type { MainChannel, MainResult } from '../common/ipc';
 import { type NodePackage, NodeStoppedBy } from '../common/node';
+import type { ThemeSetting } from '../common/settings';
 import { applicationLifecycle } from './applicationLifecycle';
 import { runBenchmark } from './benchbuddy/runBenchmark';
 import getDebugInfo from './debug';
@@ -26,7 +28,9 @@ import { getFailSystemRequirements } from './minSystemRequirement';
 import { checkSystemHardware, getMainProcessUsage } from './monitor';
 import {
   addNode,
+  applyNodeUpdate,
   getNodeStartCommand,
+  getNodeUpdateForDisplay,
   removeNode,
   resetNodeConfig,
   sendNodeLogs,
@@ -35,7 +39,6 @@ import {
   stopSendingNodeLogs,
   updateNodeSettings,
 } from './nodeManager';
-import { applyNodeUpdate, getNodeUpdateForDisplay } from './nodeManager.js';
 import {
   addNodePackage,
   removeNodePackage,
@@ -49,7 +52,7 @@ import startPodman from './podman/start';
 import { updatePodman } from './podman/update';
 import { getBenchmarks } from './state/benchmark';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
-import { getUserNodePackages } from './state/nodePackages';
+import { getNodePackage, getUserNodePackages } from './state/nodePackages';
 import { getNode, getNodes, getUserNodes } from './state/nodes';
 import {
   getNotifications,
@@ -57,9 +60,9 @@ import {
   removeNotifications,
 } from './state/notifications';
 import {
-  type ThemeSetting,
   getSetHasSeenAlphaModal,
   getSetHasSeenSplashscreen,
+  getSetIsDeveloperModeEnabled,
   getSetIsNotificationsEnabled,
   getSetIsPreReleaseUpdatesEnabled,
   getSettings,
@@ -67,7 +70,7 @@ import {
   setNativeThemeSetting,
   setThemeSetting,
 } from './state/settings';
-import { getSetIsDeveloperModeEnabled } from './state/settings.js';
+import { importLegacySyncMilestones } from './state/syncMilestones';
 import { getSystemInfo } from './systemInfo';
 import { resolveAddNodePackageRequest, resolveNodeSpec } from './trustedSpecs';
 
@@ -81,13 +84,17 @@ const asLanguageCode = (value: unknown) => {
   return code;
 };
 
-type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+type Handler<C extends MainChannel> = (
+  event: IpcMainInvokeEvent,
+  ...args: unknown[]
+) => MainResult<C> | Promise<MainResult<C>>;
 
 /**
- * Registers an IPC handler that only answers the app's own page. Arguments
- * are untyped (unknown) so each handler has to validate them.
+ * Registers an IPC handler that only answers the app's own page. Its result
+ * must match the contract in src/common/ipc.ts. Arguments are unknown so
+ * each handler has to validate them.
  */
-const handle = (channel: string, listener: Handler) => {
+const handle = <C extends MainChannel>(channel: C, listener: Handler<C>) => {
   ipcMain.handle(channel, (event, ...args) => {
     assertTrustedSender(event);
     return listener(event, ...args);
@@ -121,6 +128,9 @@ const getRemovalOptions = (options: unknown) => {
 
 export const initialize = () => {
   handle('getRuntime', getRuntime);
+  handle('importLegacySyncHistory', (_event, entries) =>
+    importLegacySyncMilestones(entries, (id) => !!getNodePackage(id)),
+  );
   handle('getSystemFreeDiskSpace', () => {
     return getSystemFreeDiskSpace();
   });
@@ -137,7 +147,7 @@ export const initialize = () => {
   handle('getFailSystemRequirements', getFailSystemRequirements);
   handle('closeApp', () => applicationLifecycle.requestQuit());
 
-  // Multi-nodegetUserNodes
+  // Multi-node
   handle('getNodes', getNodes);
   handle('getUserNodes', getUserNodes);
   handle('getUserNodePackages', getUserNodePackages);

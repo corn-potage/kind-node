@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { currentSample } from '../../../common/health';
 import type { RemovalOptions } from '../../../common/node';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
 import { useAppSelector } from '../../state/hooks';
-import { selectSelectedNodePackage, selectUserNodes } from '../../state/node';
+import {
+  selectSelectedNodePackage,
+  selectSelectedPackageServices,
+} from '../../state/node';
 import RemoveNode from '../RemoveNodeModal/RemoveNode';
 
 type Props = {
@@ -14,20 +18,15 @@ type Props = {
 export const RemoveNodeModal = ({ modalOnClose }: Props) => {
   const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
   const resources = useAppSelector((state) => state.runtime.resources);
-  const userNodes = useAppSelector(selectUserNodes);
+  const services = useAppSelector(selectSelectedPackageServices);
   const [keepData, setKeepData] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
   const { t } = useTranslation();
 
-  // The package's embedded service records may be older than the node store.
+  // A client without a record has unknown storage, so its data is kept.
   const records = selectedNodePackage
-    ? [
-        selectedNodePackage,
-        ...selectedNodePackage.services.map(
-          ({ node }) => userNodes?.nodes[node.id],
-        ),
-      ]
+    ? [selectedNodePackage, ...services.map(({ record }) => record)]
     : [];
   const managedPaths = records.flatMap((record) => {
     const runtime = record?.runtime;
@@ -82,10 +81,10 @@ export const RemoveNodeModal = ({ modalOnClose }: Props) => {
       modalOnCancel={close}
     >
       <RemoveNode
-        clients={selectedNodePackage?.services.map(({ node, serviceName }) => ({
+        clients={services.map(({ node, record, serviceName }) => ({
           id: node.id,
-          name: userNodes?.nodes[node.id]?.spec?.displayName ?? serviceName,
-          size: resources[node.id]?.[0]?.disk,
+          name: record?.spec?.displayName ?? serviceName,
+          size: currentSample(resources[node.id])?.disk,
         }))}
         storagePaths={storagePaths}
         keepData={!storagePaths || keepData}

@@ -87,17 +87,11 @@ export const updateNodeProperties = (
   nodeId: NodeId,
   propertiesToUpdate: any,
 ) => {
-  console.log('updateNodeProperties: propertiesToUpdate', propertiesToUpdate);
   const node = getNode(nodeId);
   const newNode = {
     ...node,
     ...propertiesToUpdate,
   };
-  console.log(
-    'updateNodeProperties: newNode propertiesToUpdate',
-    newNode,
-    propertiesToUpdate,
-  );
   store.set(`${USER_NODES_KEY}.${NODES_KEY}.${node.id}`, newNode);
   return getNode(node.id);
 };
@@ -112,7 +106,6 @@ export const updateNodeConfig = (
   nodeId: NodeId,
   newConfig: ConfigValuesMap,
 ) => {
-  console.log('updateNodeProperties: propertiesToUpdate', newConfig);
   // todo: could add some validation on the config key and values with the
   //  those detailed in the node spec
   return updateNodeProperties(nodeId, { config: newConfig });

@@ -1,9 +1,5 @@
 import si from 'systeminformation';
-
-export type SystemData = si.Systeminformation.StaticData & {
-  blockDevices: si.Systeminformation.BlockDevicesData[];
-  fsSize: si.Systeminformation.FsSizeData[];
-};
+import type { SystemData } from '../common/system';
 
 // const getCpuInfo = async (): Promise<si.Systeminformation.CpuData> => {
 //   const data = await si.cpu();
@@ -33,7 +29,6 @@ export type SystemData = si.Systeminformation.StaticData & {
 export const getOperatingSystemInfo =
   async (): Promise<si.Systeminformation.OsData> => {
     const data = await si.osInfo();
-    console.log('osInfo data: ', data);
     return data;
   };
 

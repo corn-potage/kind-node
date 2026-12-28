@@ -103,13 +103,8 @@ Run `npm test` and `npm run lint`. For backend tests that need temporary
 storage, saved state, container commands or HTTP responses, see the
 [fixture examples](src/__tests__/node/backendFixtures.test.ts).
 
-`npm run typecheck` runs the full TypeScript check. Until the existing errors
-are fixed, CI runs `npm run typecheck:baseline` to print every diagnostic and
-compare its file, position, code and message with the checked-in list.
-After fixing errors or moving affected lines, run
-`npm run typecheck:baseline -- --write` and review the changes to
-`scripts/typescript-baseline.json`. Keep fixes and line moves only. Once
-the list is empty, switch CI to `npm run typecheck`.
+`npm run typecheck` runs the full TypeScript check. It has no errors, and CI
+fails on any new one.
 
 #### Frontend (React) tests
 

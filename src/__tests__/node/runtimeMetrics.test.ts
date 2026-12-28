@@ -3,9 +3,13 @@ import { expect, test, vi } from 'vitest';
 import { totalDiskUsage } from '../../common/health';
 import type Node from '../../common/node';
 import { NodeStatus } from '../../common/node';
+import { pollMetrics } from '../../main/containers/metricsPolling';
+import {
+  type ContainerRuntime,
+  setContainerRuntime,
+} from '../../main/containers/runtime';
 import { getUsedDiskSpace } from '../../main/files';
 import { getRuntime, subscribeRuntime } from '../../main/health/runtime';
-import { pollMetrics } from '../../main/podman/metricsPolling';
 
 const { nodes, write } = vi.hoisted(() => ({
   nodes: new Map<string, Node>(),
@@ -23,14 +27,18 @@ vi.mock('../../main/logger', () => ({ default: { error: vi.fn() } }));
 vi.mock('../../main/files', () => ({
   getUsedDiskSpace: vi.fn(async () => 11),
 }));
-vi.mock('../../main/podman/metrics', () => ({
-  getAllContainerMetrics: async () => [
-    { ContainerID: 'cid', PercCPU: 12, MemPerc: 45 },
+setContainerRuntime({
+  usage: async () => [
+    { id: 'cid', name: 'client', cpuPercent: 12, memoryPercent: 45 },
   ],
-}));
-vi.mock('../../main/podman/podman', () => ({
-  getContainerDetails: async () => ({ State: { OOMKilled: true } }),
-}));
+  inspect: async () => ({
+    id: 'cid',
+    running: false,
+    oomKilled: true,
+    labels: {},
+    mounts: [] as never[],
+  }),
+} as unknown as ContainerRuntime);
 
 const create = (id: string, status: NodeStatus) => {
   const node = {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Benchmark } from '../../../common/system';
 
-import type { Benchmark } from '../../../main/state/benchmark';
 import Button from '../../Generics/redesign/Button/Button';
 import { LoadingIcon } from '../../Generics/redesign/Icon/LoadingIcon';
 import LabelValues from '../../Generics/redesign/LabelValues/LabelValues';

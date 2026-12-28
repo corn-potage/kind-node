@@ -18,14 +18,14 @@ import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, createNode } from '../../common/node';
 import { injectDefaultControllerConfig } from '../../common/node-spec-tool/injectDefaultControllerConfig';
 import type { NodeSpecification } from '../../common/nodeSpec';
+import { getPrivateNetworkForNode } from '../../main/containers/networkPolicy';
 import { setNodeStartsBlocked } from '../../main/nodeOperations';
-import { getPrivateNetworkForNode } from '../../main/podman/networkPolicy';
+import { prepareTekuCheckpoint } from '../../main/podman/tekuCheckpoint';
 import {
   createInitArgs,
   createRunArgs,
   createRunCommandForDisplay,
-} from '../../main/podman/podman';
-import { prepareTekuCheckpoint } from '../../main/podman/tekuCheckpoint';
+} from '../fixtures/containerArgs';
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
@@ -40,7 +40,9 @@ vi.mock('../../main/messenger.js', () => ({ CHANNELS: {}, send: vi.fn() }));
 vi.mock('../../main/containerEvents', () => ({ onContainerEvent: vi.fn() }));
 vi.mock('../../main/processExit', () => ({ killChildProcess: vi.fn() }));
 vi.mock('../../main/podman/machine', () => ({ getKindNodeMachine: vi.fn() }));
-vi.mock('../../main/podman/metricsPolling', () => ({ initialize: vi.fn() }));
+vi.mock('../../main/containers/metricsPolling', () => ({
+  initialize: vi.fn(),
+}));
 vi.mock('../../main/podman/podman-env-path', () => ({
   getPodmanEnvWithPath: vi.fn(),
 }));

@@ -1,13 +1,7 @@
-import { send } from '../messenger';
+import type { Benchmark } from '../../common/system';
 import store from './store';
 
 export const BENCHMARKS_KEY = 'benchmarks';
-
-export interface Benchmark {
-  type: string;
-  timestamp: number;
-  results: any;
-}
 
 /**
  * Called on app launch.
@@ -18,21 +12,14 @@ const initialize = () => {
   if (!benchmarks) {
     store.set(BENCHMARKS_KEY, []);
   }
-
-  // Notify the UI when values change
-  store.onDidChange(BENCHMARKS_KEY, () => {
-    send(BENCHMARKS_KEY);
-  });
 };
 initialize();
 
-export const getBenchmarks = () => {
-  const benchmarks = store.get(BENCHMARKS_KEY) || [];
-  return benchmarks;
-};
+export const getBenchmarks = (): Benchmark[] =>
+  (store.get(BENCHMARKS_KEY) as Benchmark[] | undefined) ?? [];
 
 export const addBenchmark = (benchmark: Benchmark) => {
-  const benchmarks = store.get(BENCHMARKS_KEY) || [];
+  const benchmarks = getBenchmarks();
   benchmarks.unshift(benchmark);
   store.set(BENCHMARKS_KEY, benchmarks);
   return benchmarks;

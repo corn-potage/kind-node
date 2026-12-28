@@ -1,3 +1,4 @@
+import type { PodmanActionResult } from '../../common/ipc';
 import { NodeStoppedBy } from '../../common/node';
 import logger from '../logger';
 import {
@@ -16,7 +17,7 @@ import { removeKindNodeMachine } from './machine';
  * restarts all the nodes that were previously running prior to the update.
  * todo: send messages to the front-end updating the status of the update
  */
-export const updatePodman = async () => {
+export const updatePodman = async (): Promise<PodmanActionResult> => {
   logger.info('updatePodman...');
 
   // Stop nodes
@@ -32,7 +33,7 @@ export const updatePodman = async () => {
 
   // Install (starts podman machine if needed)
   logger.info('updatePodman: installing podman...');
-  await install();
+  const result = await install();
   logger.info(
     'updatePodman: installed podman. restarting stopped node packages',
   );
@@ -40,6 +41,7 @@ export const updatePodman = async () => {
   // Restart nodes
   await restartNodePackagesNotStoppedByUser();
   logger.info('updatePodman: restarting stopped node packages');
+  return result;
 };
 
 /**

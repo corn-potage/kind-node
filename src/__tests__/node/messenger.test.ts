@@ -11,16 +11,16 @@ test('background state changes skip destroyed windows and reach a reopened windo
     webContents: { isDestroyed: () => true, send: deliver },
   };
   setWindow(window as unknown as BrowserWindow);
-  send('userNodePackages');
+  send('openPodmanModal');
   window.isDestroyed = () => false;
-  send('userNodes');
+  send('openPodmanModal');
   expect(deliver).not.toHaveBeenCalled();
   const reopened = vi.fn();
   setWindow({
     isDestroyed: () => false,
     webContents: { isDestroyed: () => false, send: reopened },
   } as unknown as BrowserWindow);
-  send('userNodes');
+  send('openPodmanModal');
   expect(reopened).toHaveBeenCalledOnce();
   setWindow(null);
 });

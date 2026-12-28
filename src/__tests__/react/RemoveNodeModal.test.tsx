@@ -37,13 +37,13 @@ const nodePackage = {
   runtime: { dataDir: '/package', storageOwnership: true },
   services: [{ node: { id: 'client' }, serviceName: 'Besu' }],
 };
-vi.mock('../../renderer/state/node', () => ({
-  selectSelectedNodePackage: () => nodePackage,
-  selectUserNodes: () => ({ nodes: { client: { runtime: service } } }),
-}));
+const userNodes = { nodes: { client: { runtime: service } } };
 vi.mock('../../renderer/state/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ runtime: { resources: {} } }),
+    selector({
+      runtime: { resources: {} },
+      node: { selectedNodePackage: nodePackage, userNodes },
+    }),
 }));
 
 afterEach(() => {

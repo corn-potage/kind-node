@@ -7,6 +7,7 @@ export type LabelColor =
   | 'pink'
   | 'purple'
   | 'orange'
+  | 'orange2'
   | 'pink2';
 export interface LabelProps {
   label: string;

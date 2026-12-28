@@ -15,10 +15,13 @@ import {
   REACT_DEVELOPER_TOOLS,
   installExtension,
 } from 'electron-extension-installer';
+import { setMenuBuilder, setWindowOpener } from './appWindow';
 import { applicationLifecycle } from './applicationLifecycle';
+import { setDefaultContainerRuntime } from './containers/runtime';
 import { setCorsForKindNode } from './corsMiddleware';
 import * as cronJobs from './cronJobs';
 import { subscribeRuntime } from './health/runtime';
+import { startHistoryRecording } from './history/recorder';
 import * as i18nMain from './i18nMain';
 import * as ipc from './ipc';
 import { setTrustedRenderer } from './ipcValidation';
@@ -31,8 +34,10 @@ import {
   onExit as onExitNodeManager,
 } from './nodeManager';
 import { isLinux } from './platform';
+import { podmanRuntime } from './podman/podmanRuntime';
 import * as power from './power';
 import * as processExit from './processExit';
+import { noteSyncStatus, restoreSyncMilestones } from './state/syncMilestones';
 import * as systemInfo from './systemInfo';
 import * as tray from './tray';
 import * as updater from './updater';
@@ -55,9 +60,6 @@ const isTest = process.env.TEST === 'true';
 logger.info(`KINDNODE_ENV: ${process.env.KINDNODE_ENV}`);
 
 let mainWindow: BrowserWindow | null = null;
-export const getMainWindow = () => mainWindow;
-let menuBuilder: MenuBuilder | null = null;
-export const getMenuBuilder = () => menuBuilder;
 
 // if (process.env.NODE_ENV === 'production') {
 //   const sourceMapSupport = require('source-map-support');
@@ -70,6 +72,9 @@ const isDevelopment =
 // if (isDevelopment) {
 //   require('electron-debug')();
 // }
+
+// Node clients run in Podman. Tests and other engines can replace it.
+setDefaultContainerRuntime(() => podmanRuntime);
 
 export const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
@@ -89,7 +94,7 @@ const getAssetPath = (...paths: string[]): string => {
   return path.join(RESOURCES_PATH, ...paths);
 };
 
-export const createWindow = async () => {
+const createWindow = async () => {
   // let name: string;
   // if (windowName === 'log') {
   //   name = getLogWindowName();
@@ -189,8 +194,9 @@ export const createWindow = async () => {
     );
   }
 
-  menuBuilder = new MenuBuilder(mainWindow);
+  const menuBuilder = new MenuBuilder(mainWindow);
   menuBuilder.buildMenu();
+  setMenuBuilder(menuBuilder);
 
   setWindow(mainWindow);
 
@@ -236,6 +242,8 @@ app.on('before-quit', (e) => {
   }
 });
 
+setWindowOpener(createWindow);
+
 app.on('ready', () => {
   createWindow();
   initialize();
@@ -257,10 +265,14 @@ app.once('will-quit', () => {
 const initialize = () => {
   logger.info('Initializing main process work...');
   ipc.initialize();
+  restoreSyncMilestones();
+  app.once('will-quit', startHistoryRecording());
   const unsubscribe = subscribeRuntime((change) => {
     send(CHANNELS.runtime, change);
-    if (change.kind === 'health' && change.value)
+    if (change.kind === 'health' && change.value) {
       confirmDeferredUpdates(change.value);
+      noteSyncStatus(change.value);
+    }
   });
   app.once('will-quit', unsubscribe);
   power.initialize();

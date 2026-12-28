@@ -2,6 +2,7 @@ import ethereumv1 from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
 import gethv1 from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
 import { emptyRuntime } from '../../common/health';
 import type Node from '../../common/node';
+import type { NodeLibrary, NodePackageLibrary } from '../../common/nodeSpec';
 
 import {
   type UserNodePackages,
@@ -13,10 +14,6 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../main/state/nodeLibrary';
 
 export const getSystemFreeDiskSpace = (): number => {
   return 2000;
@@ -126,6 +123,7 @@ export const stopNodePackage = () => {};
 export const openDialogForStorageLocation = () => {};
 export const getNodesDefaultStorageLocation = () => '/user/storage/nodes/';
 export const getRuntime = async () => emptyRuntime();
+export const importLegacySyncHistory = async (): Promise<string[]> => [];
 export const onRuntimeChange = () => () => {};
 export const resetNodeConfig = () => {};
 export const sendNodeLogs = () => {};

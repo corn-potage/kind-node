@@ -1,5 +1,5 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
-import type { Settings } from '../../main/state/settings';
+import type { StoredNotification } from '../../common/system';
 import electron from '../electronGlobal';
 
 type CustomerErrorType = {
@@ -12,7 +12,7 @@ export const RtkqNotificationsService: any = createApi({
   reducerPath: 'RtkqNotificationsService',
   baseQuery: fakeBaseQuery<CustomerErrorType>(),
   endpoints: (builder) => ({
-    getNotifications: builder.query<Settings, null>({
+    getNotifications: builder.query<StoredNotification[], null>({
       queryFn: async () => {
         let data;
         try {

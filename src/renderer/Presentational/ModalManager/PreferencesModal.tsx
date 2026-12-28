@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ThemeSetting } from '../../../main/state/settings';
+import type { ThemeSetting } from '../../../common/settings';
 import { Modal } from '../../Generics/redesign/Modal/Modal';
 import electron from '../../electronGlobal';
 import { useGetSettingsQuery } from '../../state/settingsService';

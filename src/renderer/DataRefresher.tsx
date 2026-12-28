@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Settings } from '../main/state/settings';
+import type { Settings } from '../common/settings';
 import { useAppSelector } from './state/hooks';
 import { selectSelectedNode } from './state/node';
 import { useGetSettingsQuery } from './state/settingsService';

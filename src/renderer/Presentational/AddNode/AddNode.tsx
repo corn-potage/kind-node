@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type {
+  NodePackageLibrary,
+  NodePackageSpecification,
+} from '../../../common/nodeSpec';
 
 import { isNodePackageHiddenFromAddNode } from '../../../common/hiddenNodes';
-import type { NodePackageLibrary } from '../../../main/state/nodeLibrary.js';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
 import SelectCard from '../../Generics/redesign/SelectCard/SelectCard';
-import type { SelectOption } from '../../Generics/redesign/SpecialSelect/SpecialSelect';
 import type { NodeIcons } from '../../assets/images/nodeIcons';
 import electron from '../../electronGlobal';
 import { useAppDispatch } from '../../state/hooks';
@@ -21,7 +23,7 @@ import {
 let alphaModalRendered = false;
 
 export type AddNodeValues = {
-  node?: SelectOption;
+  node?: NodePackageSpecification;
 };
 export interface AddNodeProps {
   /**
@@ -29,7 +31,10 @@ export interface AddNodeProps {
    */
   onChange?: (newValue: AddNodeValues) => void;
   nodeConfig?: AddNodeValues;
-  setNode?: (nodeSelection: SelectOption, object: AddNodeValues) => void;
+  setNode?: (
+    nodeSelection: NodePackageSpecification,
+    object: AddNodeValues,
+  ) => void;
   shouldHideTitle?: boolean;
   nodePackageLibrary?: NodePackageLibrary;
 }
@@ -42,7 +47,7 @@ const AddNode = ({
   nodePackageLibrary,
 }: AddNodeProps) => {
   const { t } = useTranslation();
-  const [sSelectedNode, setSelectedNode] = useState<SelectOption>(
+  const [sSelectedNode, setSelectedNode] = useState<NodePackageSpecification>(
     // todo: and test splash screen
     nodeConfig?.node,
   );
@@ -89,7 +94,7 @@ const AddNode = ({
   }, []);
 
   const onChangeNode = useCallback(
-    (newNode?: SelectOption) => {
+    (newNode?: NodePackageSpecification) => {
       console.log('onChange node selected: ', newNode);
       // clear any client selections when the node changes
       const nodeConfig = {
@@ -163,11 +168,7 @@ const AddNode = ({
                 title={nodeOption.displayName}
                 iconUrl={nodeOption.iconUrl}
                 iconId={nodeOption.specId as keyof NodeIcons}
-                info={
-                  nodeOption.selectCardTagline
-                    ? nodeOption.selectCardTagline
-                    : nodeOption.displayTagline
-                }
+                info={nodeOption.displayTagline}
                 onClick={() => onChangeNode(nodeOption)}
                 isSelected={sSelectedNode?.specId === nodeOption.specId}
               />
@@ -204,11 +205,7 @@ const AddNode = ({
                     title={nodeOption.displayName}
                     iconUrl={nodeOption.iconUrl}
                     iconId={nodeOption.specId as keyof NodeIcons}
-                    info={
-                      nodeOption.selectCardTagline
-                        ? nodeOption.selectCardTagline
-                        : nodeOption.displayTagline
-                    }
+                    info={nodeOption.displayTagline}
                     onClick={() => onChangeNode(nodeOption)}
                     isSelected={sSelectedNode?.specId === nodeOption.specId}
                   />

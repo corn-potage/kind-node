@@ -13,6 +13,8 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { startNodeContainer as startPodmanNode } from '../../main/containers/nodeContainers';
+import { setContainerRuntime } from '../../main/containers/runtime';
 import { createNodeStorage } from '../../main/files';
 import { removeNode, startNode } from '../../main/nodeManager';
 import {
@@ -21,7 +23,7 @@ import {
   removeNodePackage,
 } from '../../main/nodePackageManager';
 import { recoverNodeOperations } from '../../main/operationRecovery';
-import { startPodmanNode } from '../../main/podman/podman';
+import { podmanRuntime } from '../../main/podman/podmanRuntime';
 import {
   type JournalEntry,
   finishJournalEntry,
@@ -29,6 +31,7 @@ import {
   journalResourceFor,
   saveJournalEntry,
 } from '../../main/state/operationJournal';
+import store from '../../main/state/store';
 import { test } from './fixtures/backend';
 
 const { nodes, packages, runPodman } = vi.hoisted(() => ({
@@ -37,30 +40,15 @@ const { nodes, packages, runPodman } = vi.hoisted(() => ({
   runPodman: vi.fn<(argumentsList: string[]) => Promise<string>>(),
 }));
 
-vi.mock('node:child_process', () => ({
-  execFile: (
-    _file: string,
-    args: string[],
-    _options: unknown,
-    callback: (error: unknown, result?: { stdout: string }) => void,
-  ) => {
-    runPodman(args).then(
-      (stdout) => callback(null, { stdout }),
-      (error) => callback(error),
-    );
-  },
+vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
+  execPromise: (_cli: string, args: string[]) => runPodman(args),
+  getPodmanCli: () => 'podman',
+  getInstallationPath: () => '',
 }));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() } }));
-vi.mock('../../main/state/store', () => {
-  const values = new Map<string, unknown>();
-  return {
-    default: {
-      get: (key: string) => structuredClone(values.get(key)),
-      set: (key: string, value: unknown) =>
-        values.set(key, structuredClone(value)),
-    },
-  };
-});
+vi.mock('../../main/state/store', async () =>
+  (await import('../fixtures/memoryStore')).memoryStoreModule(),
+);
 vi.mock('../../main/logger', () => ({
   default: { info: vi.fn(), error: vi.fn() },
 }));
@@ -68,9 +56,12 @@ vi.mock('../../main/node/setLastRunningTime', () => ({
   setLastRunningTime: vi.fn(),
 }));
 vi.mock('../../main/nodeLibraryManager', () => ({}));
-vi.mock('../../main/podman/podman', () => ({
-  startPodmanNode: vi.fn(),
-  removePrivateNetwork: vi.fn(async () => {}),
+vi.mock('../../main/containers/nodeContainers', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../main/containers/nodeContainers')
+  >()),
+  startNodeContainer: vi.fn(),
+  removePackageNetwork: vi.fn(async () => {}),
 }));
 vi.mock('../../main/ports', () => ({ checkNodePortsAndNotify: vi.fn() }));
 vi.mock('../../main/state/nodeLibrary', () => ({}));
@@ -97,6 +88,8 @@ vi.mock('../../main/state/nodePackages', () => ({
     return nodePackage;
   },
 }));
+
+setContainerRuntime(podmanRuntime);
 
 const createServiceFixture = async (
   parentPath: string,
@@ -274,14 +267,21 @@ test('retains all package and service records and data when a required shutdown 
   );
   const ethereum: NodePackage = {
     id: ethereumId,
-    nodes: [],
     spec: { specId: 'ethereum' } as NodePackageSpecification,
     config: { configValuesMap: {} },
     status: NodeStatus.running,
     runtime: { ...execution.runtime, ...packageStorage },
     services: [
-      { node: execution, serviceId: 'executionClient', serviceName: 'Geth' },
-      { node: consensus, serviceId: 'consensusClient', serviceName: 'Teku' },
+      {
+        node: { id: execution.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+      {
+        node: { id: consensus.id },
+        serviceId: 'consensusClient',
+        serviceName: 'Teku',
+      },
     ],
     createdTimestampMs: 1,
   };
@@ -343,9 +343,10 @@ test('blocks storage deletion required by an unrelated Podman mount', async ({
   runPodman.mockImplementation(async (args) => {
     if (args[0] === 'ps') return `${'b'.repeat(64)} other-service`;
     if (args[1] === 'inspect') {
-      return JSON.stringify([
-        { Type: 'bind', Source: storage.selectedStorage },
-      ]);
+      return JSON.stringify({
+        State: { Running: true },
+        Mounts: [{ Type: 'bind', Source: storage.selectedStorage }],
+      });
     }
     throw new Error(`Unexpected Podman operation ${args.join(' ')}`);
   });
@@ -464,7 +465,10 @@ test('requires matching storage before removing a container by name alone', asyn
   runPodman
     .mockResolvedValueOnce(`${'b'.repeat(64)} ${getContainerName(node)}`)
     .mockResolvedValueOnce(
-      JSON.stringify([{ Type: 'bind', Source: storage.userData }]),
+      JSON.stringify({
+        State: { Running: true },
+        Mounts: [{ Type: 'bind', Source: storage.userData }],
+      }),
     );
   await expect(removeNode(node.id, { isDeleteStorage: false })).rejects.toThrow(
     'Could not establish ownership',
@@ -497,12 +501,17 @@ test('refuses to remove a package service still referenced by another package', 
   );
   const first: NodePackage = {
     id: firstId,
-    nodes: [],
     spec: { specId: 'ethereum' } as NodePackageSpecification,
     config: { configValuesMap: {} },
     status: NodeStatus.running,
     runtime: { ...node.runtime, ...firstStorage },
-    services: [{ node, serviceId: 'executionClient', serviceName: 'Geth' }],
+    services: [
+      {
+        node: { id: node.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+    ],
     createdTimestampMs: 1,
   };
   packages.set(firstId, first);
@@ -540,14 +549,15 @@ test('refuses to replace Reth with testnet data outside its bind mount', async (
       return present ? `${id} ${getContainerName(node)}` : '';
     if (args[1] === 'inspect')
       return JSON.stringify({
+        State: { Running: true },
         Config: { Cmd: cmd },
         Mounts: [{ Type: 'bind', Source: source, Destination: target }],
       });
     if (args[1] === 'rm') present = false;
     return '';
   });
-  const { removePodmanNodeForStorage } = await import(
-    '../../main/podman/removal'
+  const { removeNodeContainers: removePodmanNodeForStorage } = await import(
+    '../../main/containers/containerOwnership'
   );
   await expect(removePodmanNodeForStorage(node)).rejects.toThrow('back up');
   expect(runPodman.mock.calls.map(([args]) => args[0])).toEqual([
@@ -565,4 +575,91 @@ test('refuses to replace Reth with testnet data outside its bind mount', async (
   source = node.runtime.dataDir;
   await removePodmanNodeForStorage(node);
   expect(present).toBe(false);
+});
+
+test('keeps the data of a package whose client record is missing', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const ethereumId = randomUUID();
+  const packageStorage = await createNodeStorage(
+    ethereumId,
+    storage.selectedStorage,
+  );
+  const execution = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  execution.status = NodeStatus.stopped;
+  packages.set(ethereumId, {
+    id: ethereumId,
+    spec: { specId: 'ethereum' } as NodePackageSpecification,
+    config: { configValuesMap: {} },
+    status: NodeStatus.stopped,
+    runtime: { ...execution.runtime, ...packageStorage },
+    services: [
+      {
+        node: { id: execution.id },
+        serviceId: 'executionClient',
+        serviceName: 'Geth',
+      },
+      {
+        node: { id: randomUUID() },
+        serviceId: 'consensusClient',
+        serviceName: 'Teku',
+      },
+    ],
+    createdTimestampMs: 1,
+  });
+  seedPodman([]);
+
+  await expect(getBulkRemovalPlan()).rejects.toThrow(
+    'A client record of this node is missing',
+  );
+  await expect(
+    removeNodePackage(ethereumId, {
+      isDeleteStorage: true,
+      expectedStoragePaths: [packageStorage.dataDir, execution.runtime.dataDir],
+    }),
+  ).rejects.toThrow('Keep Node Data');
+  expect(packages.has(ethereumId)).toBe(true);
+
+  await removeNodePackage(ethereumId, { isDeleteStorage: false });
+  expect(packages.has(ethereumId)).toBe(false);
+  expect(nodes.size).toBe(0);
+  expect((await stat(execution.runtime.dataDir)).isDirectory()).toBe(true);
+});
+
+test('never deletes storage that overlaps retained storage', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  node.status = NodeStatus.stopped;
+  seedPodman([]);
+  // The folder of a client whose record was lost, inside this node's data.
+  store.set('retainedStorageV1', [
+    {
+      id: 'lost-client',
+      dataDir: path.join(node.runtime.dataDir, 'lost-client'),
+      recordedAtMs: 1,
+      reason: 'test',
+    },
+  ]);
+  try {
+    await expect(
+      removeNode(node.id, {
+        isDeleteStorage: true,
+        expectedStoragePaths: [node.runtime.dataDir],
+      }),
+    ).rejects.toThrow('Another node shares storage');
+    expect((await stat(node.runtime.dataDir)).isDirectory()).toBe(true);
+  } finally {
+    store.set('retainedStorageV1', []);
+  }
 });

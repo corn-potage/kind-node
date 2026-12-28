@@ -1,23 +1,22 @@
 /// <reference types="@wdio/electron-service" />
-import type { Options } from '@wdio/types';
 import path from 'node:path';
 import process from 'node:process';
 
-console.log("process.arch: ", process.arch);
+console.log('process.arch: ', process.arch);
 const arch = process.arch || 'x64';
 
 let appBinaryPath;
 if (process.platform === 'darwin') {
   appBinaryPath = `./out/KindNode-darwin-${arch}/KindNode.app/Contents/MacOS/kind-node`;
-} else if(process.platform === 'linux') {
-  appBinaryPath = `./out/KindNode-linux-${arch}/kind-node`
+} else if (process.platform === 'linux') {
+  appBinaryPath = `./out/KindNode-linux-${arch}/kind-node`;
 } else {
-  appBinaryPath = path.join('out', `KindNode-win32-${arch}`, 'kind-node.exe')
+  appBinaryPath = path.join('out', `KindNode-win32-${arch}`, 'kind-node.exe');
 }
 
 process.env.TEST = 'true';
 
-export const config: Options.Testrunner = {
+export const config: WebdriverIO.Config = {
   //
   // ====================
   // Runner Configuration
@@ -79,7 +78,7 @@ export const config: Options.Testrunner = {
       //   args:['--headless', '--disable-dev-shm-usage', '--no-sandbox', '--disable-gpu', '--window-size=1680,1050']
       // },
       'goog:chromeOptions': {
-        args:['--disable-dev-shm-usage', '--no-sandbox']
+        args: ['--disable-dev-shm-usage', '--no-sandbox'],
       },
       // 'goog:chromeOptions': {
       //   args: process.env.CI ? ['headless', 'disable-gpu'] : ['headless', 'disable-gpu']
@@ -89,7 +88,7 @@ export const config: Options.Testrunner = {
         // See https://github.com/webdriverio-community/wdio-electron-service#appargs
         // for available Electron and Chrome flags
         appArgs: ['--lang=EN'],
-        appBinaryPath: appBinaryPath
+        appBinaryPath: appBinaryPath,
       },
     },
   ],

@@ -1,4 +1,8 @@
-import { type PayloadAction, createSlice } from '@reduxjs/toolkit';
+import {
+  type PayloadAction,
+  createSelector,
+  createSlice,
+} from '@reduxjs/toolkit';
 import type Node from '../../common/node';
 import type {
   NodeId,
@@ -6,6 +10,11 @@ import type {
   UserNodePackages,
   UserNodes,
 } from '../../common/node';
+import {
+  findPackageForNode,
+  lookupIn,
+  resolveServices,
+} from '../../common/nodeSelectors';
 import type { RootState } from './store';
 
 // Define a type for the slice state
@@ -132,4 +141,23 @@ export const selectNumFreeDiskGB = (state: RootState): number | undefined =>
   state.node.numFreeDiskGB;
 export const selectNodeStatus = (state: RootState): string | undefined =>
   state.node.status;
+
+/** Looks up a node's current record by ID. */
+export const selectNodeLookup = createSelector([selectUserNodes], (userNodes) =>
+  lookupIn(userNodes?.nodes),
+);
+/** The selected package's clients, each with its current record. */
+export const selectSelectedPackageServices = createSelector(
+  [selectSelectedNodePackage, selectNodeLookup],
+  (nodePackage, lookup) =>
+    nodePackage ? resolveServices(nodePackage, lookup) : [],
+);
+/** The package that has the node as one of its clients. */
+export const selectPackageForNode = (state: RootState, nodeId?: NodeId) =>
+  nodeId === undefined
+    ? undefined
+    : findPackageForNode(
+        Object.values(state.node.userNodePackages?.nodes ?? {}),
+        nodeId,
+      );
 export default nodeSlice.reducer;

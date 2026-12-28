@@ -188,9 +188,10 @@ merge.withOptions = <T extends IObject[]>(
  * @param action object
  * @returns object
  */
-export const mergeObjectReducer = (state: object, action: object) => {
-  return merge(state, action);
-};
+export const mergeObjectReducer = <T extends object>(
+  state: T,
+  action: object,
+) => merge(state, action) as T;
 
 export const mergeObjectReducerWithReset = (
   state: object,

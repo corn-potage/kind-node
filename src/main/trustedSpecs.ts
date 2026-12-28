@@ -1,3 +1,5 @@
+import type { AddNodePackageNodeService } from '../common/node';
+import type { ConfigValuesMap } from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
@@ -11,7 +13,6 @@ import {
   asPlainObject,
   getField,
 } from './ipcValidation';
-import type { AddNodePackageNodeService } from './nodePackageManager';
 import { getNodeLibrary, getNodePackageLibrary } from './state/nodeLibrary';
 
 /**
@@ -46,7 +47,7 @@ export const resolveNodePackageSpec = (
 export type AddNodePackageRequest = {
   packageSpec: NodePackageSpecification;
   services: AddNodePackageNodeService[];
-  settings: { storageLocation?: string; configValues?: Record<string, string> };
+  settings: { storageLocation?: string; configValues?: ConfigValuesMap };
 };
 
 export const resolveAddNodePackageRequest = (

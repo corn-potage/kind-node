@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Settings } from '../../../main/state/settings';
+import type { Settings } from '../../../common/settings';
 import electron from '../../electronGlobal';
 import { useGetSettingsQuery } from '../../state/settingsService';
 import type { ModalConfig } from '../ModalManager/modalUtils';

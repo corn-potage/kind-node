@@ -1,32 +1,13 @@
 import EventEmitter from 'node:events';
 import { type AutoUpdater, autoUpdater as _autoUpdater } from 'electron';
 import { TypedEmitter } from 'tiny-typed-emitter';
-import { checkForUpdates } from './../updater';
 
 import { isLinux } from '../platform';
 import { findPackageManager } from './findPackageManager';
 import * as githubReleases from './githubReleases';
+import type { AppUpdaterEvents } from './types';
 
 findPackageManager();
-
-/**
- * event Event
- * releaseNotes string
- * releaseName string
- * releaseDate Date
- * updateURL string
- */
-type UpdateDownloadedData = [Event, string, string, Date, string];
-
-export type AppUpdaterEvents = {
-  error: (error: Error, message?: string) => void;
-  'checking-for-update': () => void;
-  'update-not-available': () => void;
-  'update-available': () => void;
-  'update-downloaded': (...data: UpdateDownloadedData) => void;
-  'download-progress': () => void;
-  'update-cancelled': () => void;
-};
 
 let numTimeCalledConstructor = 0;
 

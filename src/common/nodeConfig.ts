@@ -64,8 +64,21 @@ export type ConfigTranslation = {
 };
 
 export type ConfigKey = string;
-export type ConfigValuesMap = Record<ConfigKey, string>;
+export type ConfigValuesMap = Record<ConfigKey, ConfigValue>;
 export type ConfigTranslationMap = Record<ConfigKey, ConfigTranslation>;
+
+/** A setting with one value. Undefined when it is unset or holds a list. */
+export const getConfigString = (
+  values: ConfigValuesMap | undefined,
+  key: ConfigKey,
+): string | undefined => {
+  const value = values?.[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/** The Ethereum network a node or package runs on. */
+export const getNetwork = (values: ConfigValuesMap | undefined): string =>
+  getConfigString(values, 'network') ?? 'Mainnet';
 /**
  * Returns cli config for the node config values using the config
  * translations provide in the node spec

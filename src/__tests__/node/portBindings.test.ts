@@ -6,8 +6,12 @@ import type Node from '../../common/node';
 import {
   allocatePorts,
   canBind,
-  portArgs,
-} from '../../main/podman/portBindings';
+  containerPorts,
+} from '../../main/containers/portBindings';
+import { toPortArgs } from '../../main/podman/podmanArgs';
+
+const portArgs = (node: Node, publishEngine: boolean) =>
+  toPortArgs(containerPorts(node, publishEngine));
 
 const client = (configValuesMap: Record<string, string>) =>
   ({ spec: {}, config: { configValuesMap } }) as Node;

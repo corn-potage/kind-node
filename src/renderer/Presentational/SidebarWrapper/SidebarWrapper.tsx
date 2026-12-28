@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { NodeId } from 'src/common/node.js';
-import { CHANNELS } from '../../../main/messenger';
+import { CHANNELS } from '../../../common/ipc';
 import type { NotificationItemProps } from '../../Generics/redesign/NotificationItem/NotificationItem';
 import electron from '../../electronGlobal';
 import { subscribeToChannel } from '../../ipc';

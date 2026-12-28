@@ -63,24 +63,52 @@ export type ResourceSample = {
   freeDisk?: number;
   totalDisk?: number;
   oom?: boolean;
+  /**
+   * Observed before the client's current run or before this launch. Shown
+   * in history charts, never as a current value.
+   */
+  historical?: boolean;
 };
+/** Whether a package has ever finished syncing, for UI guidance. */
+export type SyncMilestone = 'initial' | 'synced';
 export type RuntimeState = {
   // Package (or standalone node) ID to the client being installed and verified.
   updates: Record<string, string>;
   packages: Record<string, PackageHealth>;
+  // Newest first.
   resources: Record<string, ResourceSample[]>;
+  // Keyed by syncMilestoneKey(packageId, network).
+  sync: Record<string, SyncMilestone>;
 };
 export type RuntimeChange =
   | { kind: 'update'; id: string; value?: string }
   | { kind: 'health'; id: string; value?: PackageHealth }
-  | { kind: 'resources'; id: string; value?: ResourceSample };
+  /** A new sample, or none: the client changed and earlier samples are history. */
+  | { kind: 'resources'; id: string; value?: ResourceSample }
+  /** Restored history, or none: the node is gone. */
+  | { kind: 'resourceHistory'; id: string; value?: ResourceSample[] }
+  | { kind: 'sync'; id: string; value?: SyncMilestone };
 
 export const historyLimit = 24 * 60 * 4;
+export const resourceRetentionMs = 24 * 60 * 60 * 1000;
 export const emptyRuntime = (): RuntimeState => ({
   updates: {},
   packages: {},
   resources: {},
+  sync: {},
 });
+
+export const syncMilestoneKey = (packageId: string, network: string) =>
+  `${packageId}:${network}`;
+
+/** The latest sample of the client's current run, if there is one. */
+export const currentSample = (samples: ResourceSample[] | undefined) => {
+  const latest = samples?.[0];
+  return latest && !latest.historical ? latest : undefined;
+};
+
+const asHistory = (sample: ResourceSample): ResourceSample =>
+  sample.historical ? sample : { ...sample, historical: true };
 export const applyRuntimeChange = (
   state: RuntimeState,
   change: RuntimeChange,
@@ -92,15 +120,36 @@ export const applyRuntimeChange = (
   } else if (kind === 'health') {
     if (value) state.packages[id] = value;
     else delete state.packages[id];
+  } else if (kind === 'sync') {
+    if (value) state.sync[id] = value;
+    else delete state.sync[id];
+  } else if (kind === 'resourceHistory') {
+    if (!value) {
+      delete state.resources[id];
+      return;
+    }
+    const byTime = new Map<number, ResourceSample>();
+    for (const sample of value) byTime.set(sample.at, asHistory(sample));
+    // Samples observed during this launch replace restored ones.
+    for (const sample of state.resources[id] ?? [])
+      byTime.set(sample.at, sample);
+    const merged = [...byTime.values()].sort((a, b) => b.at - a.at);
+    const newest = merged[0]?.at ?? 0;
+    state.resources[id] = merged
+      .filter((sample) => sample.at > newest - resourceRetentionMs)
+      .slice(0, historyLimit);
   } else if (value) {
     const history = state.resources[id] ?? [];
     state.resources[id] = [
       value,
       ...history.filter(
-        (sample) => sample.at < value.at && sample.at > value.at - 86400000,
+        (sample) =>
+          sample.at < value.at && sample.at > value.at - resourceRetentionMs,
       ),
     ].slice(0, historyLimit);
-  } else delete state.resources[id];
+  } else if (state.resources[id]) {
+    state.resources[id] = state.resources[id].map(asHistory);
+  }
 };
 
 // A missing measurement must not turn a partial sum into a package total.

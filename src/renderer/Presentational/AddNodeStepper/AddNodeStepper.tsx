@@ -1,14 +1,11 @@
+import { useCallback, useEffect, useReducer, useState } from 'react';
 // This component could be made into a Generic "FullScreenStepper" component
 // Just make sure to always render each child so that children component state isn't cleard
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
 import { Message } from '../../Generics/redesign/Message/Message';
 import { useCreateNode } from './useCreateNode';
 
 import type { SystemRequirements } from '../../../common/systemRequirements';
-import type {
-  NodeLibrary,
-  NodePackageLibrary,
-} from '../../../main/state/nodeLibrary';
 import ContentWithSideArt from '../../Generics/redesign/ContentWithSideArt/ContentWithSideArt';
 import Stepper from '../../Generics/redesign/Stepper/Stepper';
 import electron from '../../electronGlobal';

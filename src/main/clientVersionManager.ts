@@ -2,19 +2,23 @@ import { assertPort, unwrapShellQuotes } from '../common/commandArgs';
 import type { PackageHealth } from '../common/health';
 import type Node from '../common/node';
 import { type NodePackage, NodeStatus } from '../common/node';
-import type { ConfigValuesMap } from '../common/nodeConfig';
+import {
+  type ConfigValuesMap,
+  getConfigString,
+  getNetwork,
+} from '../common/nodeConfig';
 import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../common/nodeSpec';
-import { networks } from './health/rpc';
-import { subscribeRuntime } from './health/runtime';
-import { areNodeStartsBlocked } from './nodeOperations';
 import {
   EXECUTION_NETWORK_ALIAS,
   applyPrivateNetworkConfig,
   getPrivateNetworkForNode,
-} from './podman/networkPolicy';
+} from './containers/networkPolicy';
+import { networks } from './health/rpc';
+import { subscribeRuntime } from './health/runtime';
+import { areNodeStartsBlocked } from './nodeOperations';
 
 type Candidate = {
   serviceId: string;
@@ -79,20 +83,26 @@ export const validatePair = (
 export const validateUpgrade = (
   pkg: NodePackage,
   proposed: Node,
-  lookup: (id: string) => Node,
+  lookup: (id: string) => Node | undefined,
 ) => {
+  // An update changes a client's version, never which client it is.
+  if (lookup(proposed.id)?.spec.specId !== proposed.spec.specId)
+    throw new Error('The client pair has changed.');
   const resolve = (id: string) => (id === proposed.id ? proposed : lookup(id));
   const services = pkg.services.map(({ serviceId, node }) => {
     const current = resolve(node.id);
-    if (!current || current.spec.specId !== node.spec.specId)
-      throw new Error('The client pair has changed.');
+    if (!current) throw new Error('The client pair has changed.');
     return {
       serviceId,
       spec: current.spec,
       initialConfigValues: current.config.configValuesMap,
     };
   });
-  validatePair(pkg.spec, services, pkg.config.configValuesMap.network);
+  validatePair(
+    pkg.spec,
+    services,
+    getConfigString(pkg.config.configValuesMap, 'network'),
+  );
   const consensus = resolve(
     pkg.services.find((s) => s.serviceId === 'consensusClient').node.id,
   );
@@ -104,10 +114,12 @@ export const validateUpgrade = (
     el.config.configValuesMap.enginePort ||
       el.spec.configTranslation?.enginePort?.defaultValue,
   );
-  const endpoint = applyPrivateNetworkConfig(
-    consensus,
-    network,
-  ).executionEndpoint;
+  const endpoint = getConfigString(
+    applyPrivateNetworkConfig(consensus, network),
+    'executionEndpoint',
+  );
+  if (!endpoint)
+    throw new Error('The client pair needs a private Engine API connection.');
   const url = new URL(unwrapShellQuotes(endpoint));
   if (
     url.hostname !== EXECUTION_NETWORK_ALIAS ||
@@ -127,7 +139,7 @@ export const pairConnected = (
   after: number,
   now: number,
 ) => {
-  const network = pkg.config.configValuesMap.network ?? 'Mainnet';
+  const network = getNetwork(pkg.config.configValuesMap);
   if (
     !networks.has(network) ||
     snapshot.packageId !== pkg.id ||
@@ -161,26 +173,44 @@ export const pairConnected = (
   });
 };
 
+/** How long an update waits for the pair check before checking later. */
+export const UPGRADE_CHECK_WAIT_MS = 3 * 60 * 1000;
+
+/**
+ * Waits for an updated client pair to connect. Resolves 'verified' when it
+ * does, or 'pending' when the pair is still running but hasn't answered yet,
+ * as opening a large database can take longer than this wait. Rejects only on
+ * a definite failure: a client stopped, or the clients disagree on the
+ * network.
+ */
 export const verifyUpgrade = (pkg: NodePackage, after: number) =>
-  new Promise<void>((resolve, reject) => {
-    const finish = (error?: string) => {
+  new Promise<'verified' | 'pending'>((resolve, reject) => {
+    const finish = (result: 'verified' | 'pending' | Error) => {
       clearInterval(timer);
       unsubscribe();
-      if (error) reject(new Error(error));
-      else resolve();
+      if (result instanceof Error) reject(result);
+      else resolve(result);
     };
     const timer = setInterval(() => {
-      if (areNodeStartsBlocked() || Date.now() - after >= 60000)
-        finish(
-          'Could not verify the updated client pair. Check both clients and retry the update.',
-        );
+      if (areNodeStartsBlocked())
+        finish(new Error('KindNode is stopping its nodes.'));
+      else if (Date.now() - after >= UPGRADE_CHECK_WAIT_MS) finish('pending');
     }, 1000);
     const unsubscribe = subscribeRuntime((change) => {
       if (change.kind !== 'health' || change.id !== pkg.id || !change.value)
         return;
       const snapshot = change.value;
+      const stopped =
+        snapshot.observedAt >= after &&
+        Object.values(snapshot.clients).some((client) =>
+          [NodeStatus.errorRunning, NodeStatus.errorStarting].includes(
+            client.containerStatus,
+          ),
+        );
       if (snapshot.issues.includes('networkMismatch'))
-        finish('Updated clients disagree on the Ethereum network.');
-      else if (pairConnected(pkg, snapshot, after, Date.now())) finish();
+        finish(new Error('the clients disagree on the Ethereum network'));
+      else if (stopped) finish(new Error('a client stopped unexpectedly'));
+      else if (pairConnected(pkg, snapshot, after, Date.now()))
+        finish('verified');
     });
   });

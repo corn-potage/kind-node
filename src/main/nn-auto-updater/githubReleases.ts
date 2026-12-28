@@ -11,7 +11,7 @@ import {
   findPackageManager,
   findPackageType,
 } from './findPackageManager';
-import type { AppUpdaterEvents } from './main';
+import type { AppUpdaterEvents } from './types';
 
 const repo = 'corn-potage/kind-node';
 

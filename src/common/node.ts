@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { ConfigValuesMap } from './nodeConfig';
+import { type ConfigValuesMap, getConfigString } from './nodeConfig';
 import type {
   ExecutionTypes,
   NodePackageSpecification,
@@ -62,6 +62,41 @@ export type MetricData = {
   y: number;
 };
 export type MetricMap = Record<string, MetricData>;
+/** A container image a client ran, by ID so a moved tag can't change it. */
+export type ImageRecord = {
+  reference: string;
+  id: string;
+  /** The client version, from the image labels or tag, if known. */
+  version?: string;
+};
+
+/**
+ * A change of client version, kept on the client's record until the new
+ * version passes its health checks. `from` is what KindNode restores if the
+ * new version fails and the old one can safely open the data.
+ */
+export type ClientUpgrade = {
+  from: Partial<ImageRecord> & {
+    specVersion: string;
+    /** The previous spec and settings, for updates that changed them. */
+    spec?: NodeSpecification;
+    configValuesMap?: ConfigValuesMap;
+  };
+  to: Partial<ImageRecord> & { specVersion: string };
+  startedAtMs: number;
+  /**
+   * The new version was started with the data mounted, so it may have
+   * changed the data. Saved before the container starts.
+   */
+  ran: boolean;
+  /** An intervening, unverified image may have migrated the database. */
+  rollbackBlocked?: boolean;
+  /** Set when the new version failed and needs the person's attention. */
+  failure?: { message: string; timestampMs: number };
+  /** When the person was told the checks are taking long. */
+  noticeTimestampMs?: number;
+};
+
 /**
  * @property processIds is either containerIds or childProcessIds
  */
@@ -83,6 +118,17 @@ export type NodeRuntime = {
   networkPolicyRestartPending?: boolean;
   /** A stopped client's new configuration still needs a live pair check. */
   pendingHealthCheck?: boolean;
+  /** The image of the client's last start. */
+  image?: ImageRecord;
+  /** The newest client version known to have opened this node's data. */
+  dataVersion?: string;
+  /**
+   * Run this image ID instead of the spec's tag, after going back to a
+   * previous version. Cleared when the client is updated again.
+   */
+  pinnedImageId?: string;
+  /** A version change waiting for the new version to pass its checks. */
+  upgrade?: ClientUpgrade;
   usage: {
     diskGBs: MetricData[] | [];
     memoryBytes: MetricData[] | [];
@@ -113,13 +159,26 @@ export type UserNodes = {
   nodes: NodeMap;
   nodeIds: string[];
 };
+/**
+ * A client of a node package, by reference. The client's record lives in
+ * the user's nodes (`userNodes`), which is the only source of its current
+ * state; resolve it with the selectors in `nodeSelectors.ts`. The reference
+ * keeps the `node.id` shape older versions read.
+ */
+/** Pairs a client spec and its first settings with a package service. */
+export type AddNodePackageNodeService = {
+  serviceId: string;
+  serviceName: string;
+  spec: NodeSpecification;
+  initialConfigValues?: ConfigValuesMap;
+};
+
 export type NodeService = {
   serviceId: string;
   serviceName: string;
-  node: Node;
+  node: { id: NodeId };
 };
 export type NodePackage = {
-  nodes: Node[];
   id: NodeId;
   services: NodeService[];
   spec: NodePackageSpecification;
@@ -239,7 +298,6 @@ export const createNodePackage = (input: {
   }
 
   const nodePackage: NodePackage = {
-    nodes: [],
     id: input.id ?? uuidv4(),
     spec: input.spec,
     services: [],
@@ -287,8 +345,8 @@ export const getImageTag = (
   const imageNameEndsWithTagRegex = /:\S+$/;
   if (imageNameEndsWithTagRegex.test(imageName)) {
     imageTag = '';
-  } else if (node.config.configValuesMap?.serviceVersion) {
-    imageTag = node.config.configValuesMap?.serviceVersion;
+  } else if (getConfigString(node.config.configValuesMap, 'serviceVersion')) {
+    imageTag = getConfigString(node.config.configValuesMap, 'serviceVersion');
   } else if (defaultImageTag) {
     // defaultImageTag is set in node.spec.execution
     imageTag = defaultImageTag;

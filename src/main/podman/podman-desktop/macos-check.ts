@@ -1,8 +1,8 @@
+import * as os from 'node:os';
 /**
  * Based from macos-check in podman-desktop repo src/extensions/podman/
  */
-import * as os from 'node:os';
-import type { FailSystemRequirements } from '../../minSystemRequirement';
+import type { FailSystemRequirements } from '../../../common/system';
 
 import logger from '../../logger';
 import darwinToMacOsVersion from '../../util/macos-release';

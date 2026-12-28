@@ -1,12 +1,14 @@
 import { app, nativeTheme } from 'electron';
+import type { Settings, ThemeSetting } from '../../common/settings';
 import { getArch } from '../arch';
-import { sendMessageOnThemeChange } from '../docker/messageFrontEnd';
 import logger from '../logger';
+import { CHANNELS, send } from '../messenger';
 import { getPlatform, isLinux } from '../platform';
 
-import { setAllowPrerelease } from '../updater';
 import { setOpenAtLoginLinux } from '../util/linuxAutostartFile';
 import store from './store';
+
+const sendMessageOnThemeChange = () => send(CHANNELS.theme);
 
 // export type Settings = Record<string, string | object | boolean>;
 export const SETTINGS_KEY = 'settings';
@@ -23,21 +25,6 @@ const APP_IS_OPEN_ON_STARTUP = 'appIsOpenOnStartup';
 const APP_IS_NOTIFICATIONS_ENABLED = 'appIsNotificationsEnabled';
 const APP_IS_PRE_RELEASE_UPDATES_ENABLED = 'appIsPreReleaseUpdatesEnabled';
 export const APP_IS_DEVELOPER_MODE_ENABLED = 'appIsDeveloperModeEnabled';
-
-export type ThemeSetting = 'light' | 'dark' | 'auto';
-export type Settings = {
-  [OS_PLATFORM_KEY]?: string;
-  [OS_ARCHITECTURE]?: string;
-  [OS_LANGUAGE_KEY]?: string;
-  [OS_COUNTRY_KEY]?: string;
-  [APP_LANGUAGE_KEY]?: string;
-  [OS_IS_DARK_MODE_KEY]?: boolean;
-  [APP_THEME_SETTING]?: ThemeSetting;
-  [APP_IS_OPEN_ON_STARTUP]?: boolean;
-  [APP_IS_NOTIFICATIONS_ENABLED]?: boolean;
-  [APP_IS_PRE_RELEASE_UPDATES_ENABLED]?: boolean;
-  [APP_IS_DEVELOPER_MODE_ENABLED]?: boolean;
-};
 
 /**
  * Called on app launch.
@@ -57,13 +44,15 @@ const initialize = () => {
 };
 initialize();
 
+/** A saved preference flag. Unset reads as false. */
+const readFlag = (key: string): boolean =>
+  store.get(`${SETTINGS_KEY}.${key}`) === true;
+
 export const getSetHasSeenSplashscreen = (hasSeen?: boolean): boolean => {
   if (hasSeen !== undefined) {
     store.set(`${SETTINGS_KEY}.${APP_HAS_SEEN_SPLASHSCREEN_KEY}`, hasSeen);
   }
-  const savedHasSeenValue: boolean = store.get(
-    `${SETTINGS_KEY}.${APP_HAS_SEEN_SPLASHSCREEN_KEY}`,
-  );
+  const savedHasSeenValue = readFlag(APP_HAS_SEEN_SPLASHSCREEN_KEY);
   return savedHasSeenValue;
 };
 
@@ -71,9 +60,7 @@ export const getSetHasSeenAlphaModal = (hasSeen?: boolean): boolean => {
   if (hasSeen !== undefined) {
     store.set(`${SETTINGS_KEY}.${APP_HAS_SEEN_ALPHA_MODAL}`, hasSeen);
   }
-  const savedHasSeenValue: boolean = store.get(
-    `${SETTINGS_KEY}.${APP_HAS_SEEN_ALPHA_MODAL}`,
-  );
+  const savedHasSeenValue = readFlag(APP_HAS_SEEN_ALPHA_MODAL);
   return savedHasSeenValue;
 };
 
@@ -149,9 +136,7 @@ export const getSetIsNotificationsEnabled = (
       isNotificationsEnabled,
     );
   }
-  const savedIsNotificationsEnable: boolean = store.get(
-    `${SETTINGS_KEY}.${APP_IS_NOTIFICATIONS_ENABLED}`,
-  );
+  const savedIsNotificationsEnable = readFlag(APP_IS_NOTIFICATIONS_ENABLED);
   return savedIsNotificationsEnable;
 };
 
@@ -166,10 +151,9 @@ export const getSetIsPreReleaseUpdatesEnabled = (
       `${SETTINGS_KEY}.${APP_IS_PRE_RELEASE_UPDATES_ENABLED}`,
       isPreReleaseUpdatesEnabled,
     );
-    setAllowPrerelease(isPreReleaseUpdatesEnabled);
   }
-  const savedIsPreReleaseUpdatesEnabled: boolean = store.get(
-    `${SETTINGS_KEY}.${APP_IS_PRE_RELEASE_UPDATES_ENABLED}`,
+  const savedIsPreReleaseUpdatesEnabled = readFlag(
+    APP_IS_PRE_RELEASE_UPDATES_ENABLED,
   );
   return savedIsPreReleaseUpdatesEnabled;
 };
@@ -184,24 +168,13 @@ export const getSetIsDeveloperModeEnabled = (
       isDeveloperModeEnabled,
     );
   }
-  const savedIsDeveloperModeEnabled: boolean = store.get(
-    `${SETTINGS_KEY}.${APP_IS_DEVELOPER_MODE_ENABLED}`,
-  );
+  const savedIsDeveloperModeEnabled = readFlag(APP_IS_DEVELOPER_MODE_ENABLED);
   return savedIsDeveloperModeEnabled;
 };
 
 // listen to OS theme updates
 nativeTheme.on('updated', () => {
-  console.log("nativeTheme.on('updated')");
   const settings = getSettings();
-
-  // bug: nativeTheme.shouldUseDarkColors stays true when OS theme changes to light and
-  // NN is set to dark mode
-  console.log(
-    'nativeTheme shouldUseDarkColors vs settings.osIsDarkMode',
-    nativeTheme.shouldUseDarkColors,
-    settings.osIsDarkMode,
-  );
   // if the user theme setting is 'auto', notify the front end of the change
   if (settings.appThemeSetting === 'auto') {
     sendMessageOnThemeChange();

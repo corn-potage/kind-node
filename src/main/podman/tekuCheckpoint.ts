@@ -5,8 +5,8 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { app } from 'electron';
 import teku from '../../common/NodeSpecs/teku/teku-v1.0.0.json';
-import { assertContainerReference } from '../../common/commandArgs';
 import type Node from '../../common/node';
+import { getNetwork } from '../../common/nodeConfig';
 import type { DockerExecution } from '../../common/nodeSpec';
 import { networks } from '../health/rpc';
 import { subscribeRuntime } from '../health/runtime';
@@ -15,7 +15,6 @@ import { startupSignal } from '../nodeOperations';
 
 const maxBytes = 1024 * 1024 * 1024;
 const stateName = 'finalized.ssz';
-export const initialStateArg = `--initial-state=/kindnode-checkpoint/${stateName}`;
 
 // Teku gives URL downloads two minutes and can then fall back to genesis.
 // Stage the finalized SSZ instead. Only the bundled network endpoint may
@@ -23,7 +22,7 @@ export const initialStateArg = `--initial-state=/kindnode-checkpoint/${stateName
 export const prepareTekuCheckpoint = async (
   node: Node,
   args: string[],
-  run: (args: string[]) => Promise<string>,
+  recentLogs: (reference: string, lines: number) => Promise<string>,
 ) => {
   if (
     node.spec.specId !== teku.specId ||
@@ -31,7 +30,7 @@ export const prepareTekuCheckpoint = async (
       teku.execution.imageName
   )
     return;
-  const network = node.config.configValuesMap.network;
+  const network = getNetwork(node.config.configValuesMap);
   const preset =
     teku.configTranslation.network.uiControl.controlTranslations.find(
       (option) => option.value === network,
@@ -53,12 +52,7 @@ export const prepareTekuCheckpoint = async (
     // KindNode records initialization when the container launches, before
     // Teku has loaded its state. Retry the specific failed bootstrap too.
     if (!id) return;
-    const logs = await run([
-      'logs',
-      '--tail',
-      '150',
-      assertContainerReference(id),
-    ]).catch(() => '');
+    const logs = await recentLogs(id, 150).catch(() => '');
     // The later weak subjectivity error is on stderr. Podman returns
     // only stdout here, which carries the storage and download messages.
     if (

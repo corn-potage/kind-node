@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { totalDiskUsage } from '../../../common/health';
+import { currentSample, totalDiskUsage } from '../../../common/health';
 import { NodeStatus } from '../../../common/node';
+import { getNetwork } from '../../../common/nodeConfig';
 import Button from '../../Generics/redesign/Button/Button';
 import type { ClientProps, NodeAction } from '../../Generics/redesign/consts';
 import { getStatusObject } from '../../Generics/redesign/utils';
@@ -10,9 +11,12 @@ import electron from '../../electronGlobal';
 // import { useGetNodesQuery } from './state/nodeService';
 import { useAppDispatch, useAppSelector } from '../../state/hooks';
 import { setModalState } from '../../state/modal';
-import { selectSelectedNodePackage, selectUserNodes } from '../../state/node';
+import {
+  selectSelectedNodePackage,
+  selectSelectedPackageServices,
+} from '../../state/node';
 import { useGetIsPodmanRunningQuery } from '../../state/settingsService';
-import { syncHistory, syncKey } from '../../state/syncHistory';
+import { selectSyncMilestone, syncKey } from '../../state/syncHistory';
 import { logNodeActionError } from '../../utils';
 import ContentMultipleClients from '../ContentMultipleClients/ContentMultipleClients';
 import type { SingleNodeContent } from '../ContentSingleClient/ContentSingleClient';
@@ -29,7 +33,7 @@ const NodePackageScreen = () => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
-  const sUserNodes = useAppSelector(selectUserNodes);
+  const services = useAppSelector(selectSelectedPackageServices);
   const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
   const health = useAppSelector(
     (state) => state.runtime.packages[selectedNodePackage?.id],
@@ -38,6 +42,13 @@ const NodePackageScreen = () => {
     (state) => state.runtime.updates[selectedNodePackage?.id],
   );
   const resources = useAppSelector((state) => state.runtime.resources);
+  const history = useAppSelector((state) =>
+    selectSyncMilestone(
+      state,
+      selectedNodePackage?.id,
+      getNetwork(selectedNodePackage?.config?.configValuesMap),
+    ),
+  );
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
     pollingInterval: 15000,
   });
@@ -109,28 +120,25 @@ const NodePackageScreen = () => {
   }
 
   const { id, status, spec } = selectedNodePackage;
-  const network =
-    selectedNodePackage.config?.configValuesMap?.network ?? 'Mainnet';
-  const history = syncHistory(id, network);
+  const network = getNetwork(selectedNodePackage.config?.configValuesMap);
   const updating =
     update ||
-    selectedNodePackage.services.find(
-      ({ node }) => sUserNodes?.nodes[node.id]?.status === NodeStatus.updating,
-    )?.node.id;
+    services.find(({ record }) => record?.status === NodeStatus.updating)?.node
+      .id;
   const clients: ClientProps[] = [];
   const disk = totalDiskUsage(
     selectedNodePackage.services.map(
-      ({ node }) => resources[node.id]?.[0]?.disk,
+      ({ node }) => currentSample(resources[node.id])?.disk,
     ),
   );
   let cpu = 0;
   let memory = 0;
-  for (const service of selectedNodePackage.services) {
-    const node = sUserNodes?.nodes[service.node.id];
+  for (const service of services) {
+    const node = service.record;
     if (!node) continue;
     const client = health?.clients[node.id];
     const reading = client?.reading;
-    const sample = resources[node.id]?.[0];
+    const sample = currentSample(resources[node.id]);
     cpu += sample?.cpu ?? 0;
     memory += sample?.memory ?? 0;
     clients.push({

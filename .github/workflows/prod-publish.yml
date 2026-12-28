@@ -5,6 +5,14 @@ on:
     branches:
       - release/*
   workflow_dispatch:
+    inputs:
+      unsigned_macos:
+        description: Attach unsigned macOS builds to an existing draft with Ubuntu installers
+        type: boolean
+        default: false
+
+env:
+  UNSIGNED_MACOS: ${{ inputs.unsigned_macos || endsWith(github.ref_name, '-unsigned-macos') }}
 
 concurrency:
   group: production-publish
@@ -47,7 +55,7 @@ jobs:
         run: |
           npm ci
 
-      - if: ${{ matrix.os == 'macos-latest' }}
+      - if: runner.os == 'macOS' && env.UNSIGNED_MACOS != 'true'
         name: Import Certs
         uses: apple-actions/import-codesign-certs@v3
         with:
@@ -56,6 +64,7 @@ jobs:
 
       - name: Build installers
         env:
+          NO_CODE_SIGNING: ${{ env.UNSIGNED_MACOS }}
           # macOS code signing and notarization
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
@@ -112,12 +121,20 @@ jobs:
           count=$(jq length <<< "$drafts")
           if [[ "$count" == 1 ]]; then
             release=$(jq -c '.[0]' <<< "$drafts")
-          elif [[ "$count" == 0 && $(jq length <<< "$releases") == 0 ]]; then
+          elif [[ "$UNSIGNED_MACOS" != true && "$count" == 0 && $(jq length <<< "$releases") == 0 ]]; then
             release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$tag" -f name="$tag" -f target_commitish="$GITHUB_SHA" \
               -F draft=true -F prerelease=true -F generate_release_notes=true)
           else
             echo "Cannot identify a single macOS/Linux draft for $tag." >&2
+            exit 1
+          fi
+
+          if [[ "$UNSIGNED_MACOS" == true ]] && ! jq -e --arg version "${tag#v}" '
+            [.assets[] | select(.state == "uploaded") | .name] |
+            (index("kind-node_\($version)_amd64.deb") != null and
+             index("kind-node_\($version)_arm64.deb") != null)' <<< "$release" >/dev/null; then
+            echo "The $tag draft must already contain both Ubuntu installers." >&2
             exit 1
           fi
 

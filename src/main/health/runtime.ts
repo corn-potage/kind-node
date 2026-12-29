@@ -15,5 +15,11 @@ export const subscribeRuntime = (listener: (change: RuntimeChange) => void) => {
 };
 export const publish = (change: RuntimeChange) => {
   applyRuntimeChange(runtime, change);
-  for (const listener of listeners) listener(change);
+  for (const listener of listeners) {
+    try {
+      listener(change);
+    } catch (error) {
+      console.error('Runtime subscriber failed', error);
+    }
+  }
 };

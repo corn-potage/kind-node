@@ -12,6 +12,7 @@ vi.mock('../../main/logger', () => ({
 }));
 vi.mock('../../main/podman/podman-desktop/podman-cli', () => ({
   execPromise: vi.fn(),
+  getPodmanCli: () => 'podman',
 }));
 vi.mock('../../main/podman/podman-desktop/util', () => ({
   isMac: vi.fn(),
@@ -33,6 +34,11 @@ beforeEach(() => {
 test('uses KindNode’s root connection even when another one is the default', async () => {
   vi.mocked(execPromise).mockResolvedValue(JSON.stringify(connections));
   await refreshKindNodeConnection();
+  expect(execPromise).toHaveBeenCalledWith(
+    'podman',
+    ['system', 'connection', 'list', '--format', 'json'],
+    expect.objectContaining({ shell: false }),
+  );
   expect(getKindNodeConnectionEnv()).toEqual({
     CONTAINER_CONNECTION: 'kindnode-machine-root',
   });

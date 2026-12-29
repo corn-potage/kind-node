@@ -23,14 +23,16 @@ export const httpGet = (
         request = https.request(url, (response: http.IncomingMessage) => {
           // follow github release redirects
           if (response.statusCode === 302 && response.headers.location) {
-            resolve(httpGet(response.headers.location, options));
+            response.resume();
+            return resolve(httpGet(response.headers.location, options));
           }
           resolve(response);
         });
       } else {
         request = http.request(url, (response: http.IncomingMessage) => {
           if (response.statusCode === 302 && response.headers.location) {
-            resolve(httpGet(response.headers.location, options));
+            response.resume();
+            return resolve(httpGet(response.headers.location, options));
           }
           resolve(response);
         });
@@ -46,6 +48,7 @@ export const httpGet = (
       );
       request.on('error', (err) => {
         logger.error('https request: ', err);
+        reject(err);
       });
       request.end();
     } catch (err) {

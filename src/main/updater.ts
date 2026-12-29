@@ -1,4 +1,3 @@
-import sleep from 'await-sleep';
 import { type BrowserWindow, app, dialog } from 'electron';
 import { autoUpdateLogger } from './logger';
 
@@ -13,7 +12,13 @@ const t = i18nMain.getFixedT(null, 'updater');
 
 const logger = autoUpdateLogger;
 
-const initUpdateHandlers = (browserWindow: BrowserWindow) => {
+let browserWindow: BrowserWindow | undefined;
+let initialized = false;
+const showUpdateDialog = (options: Electron.MessageBoxOptions) =>
+  browserWindow && !browserWindow.isDestroyed()
+    ? dialog.showMessageBox(browserWindow, options)
+    : dialog.showMessageBox(options);
+const initUpdateHandlers = () => {
   autoUpdater.on('error', (error) => {
     logger.error('autoUpdater:::::::::error', error);
   });
@@ -32,7 +37,7 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
   autoUpdater.on('update-not-available', () => {
     logger.info('autoUpdater:::::::::update-not-available');
     if (notifyUserIfNoUpdateAvailable) {
-      dialog.showMessageBox(browserWindow, {
+      showUpdateDialog({
         type: 'info',
         title: t('NoUpdateAvailable'),
         message: t('NoUpdateAvailable'),
@@ -46,13 +51,12 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
     logger.info('Calling autoUpdater.quitAndInstall()');
     try {
       const newVersion = args.length > 2 ? args[2] : 'latest version';
-      dialog
-        .showMessageBox(browserWindow, {
-          type: 'info',
-          title: t('UpdateAvailable'),
-          message: `${t('UpdateKindNode')} ${newVersion}.`,
-          buttons: [t('Yes'), t('No')],
-        })
+      showUpdateDialog({
+        type: 'info',
+        title: t('UpdateAvailable'),
+        message: `${t('UpdateKindNode')} ${newVersion}.`,
+        buttons: [t('Yes'), t('No')],
+      })
         .then(async (buttonIndex) => {
           if (buttonIndex.response === 0) {
             logger.info('update accepted by user. quit and install.');
@@ -88,20 +92,6 @@ const initUpdateHandlers = (browserWindow: BrowserWindow) => {
   });
 };
 
-// export const initialize = (mainWindow: BrowserWindow) => {
-//   // autoUpdater.logger = autoUpdateLogger;
-//   // autoUpdater.autoDownload = false;
-//   // autoUpdater.autoInstallOnAppQuit = false;
-//   const isPreReleaseUpdatesEnabled = getSetIsPreReleaseUpdatesEnabled();
-//   logger.info(`isPreReleaseUpdatesEnabled: ${isPreReleaseUpdatesEnabled}`);
-//   // const server = 'https://github.com/corn-potage/kind-node/releases/latest'
-//   // const url = `${server}/update/${process.platform}/${app.getVersion()}`
-//   // autoUpdater.setFeedURL({ url });
-//   // autoUpdater.allowPrerelease = isPreReleaseUpdatesEnabled;
-//   notifyUserIfNoUpdateAvailable = false;
-//   initUpdateHandlers(mainWindow);
-// };
-
 export const checkForUpdates = (notifyIfNoUpdateAvailable: boolean) => {
   logger.info(`updater.checkForUpdates set to: ${notifyIfNoUpdateAvailable}`);
   notifyUserIfNoUpdateAvailable = notifyIfNoUpdateAvailable;
@@ -111,6 +101,10 @@ export const checkForUpdates = (notifyIfNoUpdateAvailable: boolean) => {
 };
 
 export const initialize = (mainWindow: BrowserWindow) => {
+  browserWindow = mainWindow;
+  if (initialized) return;
+  initialized = true;
+  initUpdateHandlers();
   logger.info('initialize updater');
   const host = 'https://update.electronjs.org';
   const publicRepo = 'corn-potage/kind-node';
@@ -119,5 +113,4 @@ export const initialize = (mainWindow: BrowserWindow) => {
   logger.info(`electron.autoUpdater feedUrl set to ${feedUrl}`);
   autoUpdater.setFeedURL({ url: feedUrl });
   notifyUserIfNoUpdateAvailable = false;
-  initUpdateHandlers(mainWindow);
 };

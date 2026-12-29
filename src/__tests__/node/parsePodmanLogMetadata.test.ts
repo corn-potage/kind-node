@@ -136,3 +136,20 @@ describe('Parsing log string testing', () => {
     });
   });
 });
+
+it.each(['2024-01-02T03:04:05.123Z', '2024-01-02T12:04:05.123+09:00'])(
+  'recognizes the entire Podman timestamp %s',
+  (stamp) => {
+    const parsed = parsePodmanLogMetadata(`${stamp} progress`, 'client');
+    expect(parsed.message).toBe('progress');
+    expect(parsed.timestamp).toBeGreaterThan(0);
+  },
+);
+
+it('strips terminal colors from Nethermind logs', () => {
+  const log = parsePodmanLogMetadata(
+    '2024-01-02T03:04:05Z \x1b[96mSnap\x1b[97m State Ranges',
+    'nethermind',
+  );
+  expect(log.message).toBe('Snap State Ranges');
+});

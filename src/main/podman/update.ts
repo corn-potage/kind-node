@@ -1,47 +1,53 @@
-import type { PodmanActionResult } from '../../common/ipc';
-import { NodeStoppedBy } from '../../common/node';
+import { lt } from 'semver';
+import {
+  type PodmanActionResult,
+  podmanActionSucceeded,
+} from '../../common/ipc';
 import logger from '../logger';
 import {
+  areNodeStartsBlocked,
+  withRuntimeMaintenance,
+} from '../nodeOperations';
+import {
   restartNodePackagesNotStoppedByUser,
-  stopAllNodePackages,
+  restartStandaloneClientsStoppedByShutdown,
+  stopClientsForShutdown,
 } from '../nodePackageManager';
-import { isMac, isWindows } from '../platform';
 import install, {
   PODMAN_MIN_VERSION,
   getInstalledPodmanVersion,
 } from './install/install';
-import { removeKindNodeMachine } from './machine';
+import { stopMachineIfCreated } from './machine';
 
-/**
- * Stops all nodes, downloads and installs new podman version,
- * restarts all the nodes that were previously running prior to the update.
- * todo: send messages to the front-end updating the status of the update
- */
+const stopClients = async (interrupted: () => boolean) => {
+  if (!(await stopClientsForShutdown()))
+    throw new Error(
+      'Some clients could not be stopped. Podman was left unchanged.',
+    );
+  if (interrupted()) throw new Error('Podman maintenance interrupted.');
+};
+export const stopPodmanFromTray = () =>
+  withRuntimeMaintenance(async (interrupted) => {
+    await stopClients(interrupted);
+    if (!(await stopMachineIfCreated()))
+      throw new Error('Unable to stop the Podman machine.');
+  }).catch((error) => logger.error('Could not stop Podman', error));
+
 export const updatePodman = async (): Promise<PodmanActionResult> => {
-  logger.info('updatePodman...');
-
-  // Stop nodes
-  await stopAllNodePackages(NodeStoppedBy.podmanUpdate);
-  logger.info('updatePodman: all node packages stopped');
-
-  // Stop and remove any podman machines (call uninstall?)
-  if (isMac() || isWindows()) {
-    logger.info('updatePodman: removing kind node podman machine');
-    await removeKindNodeMachine();
-    logger.info('updatePodman: kind node podman machine removed');
+  try {
+    const result = await withRuntimeMaintenance(async (interrupted) => {
+      await stopClients(interrupted);
+      // Never remove a machine during an in-place update.
+      return install();
+    });
+    if (podmanActionSucceeded(result) && !areNodeStartsBlocked()) {
+      await restartNodePackagesNotStoppedByUser();
+      await restartStandaloneClientsStoppedByShutdown();
+    }
+    return result;
+  } catch (error) {
+    return { error: String(error) };
   }
-
-  // Install (starts podman machine if needed)
-  logger.info('updatePodman: installing podman...');
-  const result = await install();
-  logger.info(
-    'updatePodman: installed podman. restarting stopped node packages',
-  );
-
-  // Restart nodes
-  await restartNodePackagesNotStoppedByUser();
-  logger.info('updatePodman: restarting stopped node packages');
-  return result;
 };
 
 /**
@@ -57,8 +63,8 @@ export const checkForPodmanUpdate = async () => {
     // return update (install) required
     return;
   }
-  if (installedPodmanVersion < PODMAN_MIN_VERSION) {
+  if (lt(installedPodmanVersion, PODMAN_MIN_VERSION)) {
     // return update required
-    updatePodman();
+    return updatePodman();
   }
 };

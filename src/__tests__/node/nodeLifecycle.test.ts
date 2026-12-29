@@ -44,6 +44,7 @@ import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
 import {
   applyNodeUpdate,
   getNodeUpdateForDisplay,
+  resetNodeConfig,
   startNode,
   stopNode,
   updateNodeSettings,
@@ -1344,6 +1345,35 @@ describe('saving settings', () => {
     nodes.set(node.id, node);
   };
 
+  test('reset respects locked states and preserves chain, storage and version', async () => {
+    await expect(resetNodeConfig('missing')).rejects.toThrow(
+      'no longer exists',
+    );
+    withSettings(NodeStatus.running);
+    await expect(resetNodeConfig('geth')).rejects.toThrow('Stop the node');
+    withSettings();
+    const node = nodes.get('geth');
+    Object.assign(node.config.configValuesMap, {
+      network: 'Hoodi',
+      chainId: '560048',
+      serviceVersion: 'v1',
+    });
+    Object.assign(node.spec.execution, {
+      input: { defaultConfig: { network: 'Mainnet', httpApis: ['eth'] } },
+    });
+    await resetNodeConfig('geth');
+    const values = nodes.get('geth').config.configValuesMap;
+    expect(values).toEqual({
+      network: 'Hoodi',
+      chainId: '560048',
+      serviceVersion: 'v1',
+      dataDir: '/data/geth',
+      httpApis: ['eth'],
+    });
+    expect(values.httpApis).not.toBe(
+      node.spec.execution.input.defaultConfig.httpApis,
+    );
+  });
   test('merge validated values onto the stored config by ID', async () => {
     withSettings();
     await updateNodeSettings('geth', {
@@ -1466,6 +1496,18 @@ test('a new version that fails to start goes back to the previous version', asyn
   expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
 });
 
+test('a failed pre-update stop releases the new journal entry', async () => {
+  createPackage(NodeStatus.running);
+  const client = nodes.get('geth');
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...client.spec,
+    version: '2.0.0',
+  });
+  vi.mocked(stopPodmanNode).mockRejectedValueOnce(new Error('VM offline'));
+  await expect(applyNodeUpdate('geth')).rejects.toThrow('before updating');
+  expect(getJournalEntries()).toEqual([]);
+  expect(nodes.get('geth').status).toBe(NodeStatus.errorStopping);
+});
 test('retrying a version that failed goes back to the image that worked', async () => {
   createPackage(NodeStatus.running);
   const node = nodes.get('geth') as Node;

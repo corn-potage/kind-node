@@ -3,6 +3,7 @@ import type Node from '../../common/node';
 import { type NodePackage, NodeStatus } from '../../common/node';
 import { getNetwork } from '../../common/nodeConfig';
 import { type Progress, cycleMs, evaluate } from './evaluate';
+import { createSnapSampler } from './nethermind';
 import { publicHeight, readClient } from './rpc';
 import { getRuntime, publish } from './runtime';
 
@@ -10,6 +11,7 @@ type Group = {
   key: string;
   controller: AbortController;
   progress: Map<string, Progress>;
+  snap: Map<string, ReturnType<typeof createSnapSampler>>;
   started: number;
   busy: boolean;
 };
@@ -119,6 +121,7 @@ export const createHealthMonitor = (
           key,
           controller: new AbortController(),
           progress: new Map(),
+          snap: new Map(),
           started: Date.now(),
           busy: false,
         };
@@ -139,7 +142,19 @@ export const createHealthMonitor = (
                 containerStatus === NodeStatus.running
                   ? await sampleClient(node)
                   : undefined;
+              let snap: number | undefined;
+              const containerId = node?.runtime.processIds?.[0];
+              if (
+                containerId &&
+                reading?.syncing &&
+                node.spec.specId === 'nethermind'
+              ) {
+                const sample = current.snap.get(nodeId) ?? createSnapSampler();
+                current.snap.set(nodeId, sample);
+                snap = sample(containerId, Date.now());
+              }
               return {
+                snap,
                 nodeId,
                 serviceId,
                 containerStatus,

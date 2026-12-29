@@ -1,13 +1,10 @@
-import EventEmitter from 'node:events';
 import { type AutoUpdater, autoUpdater as _autoUpdater } from 'electron';
 import { TypedEmitter } from 'tiny-typed-emitter';
 
 import { isLinux } from '../platform';
-import { findPackageManager } from './findPackageManager';
+
 import * as githubReleases from './githubReleases';
 import type { AppUpdaterEvents } from './types';
-
-findPackageManager();
 
 let numTimeCalledConstructor = 0;
 
@@ -16,7 +13,6 @@ export class nnAutoUpdater
   implements AutoUpdater
 {
   private readonly nativeUpdater: AutoUpdater = _autoUpdater;
-  private customUpdater: AutoUpdater | null = null;
 
   constructor() {
     console.log('nnAutoUpdater constructor');
@@ -25,6 +21,20 @@ export class nnAutoUpdater
       throw new Error('nnAutoUpdater constructor called more than once!');
     }
     super();
+    if (!isLinux()) {
+      const native: NodeJS.EventEmitter = this.nativeUpdater;
+      for (const name of [
+        'error',
+        'checking-for-update',
+        'update-available',
+        'update-not-available',
+        'update-downloaded',
+      ] as const) {
+        native.on(name, (...args: unknown[]) =>
+          this.emitCallback(name, ...args),
+        );
+      }
+    }
   }
 
   emitCallback(e: any, ...args: any[]): void {

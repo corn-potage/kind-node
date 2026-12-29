@@ -192,11 +192,11 @@ export const verifyUpgrade = (pkg: NodePackage, after: number) =>
       else resolve(result);
     };
     const timer = setInterval(() => {
-      if (areNodeStartsBlocked())
-        finish(new Error('KindNode is stopping its nodes.'));
+      if (areNodeStartsBlocked()) finish('pending');
       else if (Date.now() - after >= UPGRADE_CHECK_WAIT_MS) finish('pending');
     }, 1000);
     const unsubscribe = subscribeRuntime((change) => {
+      if (areNodeStartsBlocked()) return finish('pending');
       if (change.kind !== 'health' || change.id !== pkg.id || !change.value)
         return;
       const snapshot = change.value;

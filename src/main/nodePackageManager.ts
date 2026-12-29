@@ -46,6 +46,7 @@ import {
   notifyOperationFailed,
   prepareNodeForRemoval,
   removeLegacyRunningContainers,
+  removeNode,
   startNode,
   startNodeUnlocked,
   stopNodeUnlocked,
@@ -678,29 +679,45 @@ export const getBulkRemovalPlan = async (): Promise<BulkRemovalPlan> => {
       storagePaths: records.map(({ runtime }) => runtime.dataDir),
     });
   }
+  for (const node of getStandaloneNodes()) {
+    await assertOwnedStorageCanBeDeleted(node);
+    plan.push({ nodeId: node.id, storagePaths: [node.runtime.dataDir] });
+  }
   return plan;
 };
 
 export const removeAllNodePackages = async (plan: BulkRemovalPlan) => {
-  const nodePackages = nodePackageStore.getNodePackages();
-  const planById = new Map(plan.map((entry) => [entry.nodeId, entry]));
   if (
-    planById.size !== nodePackages.length ||
-    nodePackages.some(({ id }) => !planById.has(id))
-  ) {
+    plan.length !==
+    nodePackageStore.getNodePackages().length + getStandaloneNodes().length
+  )
     throw new Error(
       'The installed nodes changed. Review their storage paths and try again.',
     );
-  }
-
-  for (const nodePackage of nodePackages) {
-    assertExpectedStoragePaths(
-      [nodePackage, ...getPackageServiceNodes(nodePackage)],
-      planById.get(nodePackage.id)?.storagePaths,
+  const current = await getBulkRemovalPlan();
+  const confirmed = new Map(
+    plan.map((entry) => [entry.nodeId, entry.storagePaths]),
+  );
+  if (
+    confirmed.size !== plan.length ||
+    current.length !== plan.length ||
+    current.some(({ nodeId, storagePaths }) => {
+      const paths = confirmed.get(nodeId);
+      return (
+        !paths ||
+        paths.length !== storagePaths.length ||
+        storagePaths.some((path) => !paths.includes(path))
+      );
+    })
+  )
+    throw new Error(
+      'The installed nodes changed. Review their storage paths and try again.',
     );
-  }
-  for (const { nodeId, storagePaths } of plan) {
-    await removeNodePackage(nodeId, {
+  for (const { nodeId, storagePaths } of current) {
+    const remove = nodePackageStore.getNodePackage(nodeId)
+      ? removeNodePackage
+      : removeNode;
+    await remove(nodeId, {
       isDeleteStorage: true,
       expectedStoragePaths: storagePaths,
     });
@@ -764,7 +781,7 @@ export const stopAllNodePackages = async (
   return results.every(({ status }) => status === 'fulfilled');
 };
 
-const getStandaloneContainerNodes = () => {
+const getStandaloneNodes = () => {
   const packageServiceIds = new Set(
     nodePackageStore
       .getNodePackages()
@@ -772,10 +789,11 @@ const getStandaloneContainerNodes = () => {
   );
   return nodeStore
     .getNodes()
-    .filter(
-      (node) => node && isDockerNode(node) && !packageServiceIds.has(node.id),
-    );
+    .filter((node) => node && !packageServiceIds.has(node.id));
 };
+
+const getStandaloneContainerNodes = () =>
+  getStandaloneNodes().filter(isDockerNode);
 
 export const stopClientsForShutdown = async (onSettled?: () => void) => {
   const [packagesStopped, standaloneResults] = await Promise.all([

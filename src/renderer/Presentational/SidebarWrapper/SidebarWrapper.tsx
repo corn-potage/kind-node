@@ -59,10 +59,7 @@ export const SidebarWrapper = forwardRef<HTMLDivElement>((_, ref) => {
   const [platform, setPlatform] = useState<string>('');
   // default to docker is running while data is being fetched, so
   //  the user isn't falsely warned
-  let isPodmanRunning = true;
-  if (qIsPodmanRunning && !qIsPodmanRunning.fetching) {
-    isPodmanRunning = qIsPodmanRunning.data;
-  }
+  const isPodmanRunning = qIsPodmanRunning.data ?? true;
 
   const onClickInstallPodman = async () => {
     dispatch(

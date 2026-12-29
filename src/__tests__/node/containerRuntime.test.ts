@@ -25,9 +25,6 @@ vi.mock('../../main/logger', () => ({
 vi.mock('../../main/containers/containerMonitoring', () => ({
   ensureContainerEventWatch: vi.fn(),
 }));
-vi.mock('../../main/containers/containerOwnership', () => ({
-  removeNodeContainers: vi.fn(),
-}));
 vi.mock('../../main/ports', () => ({
   assignPortsToNode: vi.fn(async (node: Node) => node),
 }));
@@ -67,6 +64,8 @@ const fakeRuntime = () => {
   const runs: ContainerSpec[] = [];
   const runtime = {
     displayName: 'Fake',
+    list: vi.fn(async (): Promise<{ id: string; names: string[] }[]> => []),
+    inspect: vi.fn(async () => ({ mounts: [] })),
     prepare: vi.fn(async () => true),
     imageExists: vi.fn(async () => false),
     pullImage: vi.fn(async () => {}),
@@ -124,18 +123,18 @@ test('reuses a local image found before the start', async () => {
   expect(runtime.pullImage).not.toHaveBeenCalled();
 });
 
-test('stops by name and falls back to the recorded container ID', async () => {
+test('only stops verified IDs and tolerates external removal', async () => {
   const { runtime } = fakeRuntime();
-  runtime.stop.mockRejectedValueOnce(new Error('no such container'));
-  const stopped = { ...node() };
-  stopped.runtime = { ...stopped.runtime, processIds: ['abc'] };
-  await stopNodeContainer(stopped);
-  expect(runtime.stop.mock.calls.map(([reference]) => reference)).toEqual([
-    'client-1',
-    'abc',
-  ]);
-  runtime.stop.mockRejectedValueOnce(new Error('no such container'));
-  await expect(stopNodeContainer(node())).rejects.toThrow('No containerIds');
+  const client = node();
+  client.runtime.processIds = ['abc'];
+  await stopNodeContainer(client);
+  expect(runtime.stop).not.toHaveBeenCalled();
+  runtime.list.mockResolvedValueOnce([{ id: 'other', names: ['client-1'] }]);
+  await expect(stopNodeContainer(client)).rejects.toThrow('ownership');
+  expect(runtime.stop).not.toHaveBeenCalled();
+  runtime.list.mockResolvedValueOnce([{ id: 'abc', names: ['renamed'] }]);
+  await stopNodeContainer(client);
+  expect(runtime.stop).toHaveBeenCalledWith('abc', { ignoreMissing: true });
 });
 
 test('run and init specs share mounts and ports but only run joins a network', () => {

@@ -1,3 +1,4 @@
+import { lt } from 'semver';
 import type { SelectControl, SelectTranslation } from '../nodeConfig.js';
 import type { DockerExecution, NodeSpecification } from '../nodeSpec.js';
 import { assert, compareObjects } from './util.js';
@@ -16,7 +17,7 @@ export const calcUserSpecDiff = (
 ): UserSpecDiff[] => {
   assert(oldSpec.specId === newSpec.specId, 'specId mismatch');
   assert(
-    oldSpec.version < newSpec.version,
+    lt(oldSpec.version, newSpec.version),
     'newSpec version is not greater than oldSpec version',
   );
 

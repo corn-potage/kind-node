@@ -51,7 +51,7 @@ const checkIfNotificationCanBeAdded = (
   notificationObject: NotificationProps,
 ) => {
   if (storedNotifications.length === 0) return true;
-  if (storedNotifications.length === 1000) return false;
+
   const currentTimestamp = Date.now();
   const existingNotificationIndex = storedNotifications.findIndex(
     (notification: StoredNotification) =>
@@ -91,7 +91,7 @@ export const addNotification = (
       timestamp: Date.now(),
     };
     notifications.unshift(newNotification);
-    store.set(NOTIFICATIONS_KEY, notifications);
+    store.set(NOTIFICATIONS_KEY, notifications.slice(0, 1000));
     if (getSetIsNotificationsEnabled()) {
       displayNotification(newNotification);
     }

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import {
   BrowserWindow,
   Menu,
@@ -17,12 +18,18 @@ import i18n from './i18nMain';
 import logger from './logger';
 import { isLinux, isMac, isWindows } from './platform';
 import { getPodmanDetails } from './podman/details.js';
-import { getKindNodeMachine, stopMachineIfCreated } from './podman/machine';
+import { getKindNodeMachine } from './podman/machine';
 import { openPodmanModal } from './podman/podman.js';
+import { stopPodmanFromTray } from './podman/update';
 import { USER_NODE_PACKAGES_KEY } from './state/nodePackages';
 import { getUserNodePackages } from './state/nodePackages';
 import { openNodePackageScreen } from './state/nodePackages.js';
 import store from './state/store';
+import {
+  SECURE_WEB_PREFERENCES,
+  hardenWindow,
+  isTraySender,
+} from './windowSecurity';
 
 // Can't import from main because of circular dependency
 let _getAssetPath: (...paths: string[]) => string;
@@ -203,7 +210,7 @@ const getPodmanMenuItem = async () => {
         // stop or start?
         if (status === 'Running' || status === 'Starting') {
           // stop
-          stopMachineIfCreated();
+          void stopPodmanFromTray();
         } else {
           openOrFocusWindow();
           openPodmanModal();
@@ -232,13 +239,18 @@ function createCustomTrayWindow() {
     resizable: false,
     transparent: true,
     webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: true,
+      ...SECURE_WEB_PREFERENCES,
+      partition: 'kindnode-tray',
+      preload: _getAssetPath('trayIndex.js'),
     },
     vibrancy: isMac() ? 'sidebar' : undefined,
   });
 
-  trayWindow.loadURL(`file://${_getAssetPath('trayIndex.html')}`);
+  hardenWindow(trayWindow);
+  const trayURL = pathToFileURL(_getAssetPath('trayIndex.html')).href;
+  const trusted = (event: Electron.IpcMainEvent) =>
+    isTraySender(event, trayWindow, trayURL);
+  void trayWindow.loadURL(trayURL);
 
   trayWindow.on('blur', () => {
     const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
@@ -257,6 +269,13 @@ function createCustomTrayWindow() {
   });
 
   ipcMain.on('adjust-height', (event, height) => {
+    if (
+      !trusted(event) ||
+      !Number.isSafeInteger(height) ||
+      height < 1 ||
+      height > 4096
+    )
+      return;
     const { nodePackageTrayMenu, isAlert } = getCustomNodePackageListMenu();
     if (trayWindow) {
       trayWindow.setSize(300, height);
@@ -264,16 +283,23 @@ function createCustomTrayWindow() {
   });
 
   ipcMain.on('node-package-click', (event, id) => {
+    if (
+      !trusted(event) ||
+      typeof id !== 'string' ||
+      !getUserNodePackages().nodeIds.includes(id)
+    )
+      return;
     openOrFocusWindow();
     openNodePackageScreen(id);
     logger.info(`clicked on node package with id ${id}`);
   });
 
   ipcMain.on('podman-click', async (event) => {
+    if (!trusted(event)) return;
     const { status } = await getCustomPodmanMenuItem();
     logger.info('clicked on podman machine');
-    if (status === 'Running' || status === 'Starting') {
-      stopMachineIfCreated();
+    if (status === 'isRunning') {
+      void stopPodmanFromTray();
     } else {
       openOrFocusWindow();
       openPodmanModal();
@@ -281,11 +307,13 @@ function createCustomTrayWindow() {
   });
 
   ipcMain.on('show-main-window', async (event) => {
+    if (!trusted(event)) return;
     logger.info('clicked on show-main-window');
     openOrFocusWindow();
   });
 
   ipcMain.on('quit-app', (event) => {
+    if (!trusted(event)) return;
     dialog
       .showMessageBox({
         type: 'question',

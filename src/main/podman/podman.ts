@@ -22,6 +22,9 @@ export const runCommand = async (args: string[], log?: boolean) => {
   }
   const data = await podmanExecPromise(getPodmanCli(), args, {
     shell: false,
+    ...(args[0] === 'logs'
+      ? { timeout: 10000, maxOutputBytes: 2 * 1024 * 1024 }
+      : {}),
   });
   if (log) {
     logger.info(`${redactCommand(display)} data: ${JSON.stringify(data)}`);

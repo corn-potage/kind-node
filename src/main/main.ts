@@ -245,6 +245,8 @@ app.on('before-quit', (e) => {
 setWindowOpener(createWindow);
 
 app.on('ready', () => {
+  ipc.initialize();
+  i18nMain.initialize();
   createWindow();
   initialize();
 });
@@ -264,7 +266,6 @@ app.once('will-quit', () => {
 // no blocking work
 const initialize = () => {
   logger.info('Initializing main process work...');
-  ipc.initialize();
   restoreSyncMilestones();
   app.once('will-quit', startHistoryRecording());
   const unsubscribe = subscribeRuntime((change) => {
@@ -282,7 +283,6 @@ const initialize = () => {
   processExit.registerExitHandler(requestFullQuit);
   monitor.initialize();
   cronJobs.initialize();
-  i18nMain.initialize();
   tray.initialize(getAssetPath);
   console.log('app locale: ', app.getLocale());
   console.log('app LocaleCountryCode: ', app.getLocaleCountryCode());

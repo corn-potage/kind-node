@@ -42,6 +42,12 @@ changing code.
 | 3 | Security hardening and client version management | P0 | Hardening implemented, macOS verification and version management pending |
 | 4 | Ethereum health monitoring and runtime state | P1 + P0 upgrade checks | Implemented, full sync and desktop verification pending |
 | 5 | Architecture simplification and upgrade recovery | P1 + P0 upgrade recovery | Implemented, real client upgrade on desktop pending |
+| 5A | Podman ownership and uninstall safety | P0 | Implemented, live checks pending |
+| 5B | Graceful shutdown and Podman updates | P0 | Implemented, live checks pending |
+| 5C | Configuration and storage safety | P0 | Implemented, live checks pending |
+| 5D | Client upgrade reliability | P0 | Implemented, live checks pending |
+| 5E | Desktop security and updater lifecycle | P0 | Implemented, live checks pending |
+| 5F | Renderer correctness and resource use | P1 | Implemented, live checks pending |
 | 6 | Runtime and storage evaluation | P1 | Pending |
 | 7 | Release qualification | Release gate | Pending |
 
@@ -202,7 +208,7 @@ must preserve user data and avoid duplicate resources or partial starts.
 
 - The application lifecycle coordinator now handles tray quit, process
   signals, system shutdown, suspend/resume and the app installer handoff.
-  Full quit and update preparation have a 30-second budget. Full quit
+  Phase 5B gives full quit and update preparation a 270-second budget. Each container gets 120 seconds to stop. Full quit
   skips VM shutdown when client stops cannot be confirmed. App updates
   require confirmed client stops and leave the runtime available for the
   updated app. Suspend leaves the runtime in place and resume waits for
@@ -535,6 +541,38 @@ to downgrade after an incompatible database change.
   2024. That image rejects `--network hoodi` and cannot follow current
   forks. A real client upgrade, a rollback with a large database and the
   macOS VM remain untested.
+
+## Phase 5A — Podman ownership and uninstall safety
+
+Remove global uninstall commands from the menu. Keep shared installations, machines, keys and unrelated workloads intact. Include standalone nodes in confirmed removal plans and compare canonical mount paths.
+
+## Phase 5B — Graceful shutdown and Podman updates
+
+Stop verified container IDs with an explicit grace period. Coordinate quit deadlines, block competing starts and preserve machines during updates.
+
+## Phase 5C — Configuration and storage safety
+
+Serialize resets with node operations. Preserve network, storage and client identity, reject locked states and surface failures in the modal.
+
+## Phase 5D — Client upgrade reliability
+
+Reuse recorded images on ordinary starts. Retain rollback images, defer interrupted checks and test version comparisons and configuration migration.
+
+## Phase 5E — Desktop security and updater lifecycle
+
+Isolate tray IPC, validate senders and IDs, coordinate tray stops and bind native update events once across window recreation.
+
+## Phase 5F — Renderer correctness and resource use
+
+Stabilize hooks, modal and loading state, preserve multi-select edits and bound logs, notifications and background resources.
+
+For Nethermind, compare recent Snap State Ranges progress alongside local RPC heights. Repeated messages or changes to the network target alone do not demonstrate local progress. Sample only the last 80 log lines every two minutes during sync. Keep the numeric observation in memory and fall back to RPC when unavailable. Verify the client log format with real nodes before release.
+
+### Verification for Phases 5A–5F
+
+Use fixture stores, temporary paths and mocked runtimes in unit tests. Before release, verify with disposable Linux and macOS nodes alongside an unrelated container. Exercise restart, suspend, update failure, tray reopen and removal. Confirm the unrelated workload survives and the original chain and data remain usable after restart. Never use an active sync as the test fixture.
+
+Local verification on macOS passed lint, type checking and 442 unit tests (419 backend and 23 frontend). These used mocked clients and temporary storage, including a Snap progress fixture. They do not establish real database flush times, installer behavior, or successful full sync. The restart path uses the locally recorded image ID. If it is missing, an explicit client update can resolve the configured tag. Registry restoration by recorded manifest digest remains open in Phase 3.
 
 ## Phase 6 — Runtime and storage evaluation
 

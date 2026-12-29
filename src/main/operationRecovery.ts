@@ -1,6 +1,7 @@
 import { NodeStatus, isDockerNode } from '../common/node';
 import { NOTIFICATIONS } from './consts/notifications';
 import { assertNodeContainersRemoved } from './containers/containerOwnership';
+import { removePackageNetwork } from './containers/nodeContainers';
 import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { assertPlannedStorageAbsent } from './managedStorage';
@@ -18,6 +19,7 @@ import {
   getJournalEntryForNode,
   matchesJournalResource,
 } from './state/operationJournal';
+import { removeSyncMilestones } from './state/syncMilestones';
 
 const finishRemoval = async (
   entry: Extract<JournalEntry, { deleteStorage: boolean }>,
@@ -67,7 +69,13 @@ const finishRemoval = async (
   }
 
   for (const id of serviceIds) if (nodes.getNode(id)) nodes.removeNode(id);
-  if (nodePackage) packages.removeNodePackage(entry.id);
+  if (entry.kind === 'remove-package') {
+    await removePackageNetwork(entry.id).catch((error) =>
+      logger.error('Unable to remove package network', error),
+    );
+    if (nodePackage) packages.removeNodePackage(entry.id);
+    removeSyncMilestones(entry.id);
+  }
   finishJournalEntry(entry.id);
   forgetHistory(entry.resources.map(({ id }) => id));
 };

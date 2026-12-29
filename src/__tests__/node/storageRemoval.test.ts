@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { beforeEach, expect, vi } from 'vitest';
@@ -13,6 +13,7 @@ import type {
   NodePackageSpecification,
   NodeSpecification,
 } from '../../common/nodeSpec';
+import { assertStorageUnused } from '../../main/containers/containerOwnership';
 import { startNodeContainer as startPodmanNode } from '../../main/containers/nodeContainers';
 import { setContainerRuntime } from '../../main/containers/runtime';
 import { createNodeStorage } from '../../main/files';
@@ -289,7 +290,7 @@ test('retains all package and service records and data when a required shutdown 
   seedPodman([execution, consensus]);
   const command = runPodman.getMockImplementation();
   runPodman.mockImplementation(async (args) => {
-    if (args[0] === 'stop' && args[2] === consensus.runtime.processIds[0]) {
+    if (args[0] === 'stop' && args.at(-1) === consensus.runtime.processIds[0]) {
       throw new Error('Failed to stop consensus');
     }
     return command(args);
@@ -662,4 +663,46 @@ test('never deletes storage that overlaps retained storage', async ({
   } finally {
     store.set('retainedStorageV1', []);
   }
+});
+
+test('bulk removal includes standalone nodes and rejects changed plans', async ({
+  storage,
+}) => {
+  vi.mocked(app.getPath).mockReturnValue(storage.userData);
+  const node = await createServiceFixture(
+    storage.selectedStorage,
+    'geth',
+    'a'.repeat(64),
+  );
+  seedPodman([node]);
+  await expect(removeAllNodePackages([])).rejects.toThrow(
+    'installed nodes changed',
+  );
+  expect(runPodman).not.toHaveBeenCalled();
+  const plan = await getBulkRemovalPlan();
+  expect(plan).toEqual([
+    { nodeId: node.id, storagePaths: [node.runtime.dataDir] },
+  ]);
+  await removeAllNodePackages(plan);
+  expect(runPodman).toHaveBeenCalledWith([
+    'stop',
+    '--time',
+    '120',
+    '--ignore',
+    'a'.repeat(64),
+  ]);
+  expect(nodes.size).toBe(0);
+});
+test('storage aliases cannot hide a bind mount', async ({ storage }) => {
+  const alias = path.join(storage.userData, 'alias');
+  await symlink(storage.selectedStorage, alias, 'dir');
+  runPodman
+    .mockResolvedValueOnce(`${'b'.repeat(64)} other`)
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        State: { Running: true },
+        Mounts: [{ Type: 'bind', Source: storage.selectedStorage }],
+      }),
+    );
+  await expect(assertStorageUnused([alias])).rejects.toThrow('still mounts');
 });

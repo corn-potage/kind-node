@@ -81,21 +81,3 @@ export const stopMachineIfCreated = async (): Promise<boolean> => {
   }
   return false;
 };
-
-/**
- *
- * @returns an error message if it fails. undefined if successful.
- */
-export const removeKindNodeMachine = async (): Promise<string | undefined> => {
-  // --force stops the machine and does not prompt before removing
-  const command = ['machine', 'rm', '--force', KINDNODE_MACHINE_NAME];
-  try {
-    await runCommand(command);
-  } catch (err) {
-    const errorMessage = `Error running command podman ${command.join(' ')}`;
-    logger.error(errorMessage);
-    logger.error(err);
-    return errorMessage;
-  }
-  return undefined;
-};

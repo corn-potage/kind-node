@@ -59,8 +59,12 @@ const InitialClientConfigs = ({
     }
   }, [clientSpecs, required]);
 
-  const validateInputs = (currentValues: Record<string, string>) => {
-    return Object.values(currentValues).every((value) => value.trim() !== '');
+  const validateInputs = (currentValues: Record<string, string | string[]>) => {
+    return Object.values(currentValues).every((value) =>
+      Array.isArray(value)
+        ? value.length > 0 && value.every((item) => item.trim() !== '')
+        : !!value?.trim(),
+    );
   };
 
   useEffect(() => {

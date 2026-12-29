@@ -26,7 +26,8 @@ import {
 import electron from './electronGlobal';
 import { initialize as initializeIpcListeners } from './ipc';
 import './reset.css';
-import { useAppDispatch } from './state/hooks';
+import { useAppDispatch, useAppSelector } from './state/hooks';
+import { getModalState, setModalState } from './state/modal';
 
 const WindowContainer = ({ children }: { children: React.ReactNode }) => {
   return (
@@ -38,6 +39,29 @@ const WindowContainer = ({ children }: { children: React.ReactNode }) => {
 };
 
 const Main = (props: { platform?: string }) => {
+  const dispatch = useAppDispatch();
+  const { isModalOpen } = useAppSelector(getModalState);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (isModalOpen || shown.current) return;
+    let active = true;
+    void electron
+      .getSetHasSeenAlphaModal()
+      .then((seen) => {
+        if (!active || seen || shown.current) return;
+        shown.current = true;
+        dispatch(
+          setModalState({
+            isModalOpen: true,
+            screen: { route: 'alphaBuild', type: 'info' },
+          }),
+        );
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, [dispatch, isModalOpen]);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
   const [isResizing, setIsResizing] = useState<boolean>(false);
   const [lastX, setLastX] = useState<number>(0);

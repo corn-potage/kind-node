@@ -2,6 +2,8 @@ const { ipcRenderer } = require('electron');
 
 const getIconKey = (status) => {
   switch (status) {
+    case 'isRunning':
+      return 'synced';
     case 'running':
     case 'updating':
     case 'connecting':
@@ -25,6 +27,8 @@ const getIconKey = (status) => {
 
 const getStatusText = (status) => {
   switch (status) {
+    case 'isRunning':
+      return 'Running';
     case 'notInstalled':
       return 'Not Installed';
     case 'notRunning':
@@ -47,16 +51,12 @@ ipcRenderer.on(
         action: () => ipcRenderer.send('node-package-click', item.id),
       })),
       ...(nodePackageTrayMenu.length >= 1 ? [{ separator: true }] : []),
-      ...(podmanMenuItem.status !== 'isRunning'
-        ? [
-            {
-              name: 'Podman',
-              status: podmanMenuItem.status,
-              action: () => ipcRenderer.send('podman-click'),
-            },
-            { separator: true },
-          ]
-        : []),
+      {
+        name: 'Podman',
+        status: podmanMenuItem.status,
+        action: () => ipcRenderer.send('podman-click'),
+      },
+      { separator: true },
       {
         name: 'Open KindNode',
         action: () => ipcRenderer.send('show-main-window'),
@@ -131,7 +131,3 @@ const applyTheme = (theme) => {
     body.classList.remove('dark');
   }
 };
-
-ipcRenderer.on('update-menu', (event, updatedItems) => {
-  // Update menu items if necessary
-});

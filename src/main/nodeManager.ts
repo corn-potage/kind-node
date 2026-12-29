@@ -324,7 +324,7 @@ export const recoverFailedUpgradeUnlocked = async (
   nodeId: NodeId,
   cause: string,
 ): Promise<Node | undefined> => {
-  const node = nodeStore.getNode(nodeId);
+  let node = nodeStore.getNode(nodeId);
   if (!node || !isUpgradeUnverified(node)) return undefined;
   const { upgrade } = node.runtime;
   if (
@@ -336,7 +336,7 @@ export const recoverFailedUpgradeUnlocked = async (
     // stop error and require an explicit retry before any replacement.
     try {
       await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
-      node.status = NodeStatus.stopped;
+      node = nodeStore.getNode(nodeId);
     } catch (error) {
       const failed = nodeStore.getNode(nodeId);
       if (failed?.runtime.upgrade) {
@@ -578,14 +578,26 @@ export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
     return nodeStore.updateNodeProperties(nodeId, { config });
   });
 
-export const resetNodeConfig = (nodeId: NodeId) => {
-  const existingNode = nodeStore.getNode(nodeId);
-
-  existingNode.config.configValuesMap = existingNode.spec.execution.input
-    ?.defaultConfig as ConfigValuesMap;
-
-  nodeStore.updateNode(existingNode);
-};
+export const resetNodeConfig = (nodeId: NodeId) =>
+  withNodeOperations([nodeId], async () => {
+    const node = nodeStore.getNode(nodeId);
+    if (!node) throw new Error('The node no longer exists.');
+    if (SETTINGS_LOCKED_STATUSES.has(node.status))
+      throw new Error('Stop the node before changing its settings.');
+    assertNoPendingOperation(nodeId);
+    const values: ConfigValuesMap = structuredClone(
+      node.spec.execution.input?.defaultConfig ?? {},
+    );
+    const current = node.config.configValuesMap;
+    for (const key of ['network', 'chainId', 'dataDir', 'serviceVersion']) {
+      if (Object.hasOwn(current, key))
+        values[key] = structuredClone(current[key]);
+      else delete values[key];
+    }
+    nodeStore.updateNodeProperties(nodeId, {
+      config: { ...node.config, configValuesMap: values },
+    });
+  });
 
 export type RemovalOptions = {
   isDeleteStorage: boolean;
@@ -1001,10 +1013,10 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
   let node = getNode(nodeId);
   // After going back to a previous image, an update without a newer spec
   // retries the image the spec's tag points at, keeping the settings.
-  const retryingImage =
-    !!node.runtime.pinnedImageId &&
-    (availableSpec === undefined ||
-      availableSpec.version === node.spec.version);
+  const retryingImage = availableSpec
+    ? availableSpec.version === node.spec.version &&
+      !!(node.runtime.image || node.runtime.pinnedImageId)
+    : !!node.runtime.pinnedImageId;
   if (availableSpec === undefined && !retryingImage) {
     logger.error('Unable to update node. No newer controller found.');
     addNotification(
@@ -1058,6 +1070,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     try {
       await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
     } catch (error) {
+      if (!retryingUpdate) finishJournalEntry(nodeId);
       addNotification(
         NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
         node.spec.displayName,

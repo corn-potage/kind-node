@@ -4,11 +4,7 @@ import {
   parseClientVersion,
 } from '../../common/dataCompatibility';
 import type Node from '../../common/node';
-import {
-  type ImageRecord,
-  NodeStatus,
-  getContainerName,
-} from '../../common/node';
+import { type ImageRecord, NodeStatus } from '../../common/node';
 import logger from '../logger';
 import { prepareTekuCheckpoint } from '../podman/tekuCheckpoint';
 import { assignPortsToNode } from '../ports';
@@ -19,7 +15,7 @@ import {
 } from '../state/nodes';
 import { previousRunRisk } from '../upgradeRecovery';
 import { ensureContainerEventWatch } from './containerMonitoring';
-import { removeNodeContainers } from './containerOwnership';
+import { findContainerIds, removeNodeContainers } from './containerOwnership';
 import {
   buildInitSpec,
   buildRunSpec,
@@ -108,11 +104,18 @@ export const prepareNodeStart = async (node: Node) => {
   buildRunSpec(node, network);
   if (needsInitCommand(node)) buildInitSpec(node, network);
   // Network migration removes the old container before startNodeContainer.
-  if (node.runtime.processIds?.length)
+  if (node.runtime.initialized || node.runtime.processIds?.length)
     await rememberLegacyImage(node, getImageReference(node));
-  const image = getRunImage(node);
+  const image =
+    node.runtime.pinnedImageId ?? recordedImage(node)?.id ?? getRunImage(node);
   const runtime = getContainerRuntime();
-  if (!(await runtime.imageExists(image))) await runtime.pullImage(image);
+  if (!(await runtime.imageExists(image))) {
+    if (node.runtime.pinnedImageId || recordedImage(node))
+      throw new Error(
+        'The recorded image is unavailable. Update the client before starting.',
+      );
+    await runtime.pullImage(image);
+  }
   return image;
 };
 
@@ -164,7 +167,7 @@ const rememberLegacyImage = async (node: Node, reference: string) => {
   if (await engine.imageExists(oldId)) {
     const identity = await engine.inspectImage(oldId);
     runtime.image = {
-      reference: priorReference,
+      reference: oldReference,
       id: identity.id,
       version: getImageVersion(identity, priorReference),
     };
@@ -176,11 +179,14 @@ const rememberLegacyImage = async (node: Node, reference: string) => {
   if (runtime.image || runtime.dataVersion) storeUpdateNode(node);
 };
 
-/**
- * Makes the client's image available and identifies it. A tag such as
- * `latest` is pulled on every start. When the pull fails but the image is
- * already present, the client starts with the local image.
- */
+// A new spec update has no target ID until staging. Otherwise reuse the
+// immutable identity while the configured reference remains unchanged.
+const recordedImage = (node: Node) => {
+  const { image, upgrade } = node.runtime;
+  if (upgrade && !upgrade.to.id) return;
+  if (image?.id && image.reference === getImageReference(node)) return image;
+};
+
 const resolveClientImage = async (
   node: Node,
   preparedImage: string | undefined,
@@ -205,6 +211,14 @@ const resolveClientImage = async (
   }
   const reference = getImageReference(node);
   await rememberLegacyImage(node, reference);
+  const recorded = recordedImage(node);
+  if (recorded) {
+    if (!(await runtime.imageExists(recorded.id)))
+      throw new Error(
+        'The previous image is unavailable. Update the client before starting.',
+      );
+    return recorded;
+  }
   if (preparedImage !== reference) {
     node.status = NodeStatus.updating;
     storeUpdateNode(node);
@@ -256,7 +270,9 @@ const stageImage = async (node: Node, image: ImageRecord) => {
       logger.error(
         `${compatibility.reason} Keeping ${node.spec.displayName} ${previous.version ?? previous.id}.`,
       );
+      await runtime.tagImage(previous.id, getRetainedImageReference(node));
       node.runtime.pinnedImageId = previous.id;
+      node.runtime.upgrade = undefined;
       return previous;
     }
     throw new Error(compatibility.reason);
@@ -420,23 +436,10 @@ export const startNodeContainer = async (
   }
 };
 
-/**
- * Stops the node's container by name, or by its recorded ID if the name was
- * changed outside KindNode.
- */
+// Resolve ownership before stopping, then use immutable IDs even if names change.
 export const stopNodeContainer = async (node: Node) => {
   const runtime = getContainerRuntime();
-  const containerName = getContainerName(node);
-  try {
-    await runtime.stop(containerName);
-    logger.info(`Container stopped by name ${containerName}`);
-    return;
-  } catch {
-    logger.info('No containers to stop by name.');
+  for (const id of await findContainerIds(node)) {
+    await runtime.stop(id, { ignoreMissing: true });
   }
-  const [containerId] = node.runtime.processIds ?? [];
-  if (!containerId) {
-    throw new Error('Unable to stop the node. No containerIds found.');
-  }
-  await runtime.stop(containerId);
 };

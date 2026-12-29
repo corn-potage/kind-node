@@ -12,6 +12,7 @@ import type {
   NetworkListing,
   Subscription,
 } from '../containers/runtime';
+import { STOP_GRACE_SECONDS } from '../containers/shutdown';
 import logger from '../logger';
 import { killChildProcess } from '../processExit';
 import { isPodmanInstalled, isPodmanRunning, runCommand } from './podman';
@@ -101,6 +102,8 @@ export const podmanRuntime: ContainerRuntime = {
   stop: async (reference, { ignoreMissing = false } = {}) => {
     await runCommand([
       'stop',
+      '--time',
+      String(STOP_GRACE_SECONDS),
       ...(ignoreMissing ? ['--ignore'] : []),
       assertContainerReference(reference),
     ]);

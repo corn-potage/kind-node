@@ -48,13 +48,15 @@ describe('Parsing isNanoDateTimeWithTimezone', () => {
       '2023-10-12T08:33:16.384713000 {"level":30,"time":1697124796384,"pid":1,"hostname":"fa7503bb34e7","component":"Hub","eventId":359078282788864,"fid":4286,"type":"CAST_ADD","hash":"0x86f91d1fd6d4a6ee7c67620a104781b33e6ad6e0","source":"gossip","msg":"submitMessage success"}';
 
     expect(isNanoDateTimeWithTimezone(string2)).toBeFalsy();
+  });
+  it('accepts UTC with fractional seconds', () => {
     const string3 =
       '2004-11-09T08:35:11.864469421Z {"level":30,"time":1697124796384,"pid":1,"hostname":"fa7503bb34e7","component":"Hub","eventId":359078282788864,"fid":4286,"type":"CAST_ADD","hash":"0x86f91d1fd6d4a6ee7c67620a104781b33e6ad6e0","source":"gossip","msg":"submitMessage success"}';
 
-    expect(isNanoDateTimeWithTimezone(string3)).toBeFalsy();
+    expect(isNanoDateTimeWithTimezone(string3)).toBeTruthy();
     const string4 =
       '2017-11-26T13:36:22.213Z {"level":30,"time":1697124796384,"pid":1,"hostname":"fa7503bb34e7","component":"Hub","eventId":359078282788864,"fid":4286,"type":"CAST_ADD","hash":"0x86f91d1fd6d4a6ee7c67620a104781b33e6ad6e0","source":"gossip","msg":"submitMessage success"}';
 
-    expect(isNanoDateTimeWithTimezone(string4)).toBeFalsy();
+    expect(isNanoDateTimeWithTimezone(string4)).toBeTruthy();
   });
 });

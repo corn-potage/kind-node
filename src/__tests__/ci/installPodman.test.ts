@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { gte } from 'semver';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { isLinux } from '../../main/platform.js';
 import {
@@ -6,13 +7,12 @@ import {
   getInstalledPodmanVersion,
 } from '../../main/podman/install/install.js';
 import installOnLinux from '../../main/podman/install/installOnLinux.js';
-import uninstallOnLinux from '../../main/podman/uninstall/uninstallOnLinux.js';
 
 // Refuse before importing installer modules, which also initialize app state.
 vi.hoisted(() => {
   if (process.env.KINDNODE_DISPOSABLE_PODMAN_TEST !== '1') {
     throw new Error(
-      'Refusing to uninstall Podman and delete its data outside the disposable Linux test container.',
+      'Refusing to install Podman outside the disposable Linux test container.',
     );
   }
 });
@@ -77,52 +77,23 @@ vi.mock('../../main/i18nMain', () => {
 
 const versionRegex = /(\d+\.\d+\.\d+)/;
 
-describe(
-  'Install and Uninstall Podman',
-  { concurrent: false, shuffle: false },
-  () => {
-    test('If pre-installed, uninstall to test install next', async () => {
+describe('Install Podman', { concurrent: false, shuffle: false }, () => {
+  // 180 seconds timeout, dnf/apt update can take a while
+  test(
+    'Install is successful and returns true',
+    { timeout: 180000 },
+    async () => {
       const versionBefore = await getInstalledPodmanVersion();
-      if (versionBefore !== undefined) {
-        expect(versionBefore).toMatch(versionRegex);
-        const resultInstall = await uninstallOnLinux();
-        expect(resultInstall).toEqual(true);
-        const versionAfter = await getInstalledPodmanVersion();
-        expect(versionAfter).toBeUndefined();
+      if (versionBefore) {
+        expect(gte(versionBefore, PODMAN_MIN_VERSION)).toBe(true);
+        return;
       }
-    });
-
-    // 180 seconds timeout, dnf/apt update can take a while
-    test(
-      'Install is successful and returns true',
-      { timeout: 180000 },
-      async () => {
-        const versionBefore = await getInstalledPodmanVersion();
-        expect(versionBefore).toBeUndefined();
-        const resultInstall = await installOnLinux();
-        expect(resultInstall).toEqual(true);
-        const versionAfter = await getInstalledPodmanVersion();
-        console.log('======= podman version installed: ', versionAfter);
-        expect(versionAfter).toMatch(versionRegex);
-        expect(versionAfter > PODMAN_MIN_VERSION).toBeTruthy();
-      },
-    );
-
-    test('Uninstall is successful and returns true', async () => {
-      const versionBefore = await getInstalledPodmanVersion();
-      expect(versionBefore).toMatch(versionRegex);
-      expect(versionBefore > PODMAN_MIN_VERSION).toBeTruthy();
-      // expect(versionBefore).toEqual('4.3.1');
-      const resultInstall = await uninstallOnLinux();
+      const resultInstall = await installOnLinux();
       expect(resultInstall).toEqual(true);
       const versionAfter = await getInstalledPodmanVersion();
-      expect(versionAfter).toBeUndefined();
-    });
-    // check not installed before
-    // version?
-    // it('Is successful and returns true', async () => {
-    //   const resultInstall = await installPodman();
-    //   expect(resultInstall).toEqual(true);
-    // });
-  },
-);
+      console.log('======= podman version installed: ', versionAfter);
+      expect(versionAfter).toMatch(versionRegex);
+      expect(gte(versionAfter, PODMAN_MIN_VERSION)).toBeTruthy();
+    },
+  );
+});

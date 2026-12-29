@@ -79,3 +79,19 @@ export const SECURE_WEB_PREFERENCES = {
   webviewTag: false,
   allowRunningInsecureContent: false,
 } as const;
+
+export const isTraySender = (
+  event: Electron.IpcMainEvent,
+  window: BrowserWindow | null,
+  url: string,
+) => {
+  if (!window || window.isDestroyed()) return false;
+  const contents = window.webContents;
+  return (
+    !contents.isDestroyed() &&
+    event.sender === contents &&
+    !!event.senderFrame &&
+    event.senderFrame === contents.mainFrame &&
+    event.senderFrame.url === url
+  );
+};

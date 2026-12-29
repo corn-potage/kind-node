@@ -83,6 +83,8 @@ export interface ExecOptions {
   // logger?: Logger;
   env?: typeof process.env;
   shell?: boolean | string;
+  timeout?: number;
+  maxOutputBytes?: number;
 }
 
 export function execPromise(
@@ -127,7 +129,23 @@ export function execPromise(
   return new Promise((resolve, reject) => {
     let stdOut = '';
     let stdErr = '';
-    const process = spawn(command, args, { env, shell: shellValue });
+    const process = spawn(command, args, {
+      env,
+      shell: shellValue,
+      timeout: options?.timeout,
+    });
+    let bytes = 0;
+    const withinLimit = (chunk: string) => {
+      if (!options?.maxOutputBytes) return true;
+      const previous = bytes;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes <= options.maxOutputBytes) return true;
+      if (previous <= options.maxOutputBytes) {
+        process.kill();
+        reject(new Error('Podman output exceeded the configured limit.'));
+      }
+      return false;
+    };
     process.on('error', (error) => {
       let content = '';
       if (stdOut && stdOut !== '') {
@@ -140,12 +158,14 @@ export function execPromise(
     });
     process.stdout.setEncoding('utf8');
     process.stdout.on('data', (data) => {
-      stdOut += data;
+      if (withinLimit(data)) stdOut += data;
     });
     process.stderr.setEncoding('utf8');
     process.stderr.on('data', (data) => {
-      stdErr += data;
-      console.error(data);
+      if (withinLimit(data)) {
+        stdErr += data;
+        if (!options?.maxOutputBytes) console.error(data);
+      }
     });
 
     process.on('close', (exitCode) => {

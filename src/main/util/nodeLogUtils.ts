@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import type { LogLevel, LogWithMetadata } from '../../common/system';
 // For more log levels, see page 11 of RFC spec https://www.rfc-editor.org/rfc/rfc5424
 // Docker uses RFC3339Nano timestamp, https://docs.docker.com/engine/reference/commandline/logs/#description
@@ -166,7 +167,7 @@ export const parseDockerLogMetadata = (log: string): LogWithMetadata => {
 export const isNanoDateTimeWithTimezone = (log: string) => {
   // Regular expression to match ISO 8601 timestamp with nanoseconds and a mandatory timezone offset
   const isoTimestampRegex =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}-\d{2}:\d{2}/;
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}(?:Z|[+-]\d{2}:\d{2})/;
 
   return isoTimestampRegex.test(log);
 };
@@ -184,22 +185,20 @@ let lastTimestamp = -1;
  * @param log
  */
 export const parsePodmanLogMetadata = (
-  log: string,
+  raw: string,
   client: string,
 ): LogWithMetadata => {
+  const log = stripVTControlCharacters(raw);
   // try to parse timestamp from beginning of log
   // Podman timestamp format with padded zeros giving consistent length
   // Examples:
   // podman:  2023-03-09T15:12:17-08:00
   // podman:  2023-10-12T08:40:51.329531000-07:00 (podman on Ubuntu)
-  let timestampLength = 25;
-
-  if (isNanoDateTimeWithTimezone(log)) {
-    timestampLength = 35;
-  }
-  const nanoTimestampStr = log.substring(0, timestampLength);
-  // returns timestamp in seconds
-  let timestamp = timestampFromString(nanoTimestampStr);
+  const token = log.match(
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)(?=\s|$)/u,
+  )?.[0];
+  const timestampLength = token?.length ?? 0;
+  let timestamp = token ? timestampFromString(token) : -1;
 
   // If the timestamp is not a timestamp, then the log is missing a timestamp.
   // Or it is a multi-lined log and in this case we can only return the whole log

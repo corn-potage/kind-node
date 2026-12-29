@@ -270,6 +270,12 @@ describe('starting a client with a changed image', () => {
     };
     node.runtime.dataVersion = 'v1.0.0';
     nodes.set(node.id, node);
+    node.runtime.upgrade = {
+      from: { ...node.runtime.image, specVersion: '1.0.0' },
+      to: { specVersion: '1.1.0' },
+      ran: false,
+      startedAtMs: 1,
+    };
     // The record is saved as having run before the client starts.
     runtime.run.mockImplementationOnce(async (spec: ContainerSpec) => {
       expect(nodes.get(node.id)?.runtime.upgrade?.ran).toBe(true);
@@ -294,7 +300,7 @@ describe('starting a client with a changed image', () => {
       'example/client:latest': { id: 'sha256:old', version: 'v1.0.0' },
       'sha256:old': { id: 'sha256:old', version: 'v1.0.0' },
     };
-    const { runtime, tags } = fakeRuntime(images);
+    const { runtime, runs } = fakeRuntime(images);
     runtime.pullImage.mockImplementationOnce(async () => {
       images['example/client:latest'] = { id: 'sha256:new', version: 'v2.0.0' };
     });
@@ -302,11 +308,9 @@ describe('starting a client with a changed image', () => {
 
     await startNodeContainer(node);
 
-    expect(tags).toEqual([['sha256:old', getRetainedImageReference(node)]]);
-    expect(node.runtime.upgrade).toMatchObject({
-      from: { id: 'sha256:old', version: 'v1.0.0' },
-      to: { id: 'sha256:new', version: 'v2.0.0' },
-    });
+    expect(runtime.pullImage).not.toHaveBeenCalled();
+    expect(runs[0].image).toBe('sha256:old');
+    expect(node.runtime.upgrade).toBeUndefined();
   });
 
   it('starts with the local image when the registry is unreachable', async () => {
@@ -319,7 +323,7 @@ describe('starting a client with a changed image', () => {
   });
 
   it('keeps the version a client had when a moved tag can’t open its data', async () => {
-    const { runs } = fakeRuntime({
+    const { runs, tags } = fakeRuntime({
       'example/client:latest': { id: 'sha256:v3', version: 'v3.0.0' },
       'sha256:v2': { id: 'sha256:v2', version: 'v2.60.0' },
     });
@@ -330,11 +334,17 @@ describe('starting a client with a changed image', () => {
       version: 'v2.60.0',
     };
     node.runtime.dataVersion = 'v2.60.0';
-
+    node.runtime.upgrade = {
+      from: { ...node.runtime.image, specVersion: '1.0.0' },
+      to: { specVersion: '1.1.0' },
+      ran: false,
+      startedAtMs: 1,
+    };
     await startNodeContainer(node);
 
     expect(runs[0].image).toBe('sha256:v2');
     expect(node.runtime.pinnedImageId).toBe('sha256:v2');
+    expect(tags).toContainEqual(['sha256:v2', getRetainedImageReference(node)]);
     expect(node.runtime.upgrade).toBeUndefined();
     expect(node.runtime.dataVersion).toBe('v2.60.0');
   });
@@ -499,6 +509,7 @@ it('does not start an unsafe rollback when a tag moves back during verification'
     id: 'new-image',
     version: 'v2.0.0',
   };
+  nodes.set(node.id, node);
   await expect(startNodeContainer(node)).rejects.toThrow('previous image');
   expect(runs).toEqual([]);
   expect(nodes.get(node.id)?.runtime.upgrade?.ran).toBe(true);

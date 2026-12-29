@@ -72,7 +72,7 @@ describe('IPC payloads', () => {
   it('accepts IDs and refuses paths or objects', () => {
     expect(asId('7f0c1b2a-0000-4000-8000-000000000000')).toBeTruthy();
     expect(asId('lighthouse-beacon')).toBe('lighthouse-beacon');
-    for (const bad of ['../x', '', 'a b', {}, 1, null]) {
+    for (const bad of ['../x', 'node.runtime', '', 'a b', {}, 1, null]) {
       expect(() => asId(bad)).toThrow();
     }
   });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentSample, totalDiskUsage } from '../../../common/health';
 import { NodeStatus } from '../../../common/node';
@@ -27,14 +27,12 @@ import {
   titleFont,
 } from './NodePackageScreen.css';
 
-let alphaModalRendered = false;
-
 const NodePackageScreen = () => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const selectedNodePackage = useAppSelector(selectSelectedNodePackage);
   const services = useAppSelector(selectSelectedPackageServices);
-  const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
+
   const health = useAppSelector(
     (state) => state.runtime.packages[selectedNodePackage?.id],
   );
@@ -52,7 +50,7 @@ const NodePackageScreen = () => {
   const qIsPodmanRunning = useGetIsPodmanRunningQuery(null, {
     pollingInterval: 15000,
   });
-  const isPodmanRunning = !qIsPodmanRunning?.fetching && qIsPodmanRunning?.data;
+  const isPodmanRunning = qIsPodmanRunning.data ?? true;
   const onNodeAction = useCallback(
     (action: NodeAction) => {
       console.log('NodeAction for node: ', action, selectedNodePackage);
@@ -74,24 +72,6 @@ const NodePackageScreen = () => {
     },
     [selectedNodePackage],
   );
-
-  useEffect(() => {
-    const setAlphaModal = async () => {
-      const hasSeenAlpha = await electron.getSetHasSeenAlphaModal();
-      setHasSeenAlphaModal(hasSeenAlpha || false);
-    };
-    setAlphaModal();
-  }, []);
-
-  if (sHasSeenAlphaModal === false && !alphaModalRendered) {
-    dispatch(
-      setModalState({
-        isModalOpen: true,
-        screen: { route: 'alphaBuild', type: 'info' },
-      }),
-    );
-    alphaModalRendered = true;
-  }
 
   if (!selectedNodePackage) {
     // if there is no node selected, prompt user to create a new node

@@ -1,3 +1,4 @@
+import { lt } from 'semver';
 import arbitrumv1 from '../common/NodeSpecs/arbitrum/arbitrum-v1.0.0.json';
 import basev1 from '../common/NodeSpecs/base/base-v1.0.0.json';
 // Node Packages
@@ -43,6 +44,7 @@ import type {
   NodeSpecification,
   DockerExecution as PodmanExecution,
 } from '../common/nodeSpec';
+import { getContainerRuntime } from './containers/runtime';
 import { httpGetJson } from './httpReq.js';
 import logger from './logger';
 import {
@@ -225,7 +227,7 @@ export const getCheckForControllerUpdate = async (
         latestController,
       )}`,
     );
-    if (latestController && node.spec.version < latestController.version) {
+    if (latestController && lt(node.spec.version, latestController.version)) {
       logger.info(
         `getCheckForControllerUpdate: Node ${node.spec.displayName} has an update available`,
       );
@@ -233,9 +235,13 @@ export const getCheckForControllerUpdate = async (
       updateNode(node);
       return latestController;
     }
-    if (node.runtime.pinnedImageId) {
-      // KindNode went back to a previous image. Updating retries the image
-      // the spec's tag points at.
+    // An explicit update is also the recovery path if the recorded image
+    // has been pruned. A normal restart must never pull a replacement.
+    const missing =
+      node.runtime.image?.id &&
+      !(await getContainerRuntime().imageExists(node.runtime.image.id));
+    if (node.runtime.pinnedImageId || missing) {
+      // Updating retries the image the spec's tag points at.
       if (!node.updateAvailable) updateNode({ ...node, updateAvailable: true });
       return node.spec;
     }

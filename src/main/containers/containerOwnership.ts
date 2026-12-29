@@ -42,7 +42,7 @@ const getBindSources = async (details: ContainerDetails): Promise<string[]> => {
   return sources;
 };
 
-const findContainerIds = async (node: Node) => {
+export const findContainerIds = async (node: Node) => {
   const runtime = getContainerRuntime();
   const containerName = getContainerName(node);
   const knownIds = new Set(node.runtime.processIds ?? []);
@@ -168,9 +168,10 @@ const containsPath = (parent: string, child: string) => {
 export const assertStorageUnused = async (dataDirs: string[]) => {
   const runtime = getContainerRuntime();
   try {
+    const resolved = await Promise.all(dataDirs.map(resolveMountSource));
     for (const { id, names } of await runtime.list()) {
       for (const source of await getBindSources(await runtime.inspect(id))) {
-        for (const dir of dataDirs) {
+        for (const dir of resolved) {
           if (containsPath(source, dir) || containsPath(dir, source)) {
             throw new Error(
               `Container ${names[0]} still mounts ${source}, which overlaps ${dir}. Remove that mount and retry.`,

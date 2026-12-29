@@ -207,6 +207,8 @@
   "DownloadAndUpdate": "Download and update",
   "PodmanUpdate": "Podman update",
   "ClientImageChanged": "The client image will be refreshed using your existing settings.",
+  "TrayPodmanStopFailed": "Could not confirm that Podman stopped",
+  "TrayPodmanStopAdvice": "Some clients may still be running. Open KindNode to check their status and logs before trying again.",
   "ClientCheckFailed": "Could not check the client image. Check your connection and try again.",
   "CheckingForUpdates": "Checking for updates...",
   "RunningLatestVersion": "You are running the latest version",

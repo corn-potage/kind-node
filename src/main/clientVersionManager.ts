@@ -179,24 +179,25 @@ export const UPGRADE_CHECK_WAIT_MS = 3 * 60 * 1000;
 /**
  * Waits for an updated client pair to connect. Resolves 'verified' when it
  * does, or 'pending' when the pair is still running but hasn't answered yet,
- * as opening a large database can take longer than this wait. Rejects only on
+ * as opening a large database can take longer than this wait. A lifecycle
+ * interruption defers verification without a slow-client warning. Rejects only on
  * a definite failure: a client stopped, or the clients disagree on the
  * network.
  */
 export const verifyUpgrade = (pkg: NodePackage, after: number) =>
-  new Promise<'verified' | 'pending'>((resolve, reject) => {
-    const finish = (result: 'verified' | 'pending' | Error) => {
+  new Promise<'verified' | 'pending' | 'interrupted'>((resolve, reject) => {
+    const finish = (result: 'verified' | 'pending' | 'interrupted' | Error) => {
       clearInterval(timer);
       unsubscribe();
       if (result instanceof Error) reject(result);
       else resolve(result);
     };
     const timer = setInterval(() => {
-      if (areNodeStartsBlocked()) finish('pending');
+      if (areNodeStartsBlocked()) finish('interrupted');
       else if (Date.now() - after >= UPGRADE_CHECK_WAIT_MS) finish('pending');
     }, 1000);
     const unsubscribe = subscribeRuntime((change) => {
-      if (areNodeStartsBlocked()) return finish('pending');
+      if (areNodeStartsBlocked()) return finish('interrupted');
       if (change.kind !== 'health' || change.id !== pkg.id || !change.value)
         return;
       const snapshot = change.value;

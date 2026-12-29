@@ -56,7 +56,9 @@ beforeEach(() => {
 test('stop failures prevent both installation and tray shutdown', async () => {
   m.stop.mockResolvedValue(false);
   expect(await updatePodman()).toMatchObject({ error: expect.any(String) });
-  await stopPodmanFromTray();
+  const failure = vi.fn();
+  await stopPodmanFromTray(failure);
+  expect(failure).toHaveBeenCalledOnce();
   expect(m.install).not.toHaveBeenCalled();
   expect(m.machine).not.toHaveBeenCalled();
   expect(areNodeStartsBlocked()).toBe(false);
@@ -116,4 +118,13 @@ test('failed readiness and shutdown inhibit client restart', async () => {
   } finally {
     setNodeStartsBlocked(false);
   }
+});
+
+test('tray reports a failed machine stop and stays quiet on success', async () => {
+  const failure = vi.fn();
+  m.machine.mockResolvedValueOnce(false);
+  await stopPodmanFromTray(failure);
+  expect(failure).toHaveBeenCalledOnce();
+  await stopPodmanFromTray(failure);
+  expect(failure).toHaveBeenCalledOnce();
 });

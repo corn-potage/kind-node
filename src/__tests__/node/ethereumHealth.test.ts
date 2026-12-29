@@ -304,7 +304,7 @@ test('upgrade waits for new observations, allows sync and rejects disconnected p
   setNodeStartsBlocked(true);
   try {
     await vi.advanceTimersByTimeAsync(1000);
-    await expect(paused).resolves.toBe('pending');
+    await expect(paused).resolves.toBe('interrupted');
   } finally {
     setNodeStartsBlocked(false);
   }

@@ -727,6 +727,22 @@ describe('interrupted client updates', () => {
     expect(retried.runtime.upgrade?.failure).toBeUndefined();
   });
 
+  test('interrupted verification defers without reporting slow startup or repair', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    vi.mocked(verifyUpgrade).mockResolvedValueOnce('interrupted');
+    expect(await applyNodeUpdate(node.id)).toBe(true);
+    expect(getJournalEntries()).toEqual([]);
+    expect(nodes.get(node.id).runtime.upgrade?.to.specVersion).toBe('2.0.0');
+    expect(nodes.get(node.id).runtime.upgrade?.failure).toBeUndefined();
+    expect(addNotification).not.toHaveBeenCalledWith(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+      expect.anything(),
+    );
+  });
   test('an update still opening its database is checked later', async () => {
     const node = interruptUpdate();
     vi.mocked(getCheckForControllerUpdate).mockResolvedValue({

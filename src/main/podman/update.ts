@@ -34,12 +34,15 @@ const stopClients = async (
     );
   if (interrupted()) throw new Error('Podman maintenance interrupted.');
 };
-export const stopPodmanFromTray = () =>
+export const stopPodmanFromTray = (onFailure: () => void) =>
   withRuntimeMaintenance(async (interrupted) => {
     await stopClients(interrupted);
     if (!(await stopMachineIfCreated()))
       throw new Error('Unable to stop the Podman machine.');
-  }).catch((error) => logger.error('Could not stop Podman', error));
+  }).catch((error) => {
+    logger.error('Could not stop Podman', error);
+    onFailure();
+  });
 
 const recoverRuntime = async (stoppedMachine: boolean) => {
   try {

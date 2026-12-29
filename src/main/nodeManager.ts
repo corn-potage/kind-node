@@ -853,6 +853,7 @@ const clientAnswered = (
 // otherwise a reading of its own. A successful check clears the marker once.
 // Normal polls never write.
 export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
+  if (areNodeStartsBlocked()) return;
   const now = Date.now();
   for (const client of Object.values(snapshot.clients)) {
     const node = getNode(client.nodeId);
@@ -874,7 +875,8 @@ export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
       if (
         upgrading &&
         !upgrade.noticeTimestampMs &&
-        now - upgrade.startedAtMs > UNVERIFIED_UPGRADE_NOTICE_MS
+        now - Math.max(upgrade.startedAtMs, since) >
+          UNVERIFIED_UPGRADE_NOTICE_MS
       ) {
         // Opening or migrating a large database can take a long time. Say
         // so once, and keep checking rather than rolling back.
@@ -989,6 +991,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         if (rolledBack()) return 'rolledBack';
         throw error;
       }
+      if (result === 'interrupted') return 'pending';
       if (result === 'pending') {
         addNotification(
           NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,

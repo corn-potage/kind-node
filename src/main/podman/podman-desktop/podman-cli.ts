@@ -132,8 +132,14 @@ export function execPromise(
     const process = spawn(command, args, {
       env,
       shell: shellValue,
-      timeout: options?.timeout,
     });
+    const timeout = options?.timeout;
+    const timer = timeout
+      ? setTimeout(() => {
+          reject(new Error(`Podman command timed out after ${timeout} ms.`));
+          process.kill();
+        }, timeout)
+      : undefined;
     let bytes = 0;
     const withinLimit = (chunk: string) => {
       if (!options?.maxOutputBytes) return true;
@@ -147,6 +153,7 @@ export function execPromise(
       return false;
     };
     process.on('error', (error) => {
+      clearTimeout(timer);
       let content = '';
       if (stdOut && stdOut !== '') {
         content += `${stdOut}\n`;
@@ -168,7 +175,8 @@ export function execPromise(
       }
     });
 
-    process.on('close', (exitCode) => {
+    process.on('close', (exitCode, signal) => {
+      clearTimeout(timer);
       let content = '';
       if (stdOut && stdOut !== '') {
         content += `${stdOut}\n`;
@@ -178,7 +186,11 @@ export function execPromise(
       }
 
       if (exitCode !== 0) {
-        reject(content);
+        reject(
+          new Error(
+            content.trim() || `Podman command failed (${signal ?? exitCode}).`,
+          ),
+        );
       }
       resolve(stdOut.trim());
     });

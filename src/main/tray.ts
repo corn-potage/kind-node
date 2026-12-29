@@ -184,6 +184,14 @@ const getNodePackageListMenu = () => {
   }
 };
 
+const requestTrayStop = () =>
+  stopPodmanFromTray(() =>
+    dialog.showErrorBox(
+      i18n.t('TrayPodmanStopFailed'),
+      i18n.t('TrayPodmanStopAdvice'),
+    ),
+  );
+
 const getPodmanMenuItem = async () => {
   if (isLinux()) {
     podmanTrayMenu = [];
@@ -210,7 +218,7 @@ const getPodmanMenuItem = async () => {
         // stop or start?
         if (status === 'Running' || status === 'Starting') {
           // stop
-          void stopPodmanFromTray();
+          void requestTrayStop();
         } else {
           openOrFocusWindow();
           openPodmanModal();
@@ -241,7 +249,7 @@ function createCustomTrayWindow() {
     webPreferences: {
       ...SECURE_WEB_PREFERENCES,
       partition: 'kindnode-tray',
-      preload: _getAssetPath('trayIndex.js'),
+      preload: _getAssetPath('trayIndex.cjs'),
     },
     vibrancy: isMac() ? 'sidebar' : undefined,
   });
@@ -299,7 +307,7 @@ function createCustomTrayWindow() {
     const { status } = await getCustomPodmanMenuItem();
     logger.info('clicked on podman machine');
     if (status === 'isRunning') {
-      void stopPodmanFromTray();
+      void requestTrayStop();
     } else {
       openOrFocusWindow();
       openPodmanModal();

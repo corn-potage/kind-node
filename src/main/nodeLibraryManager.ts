@@ -47,6 +47,7 @@ import type {
 import {
   type ImageCandidate,
   discoverImage,
+  stageCandidate,
 } from './containers/imageDiscovery';
 import { getContainerRuntime } from './containers/runtime';
 import { httpGetJson } from './httpReq.js';
@@ -213,6 +214,16 @@ export const updateLocalNodeAndPackageLibrary = async () => {
 // A check never pulls. When applying, revalidate that the mutable tag still
 // names the manifest last offered to the user.
 const offers = new Map<NodeId, string>();
+export const stageOfferedImage = async (
+  nodeId: NodeId,
+  candidate: ImageCandidate,
+) => {
+  if (offers.get(nodeId) !== candidate.reference)
+    throw new Error('Check for updates again.');
+  const identity = await stageCandidate(candidate);
+  if (offers.get(nodeId) === candidate.reference) offers.delete(nodeId);
+  return identity;
+};
 export const getCheckForControllerUpdate = async (
   nodeId: NodeId,
   onImage?: (candidate: ImageCandidate) => void,
@@ -250,11 +261,14 @@ export const getCheckForControllerUpdate = async (
       node.config.configValuesMap.serviceVersion
   )
     throw new Error('Client changed during update check.');
-  if (onImage) {
-    const offered = offers.get(nodeId);
-    if (offered && offered !== candidate?.reference)
+  if (onImage && candidate) {
+    if (offers.get(nodeId) !== candidate.reference) {
+      offers.delete(nodeId);
+      if (current.updateAvailable)
+        updateNode({ ...current, updateAvailable: false });
       throw new Error('The available image changed. Check for updates again.');
-    if (candidate) onImage(candidate);
+    }
+    onImage(candidate);
   } else if (candidate) {
     offers.set(nodeId, candidate.reference);
   } else offers.delete(nodeId);

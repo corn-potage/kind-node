@@ -7,7 +7,10 @@ import {
   discoverImage,
   stageCandidate,
 } from '../../main/containers/imageDiscovery';
-import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
+import {
+  getCheckForControllerUpdate,
+  stageOfferedImage,
+} from '../../main/nodeLibraryManager';
 const m = vi.hoisted(() => ({
   getNode: vi.fn(),
   updateNode: vi.fn(),
@@ -57,7 +60,10 @@ test('checks a floating tag even with the same bundled spec and downloads only a
   expect(approve).toHaveBeenCalledWith({ id, reference: `${image}@${digest}` });
   m.inspectImage.mockResolvedValue({ id: id.slice(7) });
   const reference = `${image}@${digest}`;
-  await stageCandidate({ reference, id });
+  await stageOfferedImage('client', { reference, id });
+  await expect(stageOfferedImage('client', { reference, id })).rejects.toThrow(
+    'Check for updates',
+  );
   expect(m.pullImage).toHaveBeenCalledWith(reference);
   m.inspectImage.mockResolvedValue({ id: old });
   await expect(stageCandidate({ reference, id })).rejects.toThrow('identity');
@@ -134,4 +140,38 @@ test('a tag change between the offer and approval requires a new check', async (
   );
   expect(approve).not.toHaveBeenCalled();
   expect(m.pullImage).not.toHaveBeenCalled();
+});
+
+test('a stale badge cannot authorize a moved image even on repeated attempts', async () => {
+  const node = client();
+  node.updateAvailable = true;
+  m.getNode.mockReturnValue(node);
+  fetcher
+    .mockResolvedValueOnce(new Response(manifest))
+    .mockImplementation(async () =>
+      Response.json({ config: { digest: `sha256:${'c'.repeat(64)}` } }),
+    );
+  await getCheckForControllerUpdate('client');
+  const approve = vi.fn();
+  for (let i = 0; i < 2; i++)
+    await expect(
+      getCheckForControllerUpdate('client', approve),
+    ).rejects.toThrow('changed');
+  expect(m.updateNode).toHaveBeenCalledWith(
+    expect.objectContaining({ updateAvailable: false }),
+  );
+  expect(approve).not.toHaveBeenCalled();
+  await getCheckForControllerUpdate('client');
+  await getCheckForControllerUpdate('client', approve);
+  expect(approve).toHaveBeenCalledOnce();
+});
+test('a bundled spec upgrade supersedes a prior floating offer', async () => {
+  const node = client();
+  m.getNode.mockReturnValue(node);
+  fetcher.mockResolvedValueOnce(new Response(manifest));
+  await getCheckForControllerUpdate('client');
+  node.spec.version = '0.0.1';
+  const approve = vi.fn();
+  expect(await getCheckForControllerUpdate('client', approve)).toEqual(spec);
+  expect(approve).not.toHaveBeenCalled();
 });

@@ -44,10 +44,7 @@ import {
   getImageReference,
   getRetainedImageReference,
 } from './containers/containerSpec';
-import {
-  type ImageCandidate,
-  stageCandidate,
-} from './containers/imageDiscovery';
+import type { ImageCandidate } from './containers/imageDiscovery';
 import {
   NETWORK_POLICY_LABEL,
   NETWORK_POLICY_VERSION,
@@ -72,7 +69,10 @@ import {
 import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
-import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
+import {
+  getCheckForControllerUpdate,
+  stageOfferedImage,
+} from './nodeLibraryManager.js';
 import {
   areNodeStartsBlocked,
   assertNodeStartsAllowed,
@@ -1068,7 +1068,9 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       },
       getNode,
     );
-  const identity = candidate ? await stageCandidate(candidate) : undefined;
+  const identity = candidate
+    ? await stageOfferedImage(nodeId, candidate)
+    : undefined;
   const target = identity
     ? {
         reference: getImageReference(node),

@@ -19,8 +19,7 @@ const UpdateWrapper = ({
 
   useEffect(() => {
     let active = true;
-    if (deeplink === 'update') setUpdateStatus('updateAvailable');
-    else if (deeplink === 'check') {
+    if (deeplink === 'update' || deeplink === 'check') {
       setUpdateStatus('checking');
       void electron
         .getCheckForControllerUpdate(nodeOverview.nodeId)

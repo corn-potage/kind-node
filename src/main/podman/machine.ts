@@ -7,18 +7,21 @@ export const KINDNODE_MACHINE_NAME = 'kindnode-machine';
 /**
  * @returns the podman machine created by KindNode (name KINDNODE_MACHINE_NAME)
  */
-export const getKindNodeMachine = async (): Promise<
-  MachineJSON | undefined
-> => {
+export const getKindNodeMachine = async (
+  strict = false,
+): Promise<MachineJSON | undefined> => {
   try {
     const result = await runCommand(['machine', 'list', '--format', 'json']);
     if (!result) {
+      if (strict) throw new Error('Could not list Podman machines.');
       logger.error(`Podman machine ls result returned: ${result}`);
       return undefined;
     }
 
     try {
       const machines: MachineJSON[] = JSON.parse(result);
+      if (strict && !Array.isArray(machines))
+        throw new Error('Invalid machine list.');
       if (Array.isArray(machines)) {
         for (const machine of machines) {
           if (machine && machine.Name === KINDNODE_MACHINE_NAME) {
@@ -28,10 +31,12 @@ export const getKindNodeMachine = async (): Promise<
         }
       }
     } catch (err) {
+      if (strict) throw err;
       logger.error('Error parsing machine ls output');
       logger.error(err);
     }
   } catch (err) {
+    if (strict) throw err;
     logger.error('Error running command podman machine list');
     logger.error(err);
   }

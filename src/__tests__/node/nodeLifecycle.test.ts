@@ -52,6 +52,7 @@ import {
 import { withNodeOperations } from '../../main/nodeOperations';
 import {
   removeNodePackage,
+  restoreMaintenanceClients,
   startNodePackage,
   stopAllNodePackages,
   stopClientsForShutdown,
@@ -871,6 +872,19 @@ describe('launch', () => {
     expect(quitApp).toHaveBeenCalledOnce();
   });
 
+  test('maintenance only restores clients running before the stop', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    nodes.set('reth', createNode('reth', NodeStatus.running));
+    const running = new Set<string>();
+    expect(await stopClientsForShutdown(undefined, running)).toBe(true);
+    expect(running).toEqual(new Set(['lighthouse', 'reth']));
+    await stopNode('reth', NodeStoppedBy.user);
+    expect(await restoreMaintenanceClients(running)).toBe(true);
+    expect(nodes.get('lighthouse').status).toBe(NodeStatus.running);
+    expect(nodes.get('geth').status).toBe(NodeStatus.stopped);
+    expect(nodes.get('reth').status).toBe(NodeStatus.stopped);
+  });
   test('preserves a single user-stopped client across automatic restart', async () => {
     createPackage(NodeStatus.running);
     await stopNode('geth', NodeStoppedBy.user);

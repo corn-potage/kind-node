@@ -749,6 +749,7 @@ const mayNeedShutdown = (status: NodeStatus | undefined) =>
 export const stopAllNodePackages = async (
   stoppedBy: NodeStoppedBy,
   onSettled?: () => void,
+  running?: Set<NodeId>,
 ) => {
   const results = await Promise.allSettled(
     nodePackageStore.getNodePackages().map(({ id }) =>
@@ -764,6 +765,12 @@ export const stopAllNodePackages = async (
           return;
         }
         try {
+          if (running && nodePackage.stoppedBy !== NodeStoppedBy.user) {
+            for (const { node } of getServicesInStartOrder(nodePackage)) {
+              if (nodeStore.getNode(node.id)?.status === NodeStatus.running)
+                running.add(node.id);
+            }
+          }
           await stopNodePackageUnlocked(
             id,
             nodePackage.stoppedBy === NodeStoppedBy.user
@@ -795,14 +802,18 @@ const getStandaloneNodes = () => {
 const getStandaloneContainerNodes = () =>
   getStandaloneNodes().filter(isDockerNode);
 
-export const stopClientsForShutdown = async (onSettled?: () => void) => {
+export const stopClientsForShutdown = async (
+  onSettled?: () => void,
+  running?: Set<NodeId>,
+) => {
   const [packagesStopped, standaloneResults] = await Promise.all([
-    stopAllNodePackages(NodeStoppedBy.shutdown, onSettled),
+    stopAllNodePackages(NodeStoppedBy.shutdown, onSettled, running),
     Promise.allSettled(
       getStandaloneContainerNodes().map(({ id }) =>
         withNodeOperations([id], async () => {
           const node = nodeStore.getNode(id);
           if (node && mayNeedShutdown(node.status)) {
+            if (node.status === NodeStatus.running) running?.add(id);
             await stopNodeUnlocked(id, NodeStoppedBy.shutdown);
           }
         }).finally(onSettled),
@@ -814,6 +825,30 @@ export const stopClientsForShutdown = async (onSettled?: () => void) => {
     packagesStopped &&
     standaloneResults.every(({ status }) => status === 'fulfilled')
   );
+};
+
+// The snapshot is taken under the stop locks. Check again for user stops,
+// deletion and outstanding operations before restoring each individual client.
+export const restoreMaintenanceClients = async (running: Set<NodeId>) => {
+  let restored = true;
+  for (const id of running) {
+    const node = nodeStore.getNode(id);
+    if (
+      !node ||
+      node.stoppedBy !== NodeStoppedBy.shutdown ||
+      node.status !== NodeStatus.stopped ||
+      isNodeOperationPending(id) ||
+      hasPendingJournalOperation(id)
+    )
+      continue;
+    try {
+      await startNode(id);
+    } catch (error) {
+      restored = false;
+      logger.error('Unable to resume client after maintenance', error);
+    }
+  }
+  return restored;
 };
 
 export const restartStandaloneClientsStoppedByShutdown = async () => {

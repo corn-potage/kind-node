@@ -152,7 +152,7 @@
   "WorkInProgress": "This build is still a Work In Progress, and some features might not work as intended. Please let us know of any issues you might encounter.",
   "JoinDiscord": "Join us on Discord",
   "ResetNodeSettingsModal": "Reset node settings",
-  "ResetNodeSettingsQuestion": "Reset settings to defaults and keep the network, data folder and client version?",
+  "ResetNodeSettingsQuestion": "Reset editable settings to defaults? The network, data folder, client version and settings fixed at first start will stay the same.",
   "ResetNodeSettingsFailed": "Settings could not be reset. Stop the node and finish any pending operations before trying again.",
   "Appearance": "Appearance",
   "AutoFollowsComputerSetting": "Auto (Follows computer setting)",

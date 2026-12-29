@@ -1374,6 +1374,40 @@ describe('saving settings', () => {
       node.spec.execution.input.defaultConfig.httpApis,
     );
   });
+  test.each([true, false])(
+    'reset respects initial settings when initialized is %s',
+    async (initialized) => {
+      withSettings();
+      const node = nodes.get('geth');
+      node.runtime.initialized = initialized;
+      node.lastStartedTimestampMs = undefined;
+      Object.assign(node.spec.configTranslation, {
+        syncMode: { hideFromUserAfterStart: true },
+        genesis: { initCommandConfig: true },
+        hidden: { hideFromUserAfterStart: true },
+      });
+      Object.assign(node.spec.execution, {
+        input: {
+          defaultConfig: {
+            syncMode: 'snap',
+            genesis: 'default',
+            hidden: 'default',
+            httpPort: '1234',
+          },
+        },
+      });
+      Object.assign(node.config.configValuesMap, {
+        syncMode: 'archive',
+        genesis: 'original',
+      });
+      await resetNodeConfig(node.id);
+      const values = nodes.get('geth').config.configValuesMap;
+      expect(values.syncMode).toBe(initialized ? 'archive' : 'snap');
+      expect(values.genesis).toBe(initialized ? 'original' : 'default');
+      expect(values.hidden).toBe(initialized ? undefined : 'default');
+      expect(values.httpPort).toBe('1234');
+    },
+  );
   test('merge validated values onto the stored config by ID', async () => {
     withSettings();
     await updateNodeSettings('geth', {

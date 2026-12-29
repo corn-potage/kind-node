@@ -589,7 +589,25 @@ export const resetNodeConfig = (nodeId: NodeId) =>
       node.spec.execution.input?.defaultConfig ?? {},
     );
     const current = node.config.configValuesMap;
-    for (const key of ['network', 'chainId', 'dataDir', 'serviceVersion']) {
+    const preserved = new Set([
+      'network',
+      'chainId',
+      'dataDir',
+      'serviceVersion',
+    ]);
+    if (
+      node.runtime.initialized ||
+      node.runtime.initCommandCompleted ||
+      node.lastStartedTimestampMs
+    ) {
+      for (const [key, control] of Object.entries(
+        node.spec.configTranslation ?? {},
+      )) {
+        if (control.hideFromUserAfterStart || control.initCommandConfig)
+          preserved.add(key);
+      }
+    }
+    for (const key of preserved) {
       if (Object.hasOwn(current, key))
         values[key] = structuredClone(current[key]);
       else delete values[key];

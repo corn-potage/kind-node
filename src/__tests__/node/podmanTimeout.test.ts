@@ -12,7 +12,7 @@ vi.mock('../../main/podman/podman-desktop/util', () => ({
   isWindows: () => false,
 }));
 afterEach(() => vi.useRealTimers());
-const run = () => {
+const run = (maxOutputBytes?: number) => {
   vi.useFakeTimers();
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
@@ -26,6 +26,7 @@ const run = () => {
     child,
     result: execPromise('podman', ['logs', 'client'], {
       timeout: 100,
+      maxOutputBytes,
       shell: false,
     }),
   };
@@ -44,4 +45,12 @@ test('normal completion cancels the deadline', async () => {
   await expect(result).resolves.toBe('');
   await vi.advanceTimersByTimeAsync(100);
   expect(child.kill).not.toHaveBeenCalled();
+});
+test('output overflow cancels the deadline before close', async () => {
+  const { child, result } = run(2);
+  child.stdout.write('abc');
+  await expect(result).rejects.toThrow('output exceeded');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(child.kill).toHaveBeenCalledOnce();
+  child.emit('close', null, 'SIGTERM');
 });

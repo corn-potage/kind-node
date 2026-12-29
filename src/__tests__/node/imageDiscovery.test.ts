@@ -198,3 +198,21 @@ test('a stopped client checks the staged image and can discover a later one', as
   expect(await getCheckForControllerUpdate('client')).toEqual(spec);
   expect(m.imageExists).toHaveBeenLastCalledWith(old);
 });
+
+test('a persisted badge without an in-memory offer must be refreshed after restart', async () => {
+  const node = client();
+  node.updateAvailable = true;
+  m.getNode.mockReturnValue(node);
+  fetcher.mockImplementation(async () => new Response(manifest));
+  const approve = vi.fn();
+  await expect(
+    getCheckForControllerUpdate('reopened', approve),
+  ).rejects.toThrow('Check for updates');
+  expect(approve).not.toHaveBeenCalled();
+  expect(m.updateNode).toHaveBeenCalledWith(
+    expect.objectContaining({ updateAvailable: false }),
+  );
+  await getCheckForControllerUpdate('reopened');
+  await getCheckForControllerUpdate('reopened', approve);
+  expect(approve).toHaveBeenCalledOnce();
+});

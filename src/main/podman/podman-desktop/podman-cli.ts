@@ -147,6 +147,7 @@ export function execPromise(
       bytes += Buffer.byteLength(chunk);
       if (bytes <= options.maxOutputBytes) return true;
       if (previous <= options.maxOutputBytes) {
+        clearTimeout(timer);
         process.kill();
         reject(new Error('Podman output exceeded the configured limit.'));
       }

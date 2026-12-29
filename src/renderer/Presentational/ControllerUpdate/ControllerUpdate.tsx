@@ -29,19 +29,28 @@ const ControllerUpdate = () => {
     UserSpecDiff[] | undefined
   >();
 
-  const getAndSetLatestController = async () => {
-    const latestControllerIfNewerAvailable: NodeSpecification | undefined =
-      await electron.getCheckForControllerUpdate(selectedNode?.id);
-    if (latestControllerIfNewerAvailable) {
-      setLatestController(latestControllerIfNewerAvailable);
-    }
-  };
-
+  const nodeId = selectedNode?.id;
+  const [checkFailed, setCheckFailed] = useState(false);
   useEffect(() => {
-    void getAndSetLatestController().catch(() =>
-      setChangeMessage(t('ClientCheckFailed')),
-    );
-  }, [selectedNode]);
+    let active = true;
+    setLatestController(undefined);
+    setChangeMessage(undefined);
+    setUserSpecDiffs(undefined);
+    setCheckFailed(false);
+    if (nodeId) {
+      void electron.getCheckForControllerUpdate(nodeId).then(
+        (latest) => {
+          if (active) setLatestController(latest);
+        },
+        () => {
+          if (active) setCheckFailed(true);
+        },
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [nodeId]);
 
   useEffect(() => {
     let newSpecDiffs;
@@ -66,7 +75,7 @@ const ControllerUpdate = () => {
             // biome-ignore lint/suspicious/noArrayIndexKey: <explanation>
             return <div key={index}>{diff.message}</div>;
           })}
-          <p>{sChangeMessage}</p>
+          <p>{checkFailed ? t('ClientCheckFailed') : sChangeMessage}</p>
         </div>
       </div>
     </div>

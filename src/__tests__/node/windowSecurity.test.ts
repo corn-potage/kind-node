@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type Node from '../../common/node';
 import { getNodeRpcPorts, isLocalRpcRequest } from '../../main/corsMiddleware';
-import { isAllowedExternalUrl } from '../../main/windowSecurity';
+import { isAllowedExternalUrl, isTraySender } from '../../main/windowSecurity';
 
 vi.mock('electron', () => ({ shell: { openExternal: vi.fn() } }));
 vi.mock('../../main/logger', () => ({
@@ -58,4 +58,24 @@ describe('local RPC access', () => {
     expect(isLocalRpcRequest('http://192.168.1.2:8545/', ports)).toBe(false);
     expect(isLocalRpcRequest('https://localhost:8545/', ports)).toBe(false);
   });
+});
+
+it('only accepts the current tray main frame at the local tray URL', () => {
+  const url = 'file:///app/trayIndex.html';
+  const mainFrame = { url };
+  const sender = { isDestroyed: () => false, mainFrame };
+  const window = {
+    isDestroyed: () => false,
+    webContents: sender,
+  } as unknown as Electron.BrowserWindow;
+  const event = {
+    sender,
+    senderFrame: mainFrame,
+  } as unknown as Electron.IpcMainEvent;
+  expect(isTraySender(event, window, url)).toBe(true);
+  expect(isTraySender(event, window, 'file:///different')).toBe(false);
+  expect(isTraySender({ ...event, senderFrame: null }, window, url)).toBe(
+    false,
+  );
+  expect(isTraySender(event, null, url)).toBe(false);
 });

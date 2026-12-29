@@ -191,16 +191,19 @@ merge.withOptions = <T extends IObject[]>(
 export const mergeObjectReducer = <T extends object>(
   state: T,
   action: object,
-) => merge(state, action) as T;
+) => merge.withOptions({ mergeArrays: false }, state, action) as T;
 
 export const mergeObjectReducerWithReset = (
   state: object,
-  action: { type?: string; payload?: { reset?: boolean } & object },
+  action: {
+    type?: string;
+    payload?: { reset?: boolean } & object;
+  },
 ) => {
   if (action.payload?.reset) {
     return {};
   }
-  return merge(state, action.payload || {});
+  return merge.withOptions({ mergeArrays: false }, state, action.payload || {});
 };
 
 export default merge;

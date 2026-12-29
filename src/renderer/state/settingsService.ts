@@ -9,11 +9,11 @@ type CustomerErrorType = {
 
 // Define a service using a base URL and expected endpoints
 // lots of issues in RTKQ github complaining about typescript breaking changes
-export const RtkqSettingsService: any = createApi({
+export const RtkqSettingsService = createApi({
   reducerPath: 'RtkqSettingsService',
   baseQuery: fakeBaseQuery<CustomerErrorType>(),
   endpoints: (builder) => ({
-    getSettings: builder.query<Settings, null>({
+    getSettings: builder.query<Settings, void>({
       queryFn: async () => {
         let data;
         try {
@@ -28,7 +28,7 @@ export const RtkqSettingsService: any = createApi({
         return { data };
       },
     }),
-    getIsPodmanInstalled: builder.query<boolean, null>({
+    getIsPodmanInstalled: builder.query<boolean, void>({
       queryFn: async () => {
         let data;
         try {

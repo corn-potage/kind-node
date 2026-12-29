@@ -44,12 +44,14 @@ import {
   getImageReference,
   getRetainedImageReference,
 } from './containers/containerSpec';
+import type { ImageCandidate } from './containers/imageDiscovery';
 import {
   NETWORK_POLICY_LABEL,
   NETWORK_POLICY_VERSION,
 } from './containers/networkPolicy';
 import {
   ensurePackageNetwork,
+  getImageVersion,
   getNodeNetwork,
   getRunCommandForDisplay,
   inspectNodeContainer,
@@ -67,7 +69,10 @@ import {
 import { forgetHistory } from './history/recorder';
 import logger from './logger';
 import { setLastRunningTime } from './node/setLastRunningTime';
-import { getCheckForControllerUpdate } from './nodeLibraryManager.js';
+import {
+  getCheckForControllerUpdate,
+  stageOfferedImage,
+} from './nodeLibraryManager.js';
 import {
   areNodeStartsBlocked,
   assertNodeStartsAllowed,
@@ -324,7 +329,7 @@ export const recoverFailedUpgradeUnlocked = async (
   nodeId: NodeId,
   cause: string,
 ): Promise<Node | undefined> => {
-  const node = nodeStore.getNode(nodeId);
+  let node = nodeStore.getNode(nodeId);
   if (!node || !isUpgradeUnverified(node)) return undefined;
   const { upgrade } = node.runtime;
   if (
@@ -336,7 +341,7 @@ export const recoverFailedUpgradeUnlocked = async (
     // stop error and require an explicit retry before any replacement.
     try {
       await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
-      node.status = NodeStatus.stopped;
+      node = nodeStore.getNode(nodeId);
     } catch (error) {
       const failed = nodeStore.getNode(nodeId);
       if (failed?.runtime.upgrade) {
@@ -578,14 +583,44 @@ export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
     return nodeStore.updateNodeProperties(nodeId, { config });
   });
 
-export const resetNodeConfig = (nodeId: NodeId) => {
-  const existingNode = nodeStore.getNode(nodeId);
-
-  existingNode.config.configValuesMap = existingNode.spec.execution.input
-    ?.defaultConfig as ConfigValuesMap;
-
-  nodeStore.updateNode(existingNode);
-};
+export const resetNodeConfig = (nodeId: NodeId) =>
+  withNodeOperations([nodeId], async () => {
+    const node = nodeStore.getNode(nodeId);
+    if (!node) throw new Error('The node no longer exists.');
+    if (SETTINGS_LOCKED_STATUSES.has(node.status))
+      throw new Error('Stop the node before changing its settings.');
+    assertNoPendingOperation(nodeId);
+    const values: ConfigValuesMap = structuredClone(
+      node.spec.execution.input?.defaultConfig ?? {},
+    );
+    const current = node.config.configValuesMap;
+    const preserved = new Set([
+      'network',
+      'chainId',
+      'dataDir',
+      'serviceVersion',
+    ]);
+    if (
+      node.runtime.initialized ||
+      node.runtime.initCommandCompleted ||
+      node.lastStartedTimestampMs
+    ) {
+      for (const [key, control] of Object.entries(
+        node.spec.configTranslation ?? {},
+      )) {
+        if (control.hideFromUserAfterStart || control.initCommandConfig)
+          preserved.add(key);
+      }
+    }
+    for (const key of preserved) {
+      if (Object.hasOwn(current, key))
+        values[key] = structuredClone(current[key]);
+      else delete values[key];
+    }
+    nodeStore.updateNodeProperties(nodeId, {
+      config: { ...node.config, configValuesMap: values },
+    });
+  });
 
 export type RemovalOptions = {
   isDeleteStorage: boolean;
@@ -818,6 +853,7 @@ const clientAnswered = (
 // otherwise a reading of its own. A successful check clears the marker once.
 // Normal polls never write.
 export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
+  if (areNodeStartsBlocked()) return;
   const now = Date.now();
   for (const client of Object.values(snapshot.clients)) {
     const node = getNode(client.nodeId);
@@ -839,7 +875,8 @@ export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
       if (
         upgrading &&
         !upgrade.noticeTimestampMs &&
-        now - upgrade.startedAtMs > UNVERIFIED_UPGRADE_NOTICE_MS
+        now - Math.max(upgrade.startedAtMs, since) >
+          UNVERIFIED_UPGRADE_NOTICE_MS
       ) {
         // Opening or migrating a large database can take a long time. Say
         // so once, and keep checking rather than rolling back.
@@ -954,6 +991,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         if (rolledBack()) return 'rolledBack';
         throw error;
       }
+      if (result === 'interrupted') return 'pending';
       if (result === 'pending') {
         addNotification(
           NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
@@ -996,15 +1034,17 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     }
     return finish(await restartAndCheck(current.spec.version));
   }
-  // todo: could put this check after stopping?
-  const availableSpec = await getCheckForControllerUpdate(nodeId);
+  let candidate: ImageCandidate | undefined;
+  const availableSpec = await getCheckForControllerUpdate(nodeId, (image) => {
+    candidate = image;
+  });
   let node = getNode(nodeId);
   // After going back to a previous image, an update without a newer spec
   // retries the image the spec's tag points at, keeping the settings.
-  const retryingImage =
-    !!node.runtime.pinnedImageId &&
-    (availableSpec === undefined ||
-      availableSpec.version === node.spec.version);
+  const retryingImage = availableSpec
+    ? availableSpec.version === node.spec.version &&
+      !!(node.runtime.image || node.runtime.pinnedImageId)
+    : !!node.runtime.pinnedImageId;
   if (availableSpec === undefined && !retryingImage) {
     logger.error('Unable to update node. No newer controller found.');
     addNotification(
@@ -1028,6 +1068,17 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       },
       getNode,
     );
+  const identity = candidate
+    ? await stageOfferedImage(nodeId, candidate)
+    : undefined;
+  const target = identity
+    ? {
+        reference: getImageReference(node),
+        id: identity.id,
+        version: getImageVersion(identity, getImageReference(node)),
+      }
+    : undefined;
+  assertNodeStartsAllowed();
   // Refuse a version that can't open the data before stopping anything.
   const compatibility = checkDataCompatibility(
     newSpec.specId,
@@ -1036,11 +1087,12 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       (node.runtime.initialized || node.runtime.processIds?.length
         ? getImageReference(node)
         : undefined),
-    getImageReference({
-      ...node,
-      spec: newSpec,
-      config: { ...node.config, configValuesMap: newConfigValuesMap },
-    }),
+    target?.version ??
+      getImageReference({
+        ...node,
+        spec: newSpec,
+        config: { ...node.config, configValuesMap: newConfigValuesMap },
+      }),
   );
   if (!compatibility.compatible) throw new Error(compatibility.reason);
   // An explicit retry may select the currently available newer spec. Save
@@ -1058,6 +1110,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     try {
       await stopNodeUnlocked(nodeId, NodeStoppedBy.nodeUpdate);
     } catch (error) {
+      if (!retryingUpdate) finishJournalEntry(nodeId);
       addNotification(
         NOTIFICATIONS.WARNING.CLIENT_UPDATE_ERROR,
         node.spec.displayName,
@@ -1085,7 +1138,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         earlier?.configValuesMap ??
         structuredClone(node.config.configValuesMap),
     },
-    to: { specVersion: newSpec.version },
+    to: { specVersion: newSpec.version, ...target },
     startedAtMs: Date.now(),
     ...previousRunRisk(node.runtime.upgrade),
   };

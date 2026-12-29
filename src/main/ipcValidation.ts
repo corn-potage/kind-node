@@ -108,7 +108,8 @@ export const asOptionalBoolean = (
 export const asId = (value: unknown, name = 'ID'): string => {
   if (
     typeof value !== 'string' ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(value)
+    FORBIDDEN_KEYS.has(value) ||
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(value)
   ) {
     throw new IpcValidationError(`Invalid ${name}.`);
   }

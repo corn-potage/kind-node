@@ -44,6 +44,7 @@ import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
 import {
   applyNodeUpdate,
   getNodeUpdateForDisplay,
+  resetNodeConfig,
   startNode,
   stopNode,
   updateNodeSettings,
@@ -51,6 +52,7 @@ import {
 import { withNodeOperations } from '../../main/nodeOperations';
 import {
   removeNodePackage,
+  restoreMaintenanceClients,
   startNodePackage,
   stopAllNodePackages,
   stopClientsForShutdown,
@@ -725,6 +727,22 @@ describe('interrupted client updates', () => {
     expect(retried.runtime.upgrade?.failure).toBeUndefined();
   });
 
+  test('interrupted verification defers without reporting slow startup or repair', async () => {
+    const node = interruptUpdate();
+    vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+      ...node.spec,
+      version: '2.0.0',
+    });
+    vi.mocked(verifyUpgrade).mockResolvedValueOnce('interrupted');
+    expect(await applyNodeUpdate(node.id)).toBe(true);
+    expect(getJournalEntries()).toEqual([]);
+    expect(nodes.get(node.id).runtime.upgrade?.to.specVersion).toBe('2.0.0');
+    expect(nodes.get(node.id).runtime.upgrade?.failure).toBeUndefined();
+    expect(addNotification).not.toHaveBeenCalledWith(
+      NOTIFICATIONS.WARNING.CLIENT_UPDATE_UNVERIFIED,
+      expect.anything(),
+    );
+  });
   test('an update still opening its database is checked later', async () => {
     const node = interruptUpdate();
     vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
@@ -870,6 +888,19 @@ describe('launch', () => {
     expect(quitApp).toHaveBeenCalledOnce();
   });
 
+  test('maintenance only restores clients running before the stop', async () => {
+    createPackage(NodeStatus.running);
+    await stopNode('geth', NodeStoppedBy.user);
+    nodes.set('reth', createNode('reth', NodeStatus.running));
+    const running = new Set<string>();
+    expect(await stopClientsForShutdown(undefined, running)).toBe(true);
+    expect(running).toEqual(new Set(['lighthouse', 'reth']));
+    await stopNode('reth', NodeStoppedBy.user);
+    expect(await restoreMaintenanceClients(running)).toBe(true);
+    expect(nodes.get('lighthouse').status).toBe(NodeStatus.running);
+    expect(nodes.get('geth').status).toBe(NodeStatus.stopped);
+    expect(nodes.get('reth').status).toBe(NodeStatus.stopped);
+  });
   test('preserves a single user-stopped client across automatic restart', async () => {
     createPackage(NodeStatus.running);
     await stopNode('geth', NodeStoppedBy.user);
@@ -1344,6 +1375,69 @@ describe('saving settings', () => {
     nodes.set(node.id, node);
   };
 
+  test('reset respects locked states and preserves chain, storage and version', async () => {
+    await expect(resetNodeConfig('missing')).rejects.toThrow(
+      'no longer exists',
+    );
+    withSettings(NodeStatus.running);
+    await expect(resetNodeConfig('geth')).rejects.toThrow('Stop the node');
+    withSettings();
+    const node = nodes.get('geth');
+    Object.assign(node.config.configValuesMap, {
+      network: 'Hoodi',
+      chainId: '560048',
+      serviceVersion: 'v1',
+    });
+    Object.assign(node.spec.execution, {
+      input: { defaultConfig: { network: 'Mainnet', httpApis: ['eth'] } },
+    });
+    await resetNodeConfig('geth');
+    const values = nodes.get('geth').config.configValuesMap;
+    expect(values).toEqual({
+      network: 'Hoodi',
+      chainId: '560048',
+      serviceVersion: 'v1',
+      dataDir: '/data/geth',
+      httpApis: ['eth'],
+    });
+    expect(values.httpApis).not.toBe(
+      node.spec.execution.input.defaultConfig.httpApis,
+    );
+  });
+  test.each([true, false])(
+    'reset respects initial settings when initialized is %s',
+    async (initialized) => {
+      withSettings();
+      const node = nodes.get('geth');
+      node.runtime.initialized = initialized;
+      node.lastStartedTimestampMs = undefined;
+      Object.assign(node.spec.configTranslation, {
+        syncMode: { hideFromUserAfterStart: true },
+        genesis: { initCommandConfig: true },
+        hidden: { hideFromUserAfterStart: true },
+      });
+      Object.assign(node.spec.execution, {
+        input: {
+          defaultConfig: {
+            syncMode: 'snap',
+            genesis: 'default',
+            hidden: 'default',
+            httpPort: '1234',
+          },
+        },
+      });
+      Object.assign(node.config.configValuesMap, {
+        syncMode: 'archive',
+        genesis: 'original',
+      });
+      await resetNodeConfig(node.id);
+      const values = nodes.get('geth').config.configValuesMap;
+      expect(values.syncMode).toBe(initialized ? 'archive' : 'snap');
+      expect(values.genesis).toBe(initialized ? 'original' : 'default');
+      expect(values.hidden).toBe(initialized ? undefined : 'default');
+      expect(values.httpPort).toBe('1234');
+    },
+  );
   test('merge validated values onto the stored config by ID', async () => {
     withSettings();
     await updateNodeSettings('geth', {
@@ -1466,6 +1560,18 @@ test('a new version that fails to start goes back to the previous version', asyn
   expect(packages.get('ethereum')?.status).toBe(NodeStatus.running);
 });
 
+test('a failed pre-update stop releases the new journal entry', async () => {
+  createPackage(NodeStatus.running);
+  const client = nodes.get('geth');
+  vi.mocked(getCheckForControllerUpdate).mockResolvedValue({
+    ...client.spec,
+    version: '2.0.0',
+  });
+  vi.mocked(stopPodmanNode).mockRejectedValueOnce(new Error('VM offline'));
+  await expect(applyNodeUpdate('geth')).rejects.toThrow('before updating');
+  expect(getJournalEntries()).toEqual([]);
+  expect(nodes.get('geth').status).toBe(NodeStatus.errorStopping);
+});
 test('retrying a version that failed goes back to the image that worked', async () => {
   createPackage(NodeStatus.running);
   const node = nodes.get('geth') as Node;

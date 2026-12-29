@@ -44,7 +44,7 @@ export const calcNewControllerConfig = (
           // Only keep values that are in the new controller options
           if (Array.isArray(value)) {
             const valuesToKeep = [];
-            for (const val in value) {
+            for (const val of value) {
               const isFound = newSelectOptions.find((option) => {
                 // if the option.config does
                 return option.value === val;

@@ -83,6 +83,8 @@ export interface ExecOptions {
   // logger?: Logger;
   env?: typeof process.env;
   shell?: boolean | string;
+  timeout?: number;
+  maxOutputBytes?: number;
 }
 
 export function execPromise(
@@ -127,8 +129,32 @@ export function execPromise(
   return new Promise((resolve, reject) => {
     let stdOut = '';
     let stdErr = '';
-    const process = spawn(command, args, { env, shell: shellValue });
+    const process = spawn(command, args, {
+      env,
+      shell: shellValue,
+    });
+    const timeout = options?.timeout;
+    const timer = timeout
+      ? setTimeout(() => {
+          reject(new Error(`Podman command timed out after ${timeout} ms.`));
+          process.kill();
+        }, timeout)
+      : undefined;
+    let bytes = 0;
+    const withinLimit = (chunk: string) => {
+      if (!options?.maxOutputBytes) return true;
+      const previous = bytes;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes <= options.maxOutputBytes) return true;
+      if (previous <= options.maxOutputBytes) {
+        clearTimeout(timer);
+        process.kill();
+        reject(new Error('Podman output exceeded the configured limit.'));
+      }
+      return false;
+    };
     process.on('error', (error) => {
+      clearTimeout(timer);
       let content = '';
       if (stdOut && stdOut !== '') {
         content += `${stdOut}\n`;
@@ -140,15 +166,18 @@ export function execPromise(
     });
     process.stdout.setEncoding('utf8');
     process.stdout.on('data', (data) => {
-      stdOut += data;
+      if (withinLimit(data)) stdOut += data;
     });
     process.stderr.setEncoding('utf8');
     process.stderr.on('data', (data) => {
-      stdErr += data;
-      console.error(data);
+      if (withinLimit(data)) {
+        stdErr += data;
+        if (!options?.maxOutputBytes) console.error(data);
+      }
     });
 
-    process.on('close', (exitCode) => {
+    process.on('close', (exitCode, signal) => {
+      clearTimeout(timer);
       let content = '';
       if (stdOut && stdOut !== '') {
         content += `${stdOut}\n`;
@@ -158,7 +187,11 @@ export function execPromise(
       }
 
       if (exitCode !== 0) {
-        reject(content);
+        reject(
+          new Error(
+            content.trim() || `Podman command failed (${signal ?? exitCode}).`,
+          ),
+        );
       }
       resolve(stdOut.trim());
     });

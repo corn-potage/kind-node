@@ -16,9 +16,12 @@ import { type ClientUpgrade, NodeStoppedBy } from '../common/node';
 
 type Side = ClientUpgrade['from'] | ClientUpgrade['to'];
 
-export const describeVersion = (side: Side) => {
+export const describeVersion = (
+  side: Side,
+  fallback = 'the previous version',
+) => {
   const version = parseClientVersion(side.version);
-  return version ? formatVersion(version) : 'the previous version';
+  return version ? formatVersion(version) : fallback;
 };
 
 export type RollbackDecision = { safe: boolean; reason: string };
@@ -37,7 +40,7 @@ export const assessRollback = (upgrade: ClientUpgrade): RollbackDecision => {
     return { safe: true, reason: 'Both images are the same client version.' };
   return {
     safe: false,
-    reason: `${describeVersion(upgrade.to)} may already have updated the data, and KindNode can’t confirm that ${describeVersion(upgrade.from)} can still read it.`,
+    reason: `${describeVersion(upgrade.to, 'the new version')} may already have updated the data, and KindNode can’t confirm that ${describeVersion(upgrade.from)} can still read it.`,
   };
 };
 
@@ -85,7 +88,7 @@ export const applyRollback = (
 
 export const rollbackMessage = (node: Node, cause: string) => {
   const { from, to } = node.runtime.upgrade;
-  return `${node.spec.displayName} ${describeVersion(to)} didn’t pass its checks (${cause}). KindNode went back to ${describeVersion(from)}. Your data is kept.`;
+  return `${node.spec.displayName} ${describeVersion(to, 'the new version')} didn’t pass its checks (${cause}). KindNode went back to ${describeVersion(from)}. Your data is kept.`;
 };
 
 /** Stops automatic restarts and explains the ways to repair the client. */
@@ -96,7 +99,7 @@ export const markNeedsRepair = (
   now = Date.now(),
 ): Node => {
   const { to } = node.runtime.upgrade;
-  const message = `${node.spec.displayName} ${describeVersion(to)} didn’t pass its checks (${cause}). ${reason} KindNode stopped it and kept its data. Start it to try again, open its logs to see why it failed, or remove it and add it again to sync from scratch.`;
+  const message = `${node.spec.displayName} ${describeVersion(to, 'the new version')} didn’t pass its checks (${cause}). ${reason} KindNode stopped it and kept its data. Start it to try again, open its logs to see why it failed, or remove it and add it again to sync from scratch.`;
   return {
     ...node,
     stoppedBy: NodeStoppedBy.user,

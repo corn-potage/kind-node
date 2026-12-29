@@ -12,7 +12,7 @@ import { getNode, updateNode } from '../state/nodes';
  */
 export const DEFINED_NODE_RUNNING_WAIT_TIME = 30000; // 30 seconds
 
-const timeouts: ReturnType<typeof setTimeout>[] = [];
+const timeouts = new Set<ReturnType<typeof setTimeout>>();
 
 /**
  * This wait a specific amount of time and then check to see if a node
@@ -28,33 +28,34 @@ export const setLastRunningTime = async (
   type: 'node' | 'nodeService',
 ) => {
   logger.info(`setLastRunningTime called for nodeId: ${nodeId}`);
-  timeouts.push(
-    setTimeout(() => {
-      let node: NodePackage | Node | undefined;
+  const timer = setTimeout(() => {
+    timeouts.delete(timer);
+    let node: NodePackage | Node | undefined;
+    if (type === 'node') {
+      node = getNodePackage(nodeId);
+    }
+    if (type === 'nodeService') {
+      node = getNode(nodeId);
+    }
+    if (node !== undefined && node.status === NodeStatus.running) {
+      logger.info(`setLastRunningTime, still running nodeId: ${nodeId}`);
+      node.lastRunningTimestampMs = Date.now();
       if (type === 'node') {
-        node = getNodePackage(nodeId);
+        updateNodePackage(node as NodePackage);
       }
       if (type === 'nodeService') {
-        node = getNode(nodeId);
+        updateNode(node as Node);
       }
-      if (node !== undefined && node.status === NodeStatus.running) {
-        logger.info(`setLastRunningTime, still running nodeId: ${nodeId}`);
-        node.lastRunningTimestampMs = Date.now();
-        if (type === 'node') {
-          updateNodePackage(node as NodePackage);
-        }
-        if (type === 'nodeService') {
-          updateNode(node as Node);
-        }
-      } else {
-        logger.info(`setLastRunningTime, not running(!) nodeId: ${nodeId}`);
-      }
-    }, DEFINED_NODE_RUNNING_WAIT_TIME), // wait 30 seconds
-  );
+    } else {
+      logger.info(`setLastRunningTime, not running(!) nodeId: ${nodeId}`);
+    }
+  }, DEFINED_NODE_RUNNING_WAIT_TIME);
+  timeouts.add(timer);
 };
 
 const onAppClose = () => {
   timeouts.forEach((timeout) => clearTimeout(timeout));
+  timeouts.clear();
 };
 
 registerExitHandler(onAppClose);

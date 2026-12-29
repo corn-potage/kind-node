@@ -173,7 +173,8 @@ export const readClient = async (
     beacon('v1/config/spec'),
     beacon('v1/node/peer_count'),
     beacon('v1/node/syncing'),
-    requestJson(`${url}/eth/v2/beacon/blocks/head`, signal)
+    requestJson(`${url}/eth/v1/beacon/blinded_blocks/head`, signal)
+      .catch(() => requestJson(`${url}/eth/v2/beacon/blocks/head`, signal))
       .then(record)
       .catch((): undefined => undefined),
     beacon('v1/node/version').catch((): undefined => undefined),
@@ -186,12 +187,14 @@ export const readClient = async (
     flag(sync.is_optimistic) ||
     (head?.execution_optimistic !== undefined &&
       flag(head.execution_optimistic));
-  const executionOffline = flag(sync.el_offline);
+  const executionOffline =
+    sync.el_offline === undefined ? undefined : flag(sync.el_offline);
   let block: number | undefined;
   let timestamp: number | undefined;
   if (head) {
     const message = record(record(head.data).message);
-    const payload = record(message.body).execution_payload;
+    const body = record(message.body);
+    const payload = body.execution_payload_header ?? body.execution_payload;
     if (payload && Math.abs(integer(message.slot) - current) <= 1) {
       block = integer(record(payload).block_number);
       timestamp = integer(record(payload).timestamp);

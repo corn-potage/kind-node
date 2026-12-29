@@ -21,12 +21,14 @@ import {
   evaluate,
 } from '../../main/health/evaluate';
 import { createHealthMonitor } from '../../main/health/monitor';
+import { createSnapSampler, snapProgress } from '../../main/health/nethermind';
 import { publicHeight, readClient, requestJson } from '../../main/health/rpc';
 import {
   getRuntime,
   publish,
   subscribeRuntime,
 } from '../../main/health/runtime';
+import { setNodeStartsBlocked } from '../../main/nodeOperations';
 
 const slot = 12345678;
 const timestamp = 1606824023 + slot * 12;
@@ -146,6 +148,19 @@ test.each([
   const data = observations();
   Object.assign(data[1].reading, flags);
   expect(snapshot(data).status).toBe(status);
+});
+
+test('advancing execution heads count even when the sync counter is flat', () => {
+  const data = observations();
+  const history = new Map<string, Progress>();
+  data[0].reading.syncing = true;
+  snapshot(data, now, history);
+  const later = now + 1200000;
+  for (const obs of data) obs.reading.observedAt = later;
+  data[0].reading.block++;
+  data[1].reading.current += 100;
+  data[1].reading.timestamp += 1200;
+  expect(snapshot(data, later, history).status).toBe('syncing');
 });
 
 test('observes a stalled sync, low peers and subsequent recovery', () => {
@@ -285,6 +300,14 @@ test('upgrade waits for new observations, allows sync and rejects disconnected p
   data[1].reading.executionOffline = true;
   const disconnected = snapshot(data);
   expect(pairConnected(pkg, disconnected, now, now)).toBe(false);
+  const paused = verifyUpgrade(pkg, now);
+  setNodeStartsBlocked(true);
+  try {
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(paused).resolves.toBe('interrupted');
+  } finally {
+    setNodeStartsBlocked(false);
+  }
   const result = verifyUpgrade(pkg, now);
   publish({ kind: 'health', id: 'eth', value: disconnected });
   publish({ kind: 'health', id: 'eth', value: fresh });
@@ -311,7 +334,7 @@ test('upgrade waits for new observations, allows sync and rejects disconnected p
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('translates head_slot as current and adds sync_distance, rejects missing flags', async () => {
+test('translates beacon progress and preserves unknown execution connectivity', async () => {
   const sync: Record<string, unknown> = {
     head_slot: '500',
     sync_distance: '50',
@@ -328,7 +351,17 @@ test('translates head_slot as current and adds sync_distance, rejects missing fl
         : url.endsWith('spec')
           ? { DEPOSIT_CHAIN_ID: '1' }
           : url.endsWith('head')
-            ? { message: { body: {} } }
+            ? {
+                message: {
+                  slot: '500',
+                  body: {
+                    execution_payload_header: {
+                      block_number: '25',
+                      timestamp: '1000',
+                    },
+                  },
+                },
+              }
             : { connected: '6' };
       return Response.json({ data, execution_optimistic: true });
     }),
@@ -336,6 +369,8 @@ test('translates head_slot as current and adds sync_distance, rejects missing fl
   const read = () => readClient(pair[1].node, new AbortController().signal);
   await expect(read()).resolves.toMatchObject({
     current: 500,
+    block: 25,
+    timestamp: 1000,
     target: 550,
     peers: 6,
     optimistic: true,
@@ -343,6 +378,8 @@ test('translates head_slot as current and adds sync_distance, rejects missing fl
   sync.is_optimistic = false;
   await expect(read()).resolves.toMatchObject({ optimistic: true });
   sync.el_offline = undefined;
+  await expect(read()).resolves.toMatchObject({ executionOffline: undefined });
+  sync.el_offline = 'invalid';
   await expect(read()).rejects.toThrow('flag');
 });
 
@@ -391,4 +428,32 @@ test('retries a transient status only once and respects cancellation', async () 
     requestJson('http://127.0.0.1', controller.signal),
   ).rejects.toThrow();
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('Nethermind Snap progress resets the stall timer, repeated ranges and announcements do not', () => {
+  const data = observations().slice(0, 1);
+  data[0].reading.syncing = true;
+  const history = new Map<string, Progress>();
+  const check = (minutes: number, percent: string) => {
+    const at = now + minutes * 60000;
+    data[0].reading.observedAt = at;
+    data[0].snap = snapProgress(
+      `Snap State Ranges (Phase 1 of 2): ( 5 %)\n\x1b[96mSnap\x1b[97m State Ranges (Phase 1 of 2): ( \x1b[33m${percent} %\x1b[97m)\nReceived New Block: 26737493`,
+    );
+    return evaluate('el', 'Mainnet', data, history, now, at);
+  };
+  expect(check(0, '7.02').status).toBe('syncing');
+  expect(check(20, '7.03').status).toBe('syncing');
+  expect(check(40, '7.03').status).toBe('stalled');
+  expect(check(41, '7.04').status).toBe('syncing');
+  expect(snapProgress('Received ForkChoice 26737492')).toBeUndefined();
+});
+test('log sampling is throttled and never blocks RPC', async () => {
+  vi.useFakeTimers();
+  const read = vi.fn(async () => 'Snap State Ranges (Phase 2 of 2): ( 11.2 %)');
+  const sample = createSnapSampler(read);
+  expect(sample('id', 0)).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sample('id', 15000)).toBe(111.2);
+  expect(read).toHaveBeenCalledOnce();
 });

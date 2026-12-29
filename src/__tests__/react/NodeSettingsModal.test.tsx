@@ -10,11 +10,19 @@ import {
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NodeSettingsModal } from '../../renderer/Presentational/ModalManager/NodeSettingsModal';
+import { ResetConfigModal } from '../../renderer/Presentational/ModalManager/ResetConfigModal';
 import type { ModalConfig } from '../../renderer/Presentational/ModalManager/modalUtils';
 
+const resetNodeConfig = vi.hoisted(() => vi.fn());
+vi.mock('../../renderer/state/hooks', () => ({
+  useAppDispatch: () => vi.fn(),
+  useAppSelector: () => selected,
+}));
+const selected = { id: 'geth' };
+vi.mock('../../renderer/state/node', () => ({ selectSelectedNode: vi.fn() }));
 const updateNode = vi.hoisted(() => vi.fn());
 vi.mock('../../renderer/electronGlobal', () => ({
-  default: { updateNode },
+  default: { updateNode, resetNodeConfig },
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -26,7 +34,7 @@ vi.mock('../../renderer/Generics/redesign/Modal/Modal', () => ({
   }: { children: ReactNode; modalOnSaveConfig: () => void }) => (
     <div>
       {children}
-      <button type="button" onClick={modalOnSaveConfig}>
+      <button type="button" onClick={() => modalOnSaveConfig()}>
         Save
       </button>
     </div>
@@ -82,4 +90,18 @@ it('stays open and shows the error when saving fails, then closes after a retry'
   updateNode.mockResolvedValueOnce({});
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+});
+
+it('keeps the reset dialog open after IPC failure and waits for a successful retry', async () => {
+  const close = vi.fn();
+  resetNodeConfig
+    .mockRejectedValueOnce(new Error('locked'))
+    .mockResolvedValueOnce(undefined);
+  render(<ResetConfigModal modalOnClose={close} />);
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('alert');
+  expect(close).not.toHaveBeenCalled();
+  expect(resetNodeConfig).toHaveBeenCalledWith('geth');
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });

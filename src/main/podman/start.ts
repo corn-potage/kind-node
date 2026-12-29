@@ -132,7 +132,7 @@ const waitForPodmanToFinishStarting = async (maxTime?: number) => {
     logger.info(
       'waitForPodmanToFinishStarting: checking again in 5 seconds...',
     );
-    await delay(20000);
+    await delay(5000);
   }
 };
 /**
@@ -153,7 +153,8 @@ const startPodman = async (): Promise<PodmanActionResult> => {
       'startPodman: Podman is already starting. Waiting for Podman to be running...',
     );
     // check every 5 seconds, for a total possible time of 3 minutes
-    await waitForPodmanToFinishStarting(3 * 60 * 1000);
+    if (!(await waitForPodmanToFinishStarting(3 * 60 * 1000)))
+      return { error: 'Timed out waiting for Podman to start.' };
 
     return true;
   }

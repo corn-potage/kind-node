@@ -14,12 +14,7 @@ const LogsWrapper = () => {
 
   useEffect(() => {
     const nodeLogsListener = (log: LogWithMetadata) => {
-      setLogs((prevState) => {
-        if (prevState.length < 1000) {
-          return [...prevState, log];
-        }
-        return [log];
-      });
+      setLogs((prevState) => [...prevState.slice(-999), log]);
     };
     console.log('LogsWrapper: isOpen. Listening for logs.');
     const unsubscribe = subscribeToChannel(CHANNELS.nodeLogs, nodeLogsListener);

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { NodeSpecification } from '../../../../common/nodeSpec.js';
+
 import { modalRoutes } from '../../../Presentational/ModalManager/modalUtils.js';
-import electron from '../../../electronGlobal.js';
+
 import { useAppDispatch } from '../../../state/hooks';
 import { setModalState } from '../../../state/modal';
 import Button, { type ButtonProps } from '../Button/Button';
@@ -233,9 +233,6 @@ export const Header = ({ nodeOverview, isPodmanRunning }: HeaderProps) => {
                       onClick={async () => {
                         // dispatch checkForUpdates, show loading icon?, then show success or error in-line?
                         setIsSettingsDisplayed(false);
-                        const isUpdateAvailable: NodeSpecification | undefined =
-                          await electron.getCheckForControllerUpdate(nodeId);
-                        console.log('isUpdateAvailable:', isUpdateAvailable);
                         dispatch(
                           setModalState({
                             isModalOpen: true,

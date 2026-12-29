@@ -1,3 +1,4 @@
+import { lt } from 'semver';
 import type { PodmanDetails } from '../../common/system';
 import {
   PODMAN_LATEST_VERSION,
@@ -12,12 +13,12 @@ export const getPodmanDetails = async (): Promise<PodmanDetails> => {
   const installedVersion = await getInstalledPodmanVersion();
   let isOutdated;
   if (installedVersion) {
-    isOutdated = installedVersion < PODMAN_MIN_VERSION;
+    isOutdated = lt(installedVersion, PODMAN_MIN_VERSION);
   }
   let isOptionalUpdateAvailable;
   // if outdated, leave as undefined because a required update takes precedent
   if (!isOutdated && installedVersion) {
-    isOptionalUpdateAvailable = installedVersion < PODMAN_LATEST_VERSION;
+    isOptionalUpdateAvailable = lt(installedVersion, PODMAN_LATEST_VERSION);
   }
 
   const details: PodmanDetails = {

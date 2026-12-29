@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { app } from 'electron';
 import semver from 'semver';
 import { quoteForPosixShell } from '../../common/commandArgs';
@@ -163,7 +163,7 @@ export const buildInstallScript = (
   packageManager: PackageManager,
   packageType: PackageType | null,
   packagePath: string,
-  appName: string,
+  _appName: string,
 ): string => {
   if (packageManager === 'dpkg') {
     // apt installs the verified local file and resolves its dependencies in
@@ -172,31 +172,23 @@ export const buildInstallScript = (
   }
   if (packageType === 'rpm') {
     if (packageManager === 'dnf' || packageManager === 'yum') {
+      return toScript([[packageManager, '-y', 'install', packagePath]], '');
+    }
+    if (packageManager === 'zypper')
       return toScript(
         [
-          [packageManager, '-y', 'remove', appName],
-          [packageManager, '-y', 'install', packagePath],
+          [
+            packageManager,
+            '--no-refresh',
+            'install',
+            '--allow-unsigned-rpm',
+            '-y',
+            '-f',
+            packagePath,
+          ],
         ],
-        '; ',
+        '',
       );
-    }
-    // zypper
-    return toScript(
-      [
-        [packageManager, 'remove', '-y', appName],
-        [packageManager, 'clean', '--all'],
-        [
-          packageManager,
-          '--no-refresh',
-          'install',
-          '--allow-unsigned-rpm',
-          '-y',
-          '-f',
-          packagePath,
-        ],
-      ],
-      '; ',
-    );
   }
   throw new Error(`Updating with ${packageManager} is not supported.`);
 };
@@ -251,18 +243,21 @@ export const quitAndInstall = async () => {
     app.name,
   );
   logger.info(`quitAndInstall script: ${script}`);
-  const result = spawnSync(
-    sudoTool,
-    buildSudoArgs(sudoTool, script, app.name),
-    {
-      encoding: 'utf-8',
-    },
-  );
-  if (result.status !== 0) {
-    throw new Error(
-      `The update was not installed: ${result.stderr?.trim() || result.error?.message || `exit ${result.status}`}`,
+  await new Promise<void>((resolve, reject) => {
+    execFile(
+      sudoTool,
+      buildSudoArgs(sudoTool, script, app.name),
+      (error, _stdout, stderr) => {
+        if (error)
+          reject(
+            new Error(
+              `The update was not installed: ${stderr.trim() || error.message}`,
+            ),
+          );
+        else resolve();
+      },
     );
-  }
+  });
   logger.info('quitAndInstall install done. relaunching ');
   app.relaunch();
   app.quit();

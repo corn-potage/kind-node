@@ -147,7 +147,7 @@ export const getSettings = () => {
   };
 };
 export const getSetHasSeenSplashscreen = () => true;
-export const getSetHasSeenAlphaModal = () => true;
+export const getSetHasSeenAlphaModal = async () => true;
 export const getIsPodmanInstalled = () => true;
 export const getIsPodmanRunning = () => true;
 

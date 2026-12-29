@@ -13,7 +13,7 @@ export const dontSuspendSystem = () => {
 };
 
 export const allowSuspendSystem = () => {
-  if (id) {
+  if (id !== undefined) {
     powerSaveBlocker.stop(id);
     id = undefined;
   }
@@ -62,8 +62,3 @@ export const initialize = () => {
     logger.info('PowerChange: On power!');
   });
 };
-
-logger.info(`Is on battery: ${powerMonitor.isOnBatteryPower()}`);
-logger.info(`on battery: ${powerMonitor.onBatteryPower}`);
-
-// dontSuspendSystem();

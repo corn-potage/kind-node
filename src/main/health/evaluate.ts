@@ -11,8 +11,15 @@ import { networks } from './rpc';
 export const cycleMs = 15000;
 const stallMs = 20 * 60_000;
 const fresh = (now: number, at: number) => now >= at && now - at <= 2 * cycleMs;
-export type Progress = { height: number; since: number; lowSince?: number };
+export type Progress = {
+  height: number;
+  snap?: number;
+  block?: number;
+  since: number;
+  lowSince?: number;
+};
 export type Observation = {
+  snap?: number;
   serviceId: string;
   nodeId: string;
   containerStatus: NodeStatus;
@@ -34,6 +41,7 @@ export const evaluate = (
   for (const {
     nodeId,
     serviceId,
+    snap,
     containerStatus,
     reading,
     resource,
@@ -75,9 +83,19 @@ export const evaluate = (
     if (!chain || data.chainId !== chain.id) issues.push('networkMismatch');
     if (data.executionOffline) issues.push('executionOffline');
     const prev = progress.get(nodeId);
+    const snapAdvanced =
+      snap !== undefined && prev?.snap !== undefined && snap > prev.snap;
+    const blockAdvanced =
+      data.block !== undefined &&
+      prev?.block !== undefined &&
+      data.block > prev.block;
+    const advanced =
+      !prev || prev.height !== data.current || snapAdvanced || blockAdvanced;
     const sample: Progress = {
       height: data.current,
-      since: prev && prev.height === data.current ? prev.since : now,
+      snap: snap ?? prev?.snap,
+      block: data.block ?? prev?.block,
+      since: advanced ? now : prev.since,
       lowSince: data.peers < 5 ? (prev?.lowSince ?? now) : undefined,
     };
     progress.set(nodeId, sample);
@@ -86,7 +104,10 @@ export const evaluate = (
     const seconds = now / 1000;
     const slotTime =
       beacon && chain ? chain.genesis + 12 * data.current : undefined;
-    if (data.timestamp > seconds + 12 || slotTime > seconds + 12)
+    if (
+      (data.timestamp !== undefined && data.timestamp > seconds + 12) ||
+      (slotTime !== undefined && slotTime > seconds + 12)
+    )
       issues.push('clockSkew');
     const recentHead =
       data.block > 0 &&
@@ -139,6 +160,7 @@ export const evaluate = (
   const execution = all.find((c) => c.serviceId === 'executionClient');
   const beacon = all.find((c) => c.serviceId === 'consensusClient');
   const pair = [execution, beacon];
+  const standalone = all.length === 1 && all[0].nodeId === packageId;
   const result: PackageHealth = {
     packageId,
     network,
@@ -153,7 +175,10 @@ export const evaluate = (
   const payload = beacon?.reading?.block;
   if (
     pair.every((c) => c?.syncStatus === 'synced') &&
-    (Math.abs(block - payload) > 2 || referenceBlock > block + 5)
+    block !== undefined &&
+    payload !== undefined &&
+    (Math.abs(block - payload) > 2 ||
+      (referenceBlock !== undefined && referenceBlock > block + 5))
   )
     issues.push('divergentHeads');
   if (pair.some((c) => c?.syncStatus === 'connecting'))
@@ -171,6 +196,7 @@ export const evaluate = (
     pair.some((c) => c.syncStatus === 'syncing')
   )
     result.syncStatus = 'syncing';
+  if (standalone) result.syncStatus = all[0].syncStatus;
   if (issues.includes('stalled')) result.status = 'stalled';
   else if (issues.length) result.status = 'degraded';
   else result.status = result.syncStatus;

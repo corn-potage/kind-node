@@ -9,9 +9,6 @@ import { isNodePackageHiddenFromAddNode } from '../../../common/hiddenNodes';
 import DropdownLink from '../../Generics/redesign/Link/DropdownLink';
 import SelectCard from '../../Generics/redesign/SelectCard/SelectCard';
 import type { NodeIcons } from '../../assets/images/nodeIcons';
-import electron from '../../electronGlobal';
-import { useAppDispatch } from '../../state/hooks';
-import { setModalState } from '../../state/modal';
 import {
   container,
   descriptionContainer,
@@ -19,8 +16,6 @@ import {
   sectionFont,
   titleFont,
 } from './addNode.css';
-
-let alphaModalRendered = false;
 
 export type AddNodeValues = {
   node?: NodePackageSpecification;
@@ -51,10 +46,8 @@ const AddNode = ({
     // todo: and test splash screen
     nodeConfig?.node,
   );
-  const [sHasSeenAlphaModal, setHasSeenAlphaModal] = useState<boolean>();
-  const [isOptionsOpen, setIsOptionsOpen] = useState<boolean>();
 
-  const dispatch = useAppDispatch();
+  const [isOptionsOpen, setIsOptionsOpen] = useState<boolean>();
 
   useEffect(() => {
     if (!sSelectedNode && nodePackageLibrary?.ethereum) {
@@ -77,20 +70,14 @@ const AddNode = ({
   }, [nodePackageLibrary]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      const hasSeenAlpha = await electron.getSetHasSeenAlphaModal();
-      setHasSeenAlphaModal(hasSeenAlpha || false);
-
-      // Modal Parent needs updated with the default initial value
-      // Todo: due to a JS closure bug with modalOnChangeConfig, we are setting the selected node here
-      const ethNodeConfig = {
-        node: sSelectedNode,
-      };
-      if (setNode && sSelectedNode) {
-        setNode(sSelectedNode, ethNodeConfig);
-      }
+    // Modal Parent needs updated with the default initial value
+    // Todo: due to a JS closure bug with modalOnChangeConfig, we are setting the selected node here
+    const ethNodeConfig = {
+      node: sSelectedNode,
     };
-    fetchData();
+    if (setNode && sSelectedNode) {
+      setNode(sSelectedNode, ethNodeConfig);
+    }
   }, []);
 
   const onChangeNode = useCallback(
@@ -128,16 +115,6 @@ const AddNode = ({
         (nodeOption?.category.includes('utility') ||
           nodeOption?.category.includes('gaming')),
     );
-
-  if (sHasSeenAlphaModal === false && !alphaModalRendered) {
-    dispatch(
-      setModalState({
-        isModalOpen: true,
-        screen: { route: 'alphaBuild', type: 'info' },
-      }),
-    );
-    alphaModalRendered = true;
-  }
 
   return (
     <div className={container}>

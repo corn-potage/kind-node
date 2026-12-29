@@ -1,3 +1,4 @@
+import { lt } from 'semver';
 import arbitrumv1 from '../common/NodeSpecs/arbitrum/arbitrum-v1.0.0.json';
 import basev1 from '../common/NodeSpecs/base/base-v1.0.0.json';
 // Node Packages
@@ -43,6 +44,13 @@ import type {
   NodeSpecification,
   DockerExecution as PodmanExecution,
 } from '../common/nodeSpec';
+import { recordedImage } from './containers/containerSpec';
+import {
+  type ImageCandidate,
+  discoverImage,
+  stageCandidate,
+} from './containers/imageDiscovery';
+import { getContainerRuntime } from './containers/runtime';
 import { httpGetJson } from './httpReq.js';
 import logger from './logger';
 import {
@@ -204,49 +212,69 @@ export const updateLocalNodeAndPackageLibrary = async () => {
   return updateNodePackageLibrary(nodePackageSpecBySpecId);
 };
 
-/**
- *
- * @param nodeId
- * @returns latest controller if there is a new version, or undefined if
- * there is no update
- */
+// A check never pulls. When applying, revalidate that the mutable tag still
+// names the manifest last offered to the user.
+const offers = new Map<NodeId, string>();
+export const stageOfferedImage = async (
+  nodeId: NodeId,
+  candidate: ImageCandidate,
+) => {
+  if (offers.get(nodeId) !== candidate.reference)
+    throw new Error('Check for updates again.');
+  const identity = await stageCandidate(candidate);
+  if (offers.get(nodeId) === candidate.reference) offers.delete(nodeId);
+  return identity;
+};
 export const getCheckForControllerUpdate = async (
   nodeId: NodeId,
+  onImage?: (candidate: ImageCandidate) => void,
 ): Promise<NodeSpecification | undefined> => {
-  // get node
-  // using node.url, fetch the latest version
-  // compare to node.spec.version
-  // if newer, update node.updateAvailable = true
-  const node: Node = getNode(nodeId);
-  if (node) {
-    const latestController = await getController(node.spec.specId);
-    logger.info(
-      `getCheckForControllerUpdate: latestController: ${JSON.stringify(
-        latestController,
-      )}`,
-    );
-    if (latestController && node.spec.version < latestController.version) {
-      logger.info(
-        `getCheckForControllerUpdate: Node ${node.spec.displayName} has an update available`,
+  const node = getNode(nodeId);
+  if (!node) return;
+  const latest = await getController(node.spec.specId);
+  let candidate: ImageCandidate | undefined;
+  let available =
+    latest && lt(node.spec.version, latest.version) ? latest : undefined;
+  if (!available) {
+    const image = recordedImage(node);
+    if (
+      node.runtime.pinnedImageId ||
+      (image?.id && !(await getContainerRuntime().imageExists(image.id)))
+    ) {
+      available = node.spec;
+    } else if (image) {
+      candidate = await discoverImage(
+        node,
+        bundledSpecs.find((spec) => spec.specId === node.spec.specId),
       );
-      node.updateAvailable = true;
-      updateNode(node);
-      return latestController;
+      if (candidate) {
+        available = node.spec;
+      }
     }
-    if (node.runtime.pinnedImageId) {
-      // KindNode went back to a previous image. Updating retries the image
-      // the spec's tag points at.
-      if (!node.updateAvailable) updateNode({ ...node, updateAvailable: true });
-      return node.spec;
-    }
-    logger.info(
-      `getCheckForControllerUpdate: Node ${node.spec.displayName} does NOT have an update available`,
-    );
-  } else {
-    logger.error(`getCheckForControllerUpdate: Node ${nodeId} not found`);
-    return undefined;
   }
-  node.updateAvailable = false;
-  updateNode(node);
-  return undefined; // throw
+  // A read-only registry check can outlive a stop, removal or settings change.
+  const current = getNode(nodeId);
+  if (
+    !current ||
+    current.runtime.image?.id !== node.runtime.image?.id ||
+    recordedImage(current)?.id !== recordedImage(node)?.id ||
+    current.spec.version !== node.spec.version ||
+    current.config.configValuesMap.serviceVersion !==
+      node.config.configValuesMap.serviceVersion
+  )
+    throw new Error('Client changed during update check.');
+  if (onImage && candidate) {
+    if (offers.get(nodeId) !== candidate.reference) {
+      offers.delete(nodeId);
+      if (current.updateAvailable)
+        updateNode({ ...current, updateAvailable: false });
+      throw new Error('The available image changed. Check for updates again.');
+    }
+    onImage(candidate);
+  } else if (candidate) {
+    offers.set(nodeId, candidate.reference);
+  } else offers.delete(nodeId);
+  if (!!current.updateAvailable !== !!available)
+    updateNode({ ...current, updateAvailable: !!available });
+  return available;
 };

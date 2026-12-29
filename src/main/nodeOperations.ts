@@ -12,10 +12,35 @@ export const isNodeOperationActive = (id: NodeId) => activeIds.has(id);
 let startupController = new AbortController();
 export const startupSignal = () => startupController.signal;
 
-export const setNodeStartsBlocked = (blocked: boolean) => {
-  if (blocked) startupController.abort();
+let lifecycleBlocked = false;
+let maintenance: Promise<void> | undefined;
+export const waitForRuntimeMaintenance = () => maintenance;
+const refreshBlock = () => {
+  if (lifecycleBlocked || maintenance) startupController.abort();
   else if (startupController.signal.aborted)
     startupController = new AbortController();
+};
+export const setNodeStartsBlocked = (blocked: boolean) => {
+  lifecycleBlocked = blocked;
+  refreshBlock();
+};
+
+export const withRuntimeMaintenance = async <T>(
+  action: (interrupted: () => boolean) => Promise<T>,
+) => {
+  assertNodeStartsAllowed();
+  let release: () => void = () => {};
+  maintenance = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  refreshBlock();
+  try {
+    return await action(() => lifecycleBlocked);
+  } finally {
+    maintenance = undefined;
+    release();
+    refreshBlock();
+  }
 };
 
 export const areNodeStartsBlocked = () => startupSignal().aborted;
@@ -23,7 +48,7 @@ export const areNodeStartsBlocked = () => startupSignal().aborted;
 export const assertNodeStartsAllowed = () => {
   if (areNodeStartsBlocked()) {
     throw new Error(
-      'KindNode is suspending or shutting down. Try again when it is available.',
+      'KindNode is suspending or shutting down, or performing maintenance. Try again when it is available.',
     );
   }
 };

@@ -25,17 +25,27 @@ import {
   sectionTitle,
 } from './contentMultipleClients.css';
 
-const ContentMultipleClients = (props: {
+type ContentProps = {
   syncKey?: string;
   issues?: HealthIssue[];
   clients: ClientProps[];
   nodeContent: SingleNodeContent | undefined;
   isPodmanRunning: boolean;
-}) => {
+};
+const ContentMultipleClients = (props: ContentProps) => {
+  if (!props.clients.length || !props.nodeContent) return null;
+  return (
+    <ClientContent
+      key={props.syncKey ?? props.nodeContent.nodeId}
+      {...props}
+      nodeContent={props.nodeContent}
+    />
+  );
+};
+const ClientContent = (
+  props: ContentProps & { nodeContent: SingleNodeContent },
+) => {
   const { clients, nodeContent, isPodmanRunning } = props;
-  if (clients.length === 0 || !nodeContent) {
-    return null; // or return a placeholder component
-  }
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { t } = useTranslation();

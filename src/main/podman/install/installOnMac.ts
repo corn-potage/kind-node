@@ -62,12 +62,12 @@ const installOnMac = async (version: string): Promise<any> => {
       };
     }
     // start podman app
-    await startOnMac();
+    const started = await startOnMac();
 
     // todoo: delete pkg
     await rm(podmanPkgFilePath, { force: true });
 
-    return true;
+    return started;
   } catch (err: any) {
     // console.log(err);
     logger.error(err);

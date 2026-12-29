@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   relaunch: vi.fn(),
   quit: vi.fn(),
   spawnSync: vi.fn(),
+  execFile: vi.fn(),
   version: '0.7.0',
   packageType: 'deb',
   downloadFile: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawnSync: mocks.spawnSync,
+  execFile: mocks.execFile,
 }));
 vi.mock('electron', () => ({
   app: {
@@ -131,12 +133,10 @@ describe('Linux updater', () => {
   it('propagates a failed Debian install without relaunching or treating a repair as success', async () => {
     mocks.downloadFile.mockResolvedValue('/tmp/k_amd64.deb');
     await check('v0.8.0', ['k_amd64.deb']);
-    mocks.spawnSync.mockImplementation((tool, args) => {
-      if (tool === 'which') return { status: 0, stdout: '/usr/bin/pkexec' };
-      return args.at(-1) === 'apt-get install -y -- /tmp/k_amd64.deb'
-        ? { status: 100, stderr: 'installation failed' }
-        : { status: 0 };
-    });
+    mocks.spawnSync.mockReturnValue({ status: 0, stdout: '/usr/bin/pkexec' });
+    mocks.execFile.mockImplementationOnce((_tool, _args, callback) =>
+      callback(new Error('failed'), '', 'installation failed'),
+    );
     const { quitAndInstall } = await import(
       '../../main/nn-auto-updater/githubReleases'
     );
@@ -158,6 +158,21 @@ describe('Linux updater', () => {
 });
 
 describe('Linux update install command', () => {
+  it('installs RPM updates in a single transaction', async () => {
+    const { buildInstallScript } = await import(
+      '../../main/nn-auto-updater/githubReleases'
+    );
+    for (const manager of ['dnf', 'yum', 'zypper'] as const) {
+      const script = buildInstallScript(
+        manager,
+        'rpm',
+        '/tmp/app.rpm',
+        'KindNode',
+      );
+      expect(script).toContain('install');
+      expect(script).not.toMatch(/remove|;/);
+    }
+  });
   it('quotes the package path and runs bash through pkexec without a shell', async () => {
     const { buildInstallScript, buildSudoArgs } = await import(
       '../../main/nn-auto-updater/githubReleases'

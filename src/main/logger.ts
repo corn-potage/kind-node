@@ -64,11 +64,13 @@ const logger = createLogger({
     new transports.File({
       filename: path.join(app.getPath('logs'), 'application.log'),
       level: 'info',
+      maxFiles: 3,
       maxsize: 50000000, // 50 MB
     }),
     new transports.File({
       filename: path.join(app.getPath('logs'), 'error.log'),
       level: 'error',
+      maxFiles: 3,
       maxsize: 50000000, // 50 MB
     }),
   ],
@@ -82,11 +84,13 @@ export const autoUpdateLogger = createLogger({
     new transports.File({
       filename: path.join(app.getPath('logs'), 'auto-updater-application.log'),
       level: 'info',
+      maxFiles: 3,
       maxsize: 10000000, // 50 MB
     }),
     new transports.File({
       filename: path.join(app.getPath('logs'), 'auto-updater-error.log'),
       level: 'error',
+      maxFiles: 3,
       maxsize: 10000000, // 50 MB
     }),
   ],

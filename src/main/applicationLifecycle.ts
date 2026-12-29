@@ -4,12 +4,15 @@ import {
   onResume as resumeNodes,
 } from './lifecycleStartup';
 import logger from './logger';
-import { setNodeStartsBlocked } from './nodeOperations';
+import {
+  setNodeStartsBlocked,
+  waitForRuntimeMaintenance,
+} from './nodeOperations';
 import { stopClientsForShutdown } from './nodePackageManager';
 import { isMac, isWindows } from './platform';
 import { stopMachineIfCreated } from './podman/machine';
 
-const QUIT_TIMEOUT_MS = 30_000;
+import { QUIT_TIMEOUT_MS } from './containers/shutdown';
 
 type LifecycleDependencies = {
   initializeNodes: () => Promise<void>;
@@ -152,7 +155,10 @@ export const createApplicationLifecycle = (
 export const applicationLifecycle = createApplicationLifecycle({
   initializeNodes,
   resumeNodes,
-  stopClients: stopClientsForShutdown,
+  stopClients: async (onSettled) => {
+    await waitForRuntimeMaintenance();
+    return stopClientsForShutdown(onSettled);
+  },
   stopRuntime: async () => {
     if (isMac() || isWindows()) await stopMachineIfCreated();
   },

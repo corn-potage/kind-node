@@ -1,5 +1,5 @@
 import logger from '../logger';
-import { execPromise } from './podman-desktop/podman-cli';
+import { execPromise, getPodmanCli } from './podman-desktop/podman-cli';
 import { isMac, isWindows } from './podman-desktop/util';
 
 /** The machine is created with --rootful, so prefer its root connection. */
@@ -34,7 +34,9 @@ export const refreshKindNodeConnection = async () => {
   if (!isMac() && !isWindows()) return undefined;
   try {
     const output = await execPromise(
-      'podman system connection list --format json',
+      getPodmanCli(),
+      ['system', 'connection', 'list', '--format', 'json'],
+      { shell: false, timeout: 15000, maxOutputBytes: 1024 * 1024 },
     );
     const connections: unknown = JSON.parse(output || '[]');
     kindNodeConnection = Array.isArray(connections)

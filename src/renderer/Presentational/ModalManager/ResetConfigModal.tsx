@@ -13,6 +13,8 @@ type Props = {
 
 export const ResetConfigModal = ({ modalOnClose }: Props) => {
   const [modalConfig, setModalConfig] = useState<ModalConfig>({});
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
   const modalTitle = t('ResetNodeSettingsQuestion');
@@ -22,17 +24,15 @@ export const ResetConfigModal = ({ modalOnClose }: Props) => {
   const modalOnSaveConfig = async (updatedConfig: ModalConfig | undefined) => {
     const { selectedNode } = updatedConfig || (modalConfig as ModalConfig);
 
+    if (!selectedNode) return;
+    setSaving(true);
     try {
-      if (selectedNode) {
-        electron.resetNodeConfig(selectedNode.id);
-      }
-    } catch (err) {
-      console.error(err);
-      throw new Error(
-        'There was an error resetting config to default. Try again and please report the error to the KindNode team in Discord.',
-      );
+      await electron.resetNodeConfig(selectedNode.id);
+      modalOnClose();
+    } catch {
+      setFailed(true);
+      setSaving(false);
     }
-    modalOnClose();
   };
 
   const onCancel = () => {
@@ -46,6 +46,7 @@ export const ResetConfigModal = ({ modalOnClose }: Props) => {
 
   return (
     <Modal
+      isSaveButtonDisabled={saving}
       modalTitle={modalTitle}
       modalType="alert"
       buttonSaveLabel={buttonSaveLabel}
@@ -54,6 +55,7 @@ export const ResetConfigModal = ({ modalOnClose }: Props) => {
       modalOnClose={modalOnClose}
       modalOnCancel={onCancel}
     >
+      {failed && <div role="alert">{t('ResetNodeSettingsFailed')}</div>}
       <ResetConfigWrapper
         modalOnChangeConfig={(config, save) => {
           modalOnChangeConfig(

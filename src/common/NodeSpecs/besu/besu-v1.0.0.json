@@ -15,8 +15,17 @@
         "hostAllowList": "localhost,host.containers.internal",
         "engineRpc": "Enabled",
         "engineHostAllowList": "localhost,host.containers.internal",
-        "syncMode": "snap",
-        "dataStorageFormat": "Bonsai"
+        "syncMode": "snap"
+      },
+      "defaultConfigBySyncMode": {
+        "snap": {
+          "dataStorageFormat": "Bonsai",
+          "bonsaiLimitTrieLogs": "Enabled"
+        },
+        "checkpoint": {
+          "dataStorageFormat": "Bonsai",
+          "bonsaiLimitTrieLogs": "Enabled"
+        }
       },
       "docker": {
         "containerVolumePath": "/var/lib/besu",
@@ -90,12 +99,12 @@
         "controlTranslations": [
           {
             "value": "snap",
-            "config": "X_SNAP",
+            "config": "SNAP",
             "info": "~700GB / 6h"
           },
           {
             "value": "checkpoint",
-            "config": "X_CHECKPOINT",
+            "config": "CHECKPOINT",
             "info": "~5h"
           },
           {
@@ -384,23 +393,52 @@
     "dataStorageFormat": {
       "displayName": "Data storage format",
       "category": "Storage",
-      "cliConfigPrefix": "--data-storage-format=",
       "uiControl": {
         "type": "select/single",
         "controlTranslations": [
           {
+            "value": "Default",
+            "config": ""
+          },
+          {
             "value": "Forest",
-            "config": "FOREST"
+            "config": "--data-storage-format=FOREST"
           },
           {
             "value": "Bonsai",
-            "config": "BONSAI"
+            "config": "--data-storage-format=BONSAI"
           }
         ]
       },
-      "defaultValue": "Bonsai",
+      "defaultValue": "Default",
       "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
       "documentation": "https://besu.hyperledger.org/public-networks/reference/cli/options#data-storage-format"
+    },
+    "bonsaiLimitTrieLogs": {
+      "displayName": "Limit Bonsai trie logs",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--bonsai-limit-trie-logs-enabled=true"
+          },
+          {
+            "value": "Disabled",
+            "config": "--bonsai-limit-trie-logs-enabled=false"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Prunes historic Bonsai trie logs to limit disk growth. Not compatible with full sync.",
+      "documentation": "https://docs.besu-eth.org/public-networks/how-to/bonsai-limit-trie-logs"
     },
     "maxPeerCount": {
       "displayName": "Max Peer Count",

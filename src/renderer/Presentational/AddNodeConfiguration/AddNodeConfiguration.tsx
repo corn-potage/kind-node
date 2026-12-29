@@ -1,9 +1,23 @@
-import React, { useCallback, useEffect, useReducer, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NodeLibrary, NodePackageLibrary } from '../../../common/nodeSpec';
 import type { CheckStorageDetails } from '../../../common/system';
 
-import type { NodeId } from '../../../common/node';
+import {
+  type NodeId,
+  getSpecDefaultConfig,
+  getSyncModeDependentConfigKeys,
+} from '../../../common/node';
+import {
+  type ConfigValuesMap,
+  getConfigString,
+} from '../../../common/nodeConfig';
 import {
   type NodePackageNodeServiceSpec,
   type NodePackageSpecification,
@@ -122,19 +136,83 @@ const AddNodeConfiguration = ({
         nodeId && values[nodeId] ? { [nodeId]: values[nodeId] } : {},
     );
 
-  const onChangeClientConfigValues = (value: any) => {
-    dispatchClientConfigValues(value);
-    setTemporaryClientConfigValues({
-      payload: value,
+  const onChangeClientConfigValues = (value: ClientConfigValues) => {
+    const normalizedValue: ClientConfigValues = { ...value };
+    for (const [clientId, partialConfig] of Object.entries(value)) {
+      const nextSyncMode = getConfigString(partialConfig, 'syncMode');
+      if (!nextSyncMode) continue;
+      const spec = nodeLibrary?.[clientId];
+      if (!spec) continue;
+      const previousSyncMode =
+        getConfigString(sClientConfigValues[clientId], 'syncMode') ??
+        getConfigString(tempConfigValues?.[clientId], 'syncMode') ??
+        getConfigString(spec.execution?.input?.defaultConfig, 'syncMode');
+      if (nextSyncMode !== previousSyncMode) {
+        const dependentKeys = getSyncModeDependentConfigKeys(spec);
+        if (dependentKeys.length > 0) {
+          const updatedClientConfig: ConfigValuesMap = { ...partialConfig };
+          for (const key of dependentKeys) {
+            if (!Object.hasOwn(updatedClientConfig, key)) {
+              updatedClientConfig[key] = undefined;
+            }
+          }
+          normalizedValue[clientId] = updatedClientConfig;
+        }
+      }
+    }
+    dispatchClientConfigValues(normalizedValue);
+    setTemporaryClientConfigValues?.({
+      payload: normalizedValue,
     });
   };
 
   const onChangeNodePackageConfigValues = (value: any) => {
     dispatchNodePackageConfigValues(value);
-    setTemporaryClientConfigValues({
+    setTemporaryClientConfigValues?.({
       payload: value,
     });
   };
+
+  const { advancedTempConfigValues, advancedSyncModeKey } = useMemo(() => {
+    const resolved: ClientConfigValues = {};
+    const modeParts: string[] = [];
+    for (const spec of sClientNodeSpecifications) {
+      const mergedUserValues = {
+        ...(tempConfigValues?.[spec.specId] ?? {}),
+        ...(sClientConfigValues[spec.specId] ?? {}),
+      };
+      const userValues: ConfigValuesMap = {};
+      for (const [key, val] of Object.entries(mergedUserValues)) {
+        if (val !== undefined) {
+          userValues[key] = val;
+        }
+      }
+      const currentSyncMode = getConfigString(userValues, 'syncMode');
+      const modeDefaults = getSpecDefaultConfig(spec, currentSyncMode);
+      modeParts.push(
+        `${spec.specId}:${currentSyncMode ?? getConfigString(modeDefaults, 'syncMode') ?? ''}`,
+      );
+      const displayMap: ConfigValuesMap = {};
+      for (const [key, translation] of Object.entries(
+        spec.configTranslation ?? {},
+      )) {
+        if (translation.addNodeFlow !== 'advanced') continue;
+        const val =
+          userValues[key] ??
+          modeDefaults[key] ??
+          translation.kindNodeDefaultValue ??
+          translation.defaultValue;
+        if (val !== undefined) {
+          displayMap[key] = val;
+        }
+      }
+      resolved[spec.specId] = displayMap;
+    }
+    return {
+      advancedTempConfigValues: resolved,
+      advancedSyncModeKey: modeParts.join('|'),
+    };
+  }, [sClientNodeSpecifications, sClientConfigValues, tempConfigValues]);
 
   const [sIsAdvancedOptionsOpen, setIsAdvancedOptionsOpen] =
     useState<boolean>();
@@ -471,7 +549,8 @@ const AddNodeConfiguration = ({
             {/* Initial client settings, advanced */}
             {advancedClientSpecs.length > 0 && (
               <InitialClientConfigs
-                tempConfigValues={tempConfigValues}
+                key={advancedSyncModeKey}
+                tempConfigValues={advancedTempConfigValues}
                 clientSpecs={advancedClientSpecs}
                 onChange={onChangeClientConfigValues}
               />

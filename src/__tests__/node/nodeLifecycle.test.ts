@@ -1438,6 +1438,48 @@ describe('saving settings', () => {
       expect(values.httpPort).toBe('1234');
     },
   );
+  test.each(['snap', 'archive'] as const)(
+    'reset preserves missing hideFromUserAfterStart keys and sync-mode defaults for existing Nethermind %s nodes',
+    async (syncMode) => {
+      withSettings();
+      const node = nodes.get('geth');
+      node.runtime.initialized = true;
+      node.lastStartedTimestampMs = undefined;
+      Object.assign(node.spec.configTranslation, {
+        syncMode: { hideFromUserAfterStart: true },
+        flatDbEnabled: { hideFromUserAfterStart: true },
+        flatDbHistoryEnabled: { hideFromUserAfterStart: true },
+        historyPruning: {},
+      });
+      Object.assign(node.spec.execution, {
+        input: {
+          defaultConfig: { syncMode: 'snap', httpPort: '8545' },
+          defaultConfigBySyncMode: {
+            snap: {
+              flatDbEnabled: 'Enabled',
+              flatDbHistoryEnabled: 'Disabled',
+              historyPruning: 'Rolling',
+            },
+          },
+        },
+      });
+      node.config.configValuesMap = {
+        dataDir: '/data/geth',
+        network: 'Mainnet',
+        syncMode,
+        httpPort: '9999',
+      };
+      await resetNodeConfig(node.id);
+      const values = nodes.get('geth').config.configValuesMap;
+      expect(values.syncMode).toBe(syncMode);
+      expect(values.httpPort).toBe('8545');
+      expect('flatDbEnabled' in values).toBe(false);
+      expect('flatDbHistoryEnabled' in values).toBe(false);
+      expect(values.historyPruning).toBe(
+        syncMode === 'snap' ? 'Rolling' : undefined,
+      );
+    },
+  );
   test('merge validated values onto the stored config by ID', async () => {
     withSettings();
     await updateNodeSettings('geth', {

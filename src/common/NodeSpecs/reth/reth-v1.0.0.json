@@ -16,6 +16,11 @@
         "webSocketAddress": "0.0.0.0",
         "webSocketAllowedOrigins": "http://localhost"
       },
+      "defaultConfigBySyncMode": {
+        "full": {
+          "historyPruning": "Rolling"
+        }
+      },
       "docker": {
         "containerVolumePath": "/root/.local/share/reth/mainnet",
         "raw": "",
@@ -253,12 +258,17 @@
           {
             "value": "full",
             "config": "--full",
-            "info": "~1TB"
+            "info": "~600GB"
+          },
+          {
+            "value": "minimal",
+            "config": "--minimal",
+            "info": "~250GB"
           },
           {
             "value": "archive",
             "config": "",
-            "info": "~2.2TB / 2d"
+            "info": "~2.3TB / 2d"
           }
         ]
       },
@@ -266,6 +276,32 @@
       "defaultValue": "full",
       "hideFromUserAfterStart": true,
       "documentation": "https://paradigmxyz.github.io/reth/run/pruning.html"
+    },
+    "historyPruning": {
+      "displayName": "History pruning",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Rolling",
+            "config": "--prune.bodies.distance 1056768 --prune.receipts.distance 1056768"
+          },
+          {
+            "value": "PreMerge",
+            "config": "--prune.bodies.pre-merge --prune.receipts.pre-merge"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Rolling keeps roughly 5 months (1,056,768 blocks) of block bodies and receipts to reduce disk usage while keeping full-node RPC support.",
+      "documentation": "https://reth.rs/run/storage/pruning/"
     },
     "httpAddress": {
       "displayName": "HTTP-RPC server listening interface",

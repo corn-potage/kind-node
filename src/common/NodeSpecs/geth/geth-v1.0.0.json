@@ -17,6 +17,11 @@
         "webSocketAddress": "0.0.0.0",
         "syncMode": "snap"
       },
+      "defaultConfigBySyncMode": {
+        "snap": {
+          "historyChain": "postmerge"
+        }
+      },
       "docker": {
         "containerVolumePath": "/root/.ethereum",
         "raw": "",
@@ -267,6 +272,62 @@
       "defaultValue": "snap",
       "hideFromUserAfterStart": true,
       "documentation": "https://geth.ethereum.org/docs/faq#how-does-ethereum-syncing-work"
+    },
+    "historyChain": {
+      "displayName": "Chain history retention",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "postmerge",
+            "config": "--history.chain=postmerge"
+          },
+          {
+            "value": "postprague",
+            "config": "--history.chain=postprague"
+          },
+          {
+            "value": "postosaka",
+            "config": "--history.chain=postosaka"
+          },
+          {
+            "value": "all",
+            "config": "--history.chain=all"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Controls how much historical block body and receipt data to retain during snap sync. postmerge skips pre-Merge history on Mainnet and Sepolia.",
+      "documentation": "https://geth.ethereum.org/docs/fundamentals/historypruning"
+    },
+    "historyTransactions": {
+      "displayName": "Transaction index history (blocks)",
+      "category": "Storage",
+      "cliConfigPrefix": "--history.transactions ",
+      "uiControl": {
+        "type": "text"
+      },
+      "addNodeFlow": "advanced",
+      "infoDescription": "Recent blocks to maintain the transaction lookup index for (Geth default: 2350000; 0 keeps all). Leave blank for client default.",
+      "documentation": "https://geth.ethereum.org/docs/fundamentals/command-line-options"
+    },
+    "historyLogs": {
+      "displayName": "Log index history (blocks)",
+      "category": "Storage",
+      "cliConfigPrefix": "--history.logs ",
+      "uiControl": {
+        "type": "text"
+      },
+      "addNodeFlow": "advanced",
+      "infoDescription": "Recent blocks to maintain the log search index for (Geth default: 2350000; 0 keeps all). Leave blank for client default.",
+      "documentation": "https://geth.ethereum.org/docs/fundamentals/command-line-options"
     },
     "p2pPorts": {
       "displayName": "P2P port (UDP and TCP)",

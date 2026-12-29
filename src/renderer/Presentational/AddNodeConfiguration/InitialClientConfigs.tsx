@@ -143,7 +143,7 @@ const InitialClientConfigs = ({
       {Object.keys(sClientConfigTranslations).map((clientId: string) => {
         const clientConfigTranslation = sClientConfigTranslations[clientId];
         const singleClientConfigValues =
-          tempConfigValues[clientId] || sClientConfigValues[clientId] || {};
+          tempConfigValues?.[clientId] || sClientConfigValues[clientId] || {};
 
         return (
           <React.Fragment key={clientId}>

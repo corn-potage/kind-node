@@ -29,6 +29,14 @@
           "erigon"
         ]
       },
+      "defaultConfigBySyncMode": {
+        "full": {
+          "pruneIncludeReceipts": "Disabled"
+        },
+        "minimal": {
+          "pruneIncludeReceipts": "Disabled"
+        }
+      },
       "docker": {
         "containerVolumePath": "/home/erigon",
         "raw": " --user 0",
@@ -264,17 +272,55 @@
         "controlTranslations": [
           {
             "value": "full",
-            "config": "--prune.mode=full"
+            "config": "--prune.mode=full",
+            "info": "~550GB"
+          },
+          {
+            "value": "minimal",
+            "config": "--prune.mode=minimal",
+            "info": "~350GB"
+          },
+          {
+            "value": "blocks",
+            "config": "--prune.mode=blocks",
+            "info": "All blocks"
           },
           {
             "value": "archive",
-            "config": "--prune.mode=archive"
+            "config": "--prune.mode=archive",
+            "info": "~2.7TB"
           }
         ]
       },
       "addNodeFlow": "required",
       "defaultValue": "full",
       "hideFromUserAfterStart": true,
+      "documentation": "https://docs.erigon.tech/fundamentals/pruning-modes"
+    },
+    "pruneIncludeReceipts": {
+      "displayName": "Persist receipt cache",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Disabled",
+            "config": "--prune.include-receipts=false"
+          },
+          {
+            "value": "Enabled",
+            "config": "--prune.include-receipts=true"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Disabling the persisted receipt cache saves disk space; receipts are served by re-executing from state history.",
       "documentation": "https://docs.erigon.tech/fundamentals/pruning-modes"
     }
   },

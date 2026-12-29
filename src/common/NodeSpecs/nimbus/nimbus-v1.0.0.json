@@ -14,7 +14,8 @@
         "httpHostAddress": "0.0.0.0",
         "httpCorsDomains": "http://localhost",
         "executionEndpoint": "http://host.containers.internal",
-        "network": "Mainnet"
+        "network": "Mainnet",
+        "historyMode": "prune"
       },
       "docker": {
         "containerVolumePath": "/home/user/data",
@@ -161,6 +162,31 @@
         "type": "text"
       },
       "infoDescription": "Set to lower number to use less bandwidth"
+    },
+    "historyMode": {
+      "displayName": "History retention mode",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "prune",
+            "config": "--history=prune"
+          },
+          {
+            "value": "archive",
+            "config": "--history=archive"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "prune keeps only recent history to minimize disk usage.",
+      "documentation": "https://nimbus.guide/options.html"
     }
   },
   "documentation": {

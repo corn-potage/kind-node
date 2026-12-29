@@ -14,7 +14,9 @@
         "executionEndpoint": "http://host.containers.internal",
         "network": "Mainnet",
         "quic": "Enabled",
-        "quicPortUdp": "9001"
+        "quicPortUdp": "9001",
+        "pruneBlobs": "Enabled",
+        "prunePayloads": "Enabled"
       },
       "docker": {
         "containerVolumePath": "/root/.lighthouse",
@@ -195,6 +197,56 @@
       },
       "infoDescription": "Set to lower number to use less bandwidth",
       "documentation": "https://lighthouse-book.sigmaprime.io/advanced_networking.html#target-peers"
+    },
+    "pruneBlobs": {
+      "displayName": "Prune expired blobs",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--prune-blobs true"
+          },
+          {
+            "value": "Disabled",
+            "config": "--prune-blobs false"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Prunes blobs older than the data availability window to keep disk usage low.",
+      "documentation": "https://lighthouse-book.sigmaprime.io/help_bn.html"
+    },
+    "prunePayloads": {
+      "displayName": "Prune execution payloads",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--prune-payloads true"
+          },
+          {
+            "value": "Disabled",
+            "config": "--prune-payloads false"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Prunes execution payloads from Lighthouse's database to save disk space.",
+      "documentation": "https://lighthouse-book.sigmaprime.io/help_bn.html"
     }
   },
   "documentation": {

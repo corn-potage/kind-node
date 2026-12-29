@@ -175,3 +175,26 @@ test('a bundled spec upgrade supersedes a prior floating offer', async () => {
   expect(await getCheckForControllerUpdate('client', approve)).toEqual(spec);
   expect(approve).not.toHaveBeenCalled();
 });
+
+test('a stopped client checks the staged image and can discover a later one', async () => {
+  const node = client();
+  const specVersion = node.spec.version;
+  node.runtime.upgrade = {
+    from: { specVersion },
+    to: { specVersion, id, reference: `${image}:latest` },
+    startedAtMs: 1,
+    ran: false,
+  };
+  m.getNode.mockReturnValue(node);
+  fetcher.mockResolvedValueOnce(new Response(manifest));
+  expect(await getCheckForControllerUpdate('client')).toBeUndefined();
+  expect(m.imageExists).toHaveBeenCalledWith(id);
+  fetcher.mockResolvedValueOnce(
+    Response.json({ config: { digest: `sha256:${'c'.repeat(64)}` } }),
+  );
+  expect(await getCheckForControllerUpdate('client')).toEqual(spec);
+  node.runtime.upgrade.to.reference = 'different:latest';
+  fetcher.mockResolvedValueOnce(new Response(manifest));
+  expect(await getCheckForControllerUpdate('client')).toEqual(spec);
+  expect(m.imageExists).toHaveBeenLastCalledWith(old);
+});

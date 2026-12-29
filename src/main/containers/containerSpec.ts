@@ -44,6 +44,19 @@ export const getImageReference = (node: Node) => {
   return imageTag !== '' ? `${imageName}:${imageTag}` : imageName;
 };
 
+// A new spec update has no target ID until staging. Otherwise reuse the
+// immutable identity while the configured reference remains unchanged.
+export const recordedImage = (node: Node) => {
+  const { image, upgrade } = node.runtime;
+  if (upgrade) {
+    const { id, reference, version } = upgrade.to;
+    if (!id) return;
+    if (reference === getImageReference(node))
+      return { id, reference, version };
+  }
+  if (image?.id && image.reference === getImageReference(node)) return image;
+};
+
 /**
  * The image a container runs: the retained image after going back to a
  * previous version, otherwise the spec's image and tag.

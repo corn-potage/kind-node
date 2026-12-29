@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type Node from '../../common/node';
 import { getImageTag } from '../../common/node';
 import type { DockerExecution, NodeSpecification } from '../../common/nodeSpec';
+import { recordedImage } from './containerSpec';
 import { getContainerRuntime } from './runtime';
 
 const accept = [
@@ -34,7 +35,7 @@ export const discoverImage = async (
   bundled: NodeSpecification | undefined,
   arch: string = process.arch,
 ): Promise<ImageCandidate | undefined> => {
-  const installed = node.runtime.image;
+  const installed = recordedImage(node);
   const image = (bundled?.execution as DockerExecution | undefined)?.imageName;
   const tag = getImageTag(node);
   if (

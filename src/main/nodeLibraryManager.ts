@@ -44,6 +44,7 @@ import type {
   NodeSpecification,
   DockerExecution as PodmanExecution,
 } from '../common/nodeSpec';
+import { recordedImage } from './containers/containerSpec';
 import {
   type ImageCandidate,
   discoverImage,
@@ -235,7 +236,7 @@ export const getCheckForControllerUpdate = async (
   let available =
     latest && lt(node.spec.version, latest.version) ? latest : undefined;
   if (!available) {
-    const image = node.runtime.image;
+    const image = recordedImage(node);
     if (
       node.runtime.pinnedImageId ||
       (image?.id && !(await getContainerRuntime().imageExists(image.id)))
@@ -256,6 +257,7 @@ export const getCheckForControllerUpdate = async (
   if (
     !current ||
     current.runtime.image?.id !== node.runtime.image?.id ||
+    recordedImage(current)?.id !== recordedImage(node)?.id ||
     current.spec.version !== node.spec.version ||
     current.config.configValuesMap.serviceVersion !==
       node.config.configValuesMap.serviceVersion

@@ -45,11 +45,16 @@ import {
   getRetainedImageReference,
 } from './containers/containerSpec';
 import {
+  type ImageCandidate,
+  stageCandidate,
+} from './containers/imageDiscovery';
+import {
   NETWORK_POLICY_LABEL,
   NETWORK_POLICY_VERSION,
 } from './containers/networkPolicy';
 import {
   ensurePackageNetwork,
+  getImageVersion,
   getNodeNetwork,
   getRunCommandForDisplay,
   inspectNodeContainer,
@@ -1026,8 +1031,10 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
     }
     return finish(await restartAndCheck(current.spec.version));
   }
-  // todo: could put this check after stopping?
-  const availableSpec = await getCheckForControllerUpdate(nodeId);
+  let candidate: ImageCandidate | undefined;
+  const availableSpec = await getCheckForControllerUpdate(nodeId, (image) => {
+    candidate = image;
+  });
   let node = getNode(nodeId);
   // After going back to a previous image, an update without a newer spec
   // retries the image the spec's tag points at, keeping the settings.
@@ -1058,6 +1065,15 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       },
       getNode,
     );
+  const identity = candidate ? await stageCandidate(candidate) : undefined;
+  const target = identity
+    ? {
+        reference: getImageReference(node),
+        id: identity.id,
+        version: getImageVersion(identity, getImageReference(node)),
+      }
+    : undefined;
+  assertNodeStartsAllowed();
   // Refuse a version that can't open the data before stopping anything.
   const compatibility = checkDataCompatibility(
     newSpec.specId,
@@ -1066,11 +1082,12 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
       (node.runtime.initialized || node.runtime.processIds?.length
         ? getImageReference(node)
         : undefined),
-    getImageReference({
-      ...node,
-      spec: newSpec,
-      config: { ...node.config, configValuesMap: newConfigValuesMap },
-    }),
+    target?.version ??
+      getImageReference({
+        ...node,
+        spec: newSpec,
+        config: { ...node.config, configValuesMap: newConfigValuesMap },
+      }),
   );
   if (!compatibility.compatible) throw new Error(compatibility.reason);
   // An explicit retry may select the currently available newer spec. Save
@@ -1116,7 +1133,7 @@ const applyNodeUpdateUnlocked = async (nodeId: NodeId): Promise<boolean> => {
         earlier?.configValuesMap ??
         structuredClone(node.config.configValuesMap),
     },
-    to: { specVersion: newSpec.version },
+    to: { specVersion: newSpec.version, ...target },
     startedAtMs: Date.now(),
     ...previousRunRisk(node.runtime.upgrade),
   };

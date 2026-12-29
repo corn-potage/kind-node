@@ -46,6 +46,8 @@ const Update = ({
     switch (updateStatus) {
       case 'installing':
         return t('ClientUpdating');
+      case 'checkFailed':
+        return t('ClientCheckFailed');
       case 'failed':
         return t('ClientUpdateUnverified');
       case 'configured':
@@ -67,6 +69,7 @@ const Update = ({
         return t('Cancel');
       case 'installing':
       case 'failed':
+      case 'checkFailed':
       case 'configured':
       case 'latestVersion':
         return t('Close');

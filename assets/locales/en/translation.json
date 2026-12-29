@@ -206,6 +206,8 @@
   "PodmanIsRequiredComponent": "Podman is a required component for KindNode to run the many client options. Podman facilitates the running of containers within a virtualised Linux environment and will operate in the background.",
   "DownloadAndUpdate": "Download and update",
   "PodmanUpdate": "Podman update",
+  "ClientImageChanged": "The client image will be refreshed using your existing settings.",
+  "ClientCheckFailed": "Could not check the client image. Check your connection and try again.",
   "CheckingForUpdates": "Checking for updates...",
   "RunningLatestVersion": "You are running the latest version",
   "SuccessfullyUpdated": "Successfully updated",

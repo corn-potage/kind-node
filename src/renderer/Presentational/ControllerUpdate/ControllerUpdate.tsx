@@ -5,28 +5,22 @@ import {
   type UserSpecDiff,
   calcUserSpecDiff,
 } from '../../../common/node-spec-tool/specDiff.js';
-import type Node from '../../../common/node.js';
+
 import type { NodeSpecification } from '../../../common/nodeSpec.js';
-import Linking from '../../Generics/redesign/Link/Linking.js';
-import alphaBanner from '../../assets/images/artwork/alphaBanner.svg';
+
 import electron from '../../electronGlobal.js';
 import { useAppSelector } from '../../state/hooks.js';
 import { selectSelectedNode } from '../../state/node.js';
 import {
   container,
   contentContainer,
-  contentMajorTitle,
   contentSection,
   contentTitle,
-  topBanner,
 } from './controllerUpdate.css.js';
 
 const ControllerUpdate = () => {
   const { t } = useTranslation();
-  const sSelectedNode = useAppSelector(selectSelectedNode);
-  const [selectedNode, setSelectedNode] = useState<Node | undefined>(
-    sSelectedNode,
-  );
+  const selectedNode = useAppSelector(selectSelectedNode);
   const [sLatestController, setLatestController] = useState<
     NodeSpecification | undefined
   >();
@@ -44,12 +38,18 @@ const ControllerUpdate = () => {
   };
 
   useEffect(() => {
-    getAndSetLatestController();
+    void getAndSetLatestController().catch(() =>
+      setChangeMessage(t('ClientCheckFailed')),
+    );
   }, [selectedNode]);
 
   useEffect(() => {
     let newSpecDiffs;
     if (selectedNode?.spec && sLatestController) {
+      if (selectedNode.spec.version === sLatestController.version) {
+        setChangeMessage(t('ClientImageChanged'));
+        return;
+      }
       // This should always be run before calcUserSpecDiff
       //  otherwise default config not included in the newSpec will show as removed
       injectDefaultControllerConfig(sLatestController);
@@ -66,7 +66,7 @@ const ControllerUpdate = () => {
             // biome-ignore lint/suspicious/noArrayIndexKey: <explanation>
             return <div key={index}>{diff.message}</div>;
           })}
-          <p>{JSON.stringify(sChangeMessage)}</p>
+          <p>{sChangeMessage}</p>
         </div>
       </div>
     </div>

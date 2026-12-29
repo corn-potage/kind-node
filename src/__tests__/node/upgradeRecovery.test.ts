@@ -536,3 +536,24 @@ it('runs the image it checked if the same tag moves during startup', async () =>
   await startNodeContainer(node);
   expect(actualId).toBe(node.runtime.image.id);
 });
+
+it('starts the staged immutable target even if latest moves after approval', async () => {
+  const { runtime, runs } = fakeRuntime({
+    'example/client:latest': { id: 'third' },
+    old: { id: 'old' },
+    approved: { id: 'approved' },
+  });
+  const node = client();
+  const reference = 'example/client:latest';
+  node.runtime.image = { id: 'old', reference };
+  node.runtime.upgrade = {
+    from: { ...node.runtime.image, specVersion: '1.0.0' },
+    to: { id: 'approved', reference, specVersion: '1.0.0' },
+    ran: false,
+    startedAtMs: 1,
+  };
+  await startNodeContainer(node);
+  expect(runtime.pullImage).not.toHaveBeenCalled();
+  expect(runs[0].image).toBe('approved');
+  expect(node.runtime.image.id).toBe('approved');
+});

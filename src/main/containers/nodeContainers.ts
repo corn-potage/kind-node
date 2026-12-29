@@ -183,7 +183,12 @@ const rememberLegacyImage = async (node: Node, reference: string) => {
 // immutable identity while the configured reference remains unchanged.
 const recordedImage = (node: Node) => {
   const { image, upgrade } = node.runtime;
-  if (upgrade && !upgrade.to.id) return;
+  if (upgrade) {
+    const { id, reference, version } = upgrade.to;
+    if (!id) return;
+    if (reference === getImageReference(node))
+      return { id, reference, version };
+  }
   if (image?.id && image.reference === getImageReference(node)) return image;
 };
 

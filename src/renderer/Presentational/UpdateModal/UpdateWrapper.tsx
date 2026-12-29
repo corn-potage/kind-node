@@ -17,23 +17,25 @@ const UpdateWrapper = ({
   const [updateStatus, setUpdateStatus] = useState<string>('checking');
   const [isUpdating, setIsUpdating] = useState<boolean>(false);
 
-  const isUpdateAvailable = async () => {
-    const isAvailable = await electron.getCheckForControllerUpdate(
-      nodeOverview.nodeId,
-    );
-    setTimeout(() => {
-      setUpdateStatus(isAvailable ? 'updateAvailable' : 'latestVersion');
-    }, 1000);
-  };
-
   useEffect(() => {
-    console.log('deeplink', deeplink);
-    if (deeplink === 'update') {
-      setUpdateStatus('updateAvailable');
-    } else if (deeplink === 'check') {
-      isUpdateAvailable();
+    let active = true;
+    if (deeplink === 'update') setUpdateStatus('updateAvailable');
+    else if (deeplink === 'check') {
+      setUpdateStatus('checking');
+      void electron
+        .getCheckForControllerUpdate(nodeOverview.nodeId)
+        .then((available) => {
+          if (active)
+            setUpdateStatus(available ? 'updateAvailable' : 'latestVersion');
+        })
+        .catch(() => {
+          if (active) setUpdateStatus('checkFailed');
+        });
     }
-  }, [deeplink]);
+    return () => {
+      active = false;
+    };
+  }, [deeplink, nodeOverview.nodeId]);
 
   const handleUpdate = async () => {
     if (isUpdating) return;

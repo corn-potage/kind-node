@@ -1,3 +1,5 @@
+import { totalmem } from 'node:os';
+import { applyMemory } from './memory';
 import { splitTrustedArgs } from '../../common/commandArgs';
 import type Node from '../../common/node';
 import { getContainerName, getImageTag } from '../../common/node';
@@ -137,6 +139,7 @@ export const buildRunSpec = (
   );
   const excludeConfigKeys = [
     ...BASE_EXCLUDED_KEYS,
+    'memoryPolicy',
     'envInput',
     ...configKeys(node, true),
   ];
@@ -171,6 +174,12 @@ export const buildRunSpec = (
       ...buildCliArgs(translation),
     ],
   };
+  applyMemory(
+    spec,
+    node.spec.specId,
+    getConfigString(configValuesMap, 'memoryPolicy'),
+    isLinux() ? totalmem() : 0,
+  );
   if (checkpointDirectory) {
     const index = spec.command.findIndex((arg) =>
       arg.startsWith('--checkpoint-sync-url='),
@@ -209,7 +218,7 @@ export const buildInitSpec = (
       ...buildCliArgs({
         configValuesMap: node.config.configValuesMap,
         configTranslationMap: node.spec.configTranslation,
-        excludeConfigKeys: [...BASE_EXCLUDED_KEYS, ...configKeys(node, false)],
+        excludeConfigKeys: [...BASE_EXCLUDED_KEYS, 'memoryPolicy', ...configKeys(node, false)],
       }),
     ],
   };

@@ -14,7 +14,8 @@
         "httpHostAddress": "0.0.0.0",
         "httpCorsDomains": "\"http://localhost\"",
         "executionEndpoint": "http://host.containers.internal",
-        "network": "Mainnet"
+        "network": "Mainnet",
+        "beaconDbPruning": "Enabled"
       },
       "docker": {
         "containerVolumePath": "/data",
@@ -172,6 +173,31 @@
         "type": "text"
       },
       "infoDescription": "Set to lower number to use less bandwidth"
+    },
+    "beaconDbPruning": {
+      "displayName": "Beacon DB pruning",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--beacon-db-pruning"
+          },
+          {
+            "value": "Disabled",
+            "config": ""
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Deletes beacon blocks and states older than about 5 months so the database stops growing.",
+      "documentation": "https://prysm.offchainlabs.com/docs/setup/storage/"
     }
   },
   "documentation": {

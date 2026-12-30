@@ -64,7 +64,11 @@ const NodeSettingsWrapper = ({
 
       Object.keys(sConfigTranslationMap)
         .filter(
-          (key) => !keysToIgnore.includes(key) && !(key in newConfigValuesMap),
+          (key) =>
+            !keysToIgnore.includes(key) &&
+            !(key in newConfigValuesMap) &&
+            !sConfigTranslationMap[key]?.hideFromUserAfterStart &&
+            !sConfigTranslationMap[key]?.initCommandConfig,
         )
         .forEach((key) => {
           newConfigValuesMap[key] =

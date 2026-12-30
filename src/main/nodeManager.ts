@@ -10,13 +10,15 @@ import {
   NodeStoppedBy,
   createNode,
   getContainerName,
+  getSpecDefaultConfig,
   isDockerNode,
 } from '../common/node';
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
 import { calcNewControllerConfig } from '../common/node-spec-tool/updateActiveControllerConfig.js';
-import type {
-  ConfigTranslationMap,
-  ConfigValuesMap,
+import {
+  type ConfigTranslationMap,
+  type ConfigValuesMap,
+  getConfigString,
 } from '../common/nodeConfig';
 import {
   pairConnected,
@@ -590,21 +592,25 @@ export const resetNodeConfig = (nodeId: NodeId) =>
     if (SETTINGS_LOCKED_STATUSES.has(node.status))
       throw new Error('Stop the node before changing its settings.');
     assertNoPendingOperation(nodeId);
-    const values: ConfigValuesMap = structuredClone(
-      node.spec.execution.input?.defaultConfig ?? {},
-    );
     const current = node.config.configValuesMap;
+    const hasStarted = Boolean(
+      node.runtime.initialized ||
+        node.runtime.initCommandCompleted ||
+        node.lastStartedTimestampMs,
+    );
+    const preservedSyncMode = hasStarted
+      ? getConfigString(current, 'syncMode')
+      : undefined;
+    const values: ConfigValuesMap = structuredClone(
+      getSpecDefaultConfig(node.spec, preservedSyncMode),
+    );
     const preserved = new Set([
       'network',
       'chainId',
       'dataDir',
       'serviceVersion',
     ]);
-    if (
-      node.runtime.initialized ||
-      node.runtime.initCommandCompleted ||
-      node.lastStartedTimestampMs
-    ) {
+    if (hasStarted) {
       for (const [key, control] of Object.entries(
         node.spec.configTranslation ?? {},
       )) {

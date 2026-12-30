@@ -25,6 +25,7 @@ export type BaseNodeExecution = {
   input?: {
     default?: string[];
     defaultConfig?: Record<string, any>;
+    defaultConfigBySyncMode?: Record<string, ConfigValuesMap>;
   };
   dependencies?: any[]; // l1 full node w/ http rpc
   runInBackground?: boolean; // default to true
@@ -38,6 +39,7 @@ export type DockerExecution = BaseNodeExecution & {
   // containerIds?: string[];
   input?: {
     defaultConfig?: ConfigValuesMap;
+    defaultConfigBySyncMode?: Record<string, ConfigValuesMap>;
     default?: string[];
     docker?: {
       containerVolumePath: string;

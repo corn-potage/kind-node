@@ -18,6 +18,7 @@ import {
 import {
   expandSpecUserIds,
   getClientCommandPrefix,
+  getExcludedConfigKeysForNode,
   getStorageMounts,
 } from './clientQuirks';
 import {
@@ -148,6 +149,9 @@ export const buildRunSpec = (
   if (configValuesMap.chainId && node.spec.configTranslation?.chainId) {
     excludeConfigKeys.push('network');
   }
+  excludeConfigKeys.push(
+    ...getExcludedConfigKeysForNode(node.spec.specId, configValuesMap),
+  );
   const translation = {
     configValuesMap,
     configTranslationMap: node.spec.configTranslation,

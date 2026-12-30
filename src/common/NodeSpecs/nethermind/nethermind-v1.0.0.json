@@ -13,6 +13,13 @@
         "webSocketsPort": "8546",
         "enginePort": "8551"
       },
+      "defaultConfigBySyncMode": {
+        "snap": {
+          "flatDbEnabled": "Enabled",
+          "flatDbHistoryEnabled": "Disabled",
+          "historyPruning": "Rolling"
+        }
+      },
       "docker": {
         "raw": "",
         "containerVolumePath": "/nethermind/data",
@@ -264,12 +271,12 @@
         "controlTranslations": [
           {
             "value": "snap",
-            "config": "--Sync.SnapSync true",
+            "config": "--Sync.SnapSync=true",
             "info": "~500GB / 11h"
           },
           {
             "value": "fast",
-            "config": "--Sync.FastSync true",
+            "config": "--Sync.FastSync=true",
             "info": "~500GB / 11h"
           },
           {
@@ -283,6 +290,87 @@
       "defaultValue": "snap",
       "hideFromUserAfterStart": true,
       "documentation": "https://docs.nethermind.io/nethermind/ethereum-client/sync-modes"
+    },
+    "flatDbEnabled": {
+      "displayName": "Flat DB state storage",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--FlatDb.Enabled=true"
+          },
+          {
+            "value": "Disabled",
+            "config": "--FlatDb.Enabled=false"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Use Nethermind's flat state database layout for a smaller disk footprint on initial sync.",
+      "documentation": "https://docs.nethermind.io/fundamentals/database"
+    },
+    "flatDbHistoryEnabled": {
+      "displayName": "Flat DB historical state",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Disabled",
+            "config": "--FlatDb.HistoryEnabled=false"
+          },
+          {
+            "value": "Enabled",
+            "config": "--FlatDb.HistoryEnabled=true"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Disable Flat DB historical state storage to save disk space on non-archive nodes.",
+      "documentation": "https://docs.nethermind.io/fundamentals/database"
+    },
+    "historyPruning": {
+      "displayName": "History pruning",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Rolling",
+            "config": "--History.Pruning=Rolling"
+          },
+          {
+            "value": "UseAncientBarriers",
+            "config": "--History.Pruning=UseAncientBarriers"
+          },
+          {
+            "value": "Disabled",
+            "config": "--History.Pruning=Disabled"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Rolling prunes old block bodies and receipts outside the retention window to keep disk usage low.",
+      "documentation": "https://docs.nethermind.io/fundamentals/history-pruning"
     },
     "webSocketsPort": {
       "displayName": "WebSockets JSON-RPC port",

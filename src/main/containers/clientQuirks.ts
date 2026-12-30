@@ -1,5 +1,10 @@
 import path from 'node:path';
 import type Node from '../../common/node';
+import {
+  type ConfigValuesMap,
+  getConfigString,
+  getNetwork,
+} from '../../common/nodeConfig';
 
 /**
  * Behavior that only applies to particular bundled clients. Keeping it here
@@ -52,6 +57,24 @@ export const RETH_DATA_DIRECTORY = '/root/.local/share/reth/mainnet';
 export const isReth = (node: Pick<Node, 'spec'>) => node.spec.specId === 'reth';
 export const getClientCommandPrefix = (node: Pick<Node, 'spec'>) =>
   isReth(node) ? ['--datadir', RETH_DATA_DIRECTORY] : [];
+
+/**
+ * Geth rejects `--history.chain=postmerge` on networks without pre-Merge
+ * history (such as Hoodi). Omit it there so snap sync starts cleanly.
+ */
+export const getExcludedConfigKeysForNode = (
+  specId: string,
+  configValuesMap: ConfigValuesMap,
+): string[] => {
+  if (
+    specId === 'geth' &&
+    getNetwork(configValuesMap) === 'Hoodi' &&
+    getConfigString(configValuesMap, 'historyChain') === 'postmerge'
+  ) {
+    return ['historyChain'];
+  }
+  return [];
+};
 
 /**
  * Bundled specs may ask for the host user's IDs with `$(id -u):$(id -g)`.

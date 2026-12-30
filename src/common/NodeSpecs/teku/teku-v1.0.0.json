@@ -15,7 +15,8 @@
         "httpHostAddress": "0.0.0.0",
         "httpCorsDomains": "\"http://localhost\"",
         "executionEndpoint": "http://host.containers.internal",
-        "network": "Mainnet"
+        "network": "Mainnet",
+        "dataStorageMode": "minimal"
       },
       "docker": {
         "containerVolumePath": "/var/lib/teku",
@@ -187,6 +188,36 @@
       },
       "infoDescription": "Set to lower number to use less bandwidth",
       "documentation": "https://docs.teku.consensys.net/en/latest/Reference/CLI/CLI-Syntax/#p2p-peer-upper-bound"
+    },
+    "dataStorageMode": {
+      "displayName": "Data storage mode",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "minimal",
+            "config": "--data-storage-mode=MINIMAL"
+          },
+          {
+            "value": "prune",
+            "config": "--data-storage-mode=PRUNE"
+          },
+          {
+            "value": "archive",
+            "config": "--data-storage-mode=ARCHIVE"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "hideFromUserAfterStart": true,
+      "infoDescription": "Controls how much historical beacon state Teku retains. minimal uses the least disk space.",
+      "documentation": "https://docs.teku.consensys.io/reference/cli#data-storage-mode"
     }
   },
   "documentation": {

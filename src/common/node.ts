@@ -237,23 +237,57 @@ export const isBinaryNode = (node: Node) => {
   }
   return node.spec.execution.executionTypes[0] === 'binary';
 };
+export const getSpecDefaultConfig = (
+  spec: NodeSpecification,
+  syncMode?: string,
+): ConfigValuesMap => {
+  const baseDefaults: ConfigValuesMap = spec.execution?.input?.defaultConfig
+    ? { ...spec.execution.input.defaultConfig }
+    : {};
+  const effectiveSyncMode =
+    syncMode ?? getConfigString(baseDefaults, 'syncMode');
+  const modeDefaults = effectiveSyncMode
+    ? spec.execution?.input?.defaultConfigBySyncMode?.[effectiveSyncMode]
+    : undefined;
+  return modeDefaults ? { ...baseDefaults, ...modeDefaults } : baseDefaults;
+};
+
+export const getSyncModeDependentConfigKeys = (
+  spec: NodeSpecification,
+): string[] => {
+  const bySyncMode = spec.execution?.input?.defaultConfigBySyncMode;
+  if (!bySyncMode) return [];
+  const keys = new Set<string>();
+  for (const modeConfig of Object.values(bySyncMode)) {
+    for (const key of Object.keys(modeConfig)) {
+      keys.add(key);
+    }
+  }
+  return [...keys];
+};
+
 export const createNode = (input: {
   id?: NodeId;
   spec: NodeSpecification;
   runtime: NodeRuntime;
   initialConfigFromUser?: ConfigValuesMap;
 }): Node => {
-  let initialConfigValues: ConfigValuesMap = {};
-  if (input.spec.execution?.input?.defaultConfig) {
-    initialConfigValues = { ...input.spec.execution.input.defaultConfig };
-  }
+  const chosenSyncMode = getConfigString(
+    input.initialConfigFromUser,
+    'syncMode',
+  );
+  const initialConfigValues: ConfigValuesMap = getSpecDefaultConfig(
+    input.spec,
+    chosenSyncMode,
+  );
 
-  // initial config from user overrides default config
+  // initial config from user overrides default config (skip undefined so cleared draft keys don't clobber defaults)
   if (input.initialConfigFromUser) {
-    initialConfigValues = {
-      ...initialConfigValues,
-      ...input.initialConfigFromUser,
-    };
+    for (const [key, value] of Object.entries(input.initialConfigFromUser)) {
+      if (value !== undefined) {
+        initialConfigValues[key] = value;
+      }
+    }
   }
 
   // The data directory is default set to the KindNode nodes directory

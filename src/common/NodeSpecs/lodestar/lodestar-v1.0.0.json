@@ -13,7 +13,8 @@
         "httpPort": "5052",
         "httpHostAddress": "0.0.0.0",
         "executionEndpoint": "http://host.containers.internal",
-        "network": "Mainnet"
+        "network": "Mainnet",
+        "pruneHistory": "Enabled"
       },
       "docker": {
         "containerVolumePath": "/usr/app/data",
@@ -154,6 +155,31 @@
         "type": "text"
       },
       "infoDescription": "Set to lower number to use less bandwidth"
+    },
+    "pruneHistory": {
+      "displayName": "Prune finalized history",
+      "category": "Storage",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          {
+            "value": "Default",
+            "config": ""
+          },
+          {
+            "value": "Enabled",
+            "config": "--chain.pruneHistory=true"
+          },
+          {
+            "value": "Disabled",
+            "config": "--chain.pruneHistory=false"
+          }
+        ]
+      },
+      "defaultValue": "Default",
+      "addNodeFlow": "advanced",
+      "infoDescription": "Continually prunes older finalized blocks and archived states to save disk space.",
+      "documentation": "https://chainsafe.github.io/lodestar/run/beacon-management/beacon-cli"
     }
   },
   "documentation": {

@@ -9,6 +9,7 @@
     "defaultImageTag": "latest",
     "input": {
       "defaultConfig": {
+        "memoryPolicy": "Automatic",
         "http": "Enabled",
         "webSockets": "Enabled",
         "httpCorsDomains": "\"http://localhost\"",
@@ -49,6 +50,27 @@
     }
   },
   "configTranslation": {
+    "memoryPolicy": {
+      "displayName": "Maximum Java heap (GiB)",
+      "category": "Memory",
+      "addNodeFlow": "advanced",
+      "uiControl": {
+        "type": "select/single",
+        "controlTranslations": [
+          { "value": "Automatic" },
+          { "value": "Client default" },
+          { "value": "3" },
+          { "value": "4" },
+          { "value": "5" },
+          { "value": "6" },
+          { "value": "7" },
+          { "value": "8" },
+          { "value": "10" },
+          { "value": "12" }
+        ]
+      },
+      "infoDescription": "Automatic sets 3, 5 or 8 GiB on Linux for roughly 8, 16 or 24+ GiB of RAM respectively. Otherwise Automatic uses client defaults. Existing JVM options take priority. Total memory use can exceed the heap."
+    },
     "dataDir": {
       "displayName": "Data location",
       "category": "Storage",

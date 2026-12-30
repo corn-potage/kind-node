@@ -9,7 +9,6 @@
     "defaultImageTag": "stable",
     "input": {
       "defaultConfig": {
-        "memoryPolicy": "Automatic",
         "http": "Enabled",
         "httpPort": "3500",
         "httpHostAddress": "0.0.0.0",
@@ -47,41 +46,6 @@
     }
   },
   "configTranslation": {
-    "memoryPolicy": {
-      "displayName": "Go memory target (GiB)",
-      "category": "Memory",
-      "addNodeFlow": "advanced",
-      "uiControl": {
-        "type": "select/single",
-        "controlTranslations": [
-          {
-            "value": "Automatic"
-          },
-          {
-            "value": "Client default"
-          },
-          {
-            "value": "2"
-          },
-          {
-            "value": "4"
-          },
-          {
-            "value": "6"
-          },
-          {
-            "value": "8"
-          },
-          {
-            "value": "10"
-          },
-          {
-            "value": "12"
-          }
-        ]
-      },
-      "infoDescription": "Automatic selects 6 GiB on Linux with at least 23 GiB RAM. Otherwise the client chooses. Assumes one node pair. Total usage can be higher."
-    },
     "dataDir": {
       "displayName": "The directory where nimbus will store all blockchain data.",
       "cliConfigPrefix": "--datadir=",

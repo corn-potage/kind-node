@@ -8,7 +8,6 @@
     "execPath": "geth",
     "input": {
       "defaultConfig": {
-        "memoryPolicy": "Automatic",
         "http": "Enabled",
         "httpCorsDomains": "http://localhost",
         "webSockets": "Enabled",
@@ -66,41 +65,6 @@
     }
   },
   "configTranslation": {
-    "memoryPolicy": {
-      "displayName": "Cache (GiB)",
-      "category": "Memory",
-      "addNodeFlow": "advanced",
-      "uiControl": {
-        "type": "select/single",
-        "controlTranslations": [
-          {
-            "value": "Automatic"
-          },
-          {
-            "value": "Client default"
-          },
-          {
-            "value": "2"
-          },
-          {
-            "value": "4"
-          },
-          {
-            "value": "6"
-          },
-          {
-            "value": "8"
-          },
-          {
-            "value": "10"
-          },
-          {
-            "value": "12"
-          }
-        ]
-      },
-      "infoDescription": "Automatic selects 4 GiB on Linux with at least 23 GiB RAM. Otherwise the client chooses. Assumes one node pair. Total usage can be higher."
-    },
     "dataDir": {
       "displayName": "Data location",
       "cliConfigPrefix": "--datadir ",

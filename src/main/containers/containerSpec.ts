@@ -218,7 +218,11 @@ export const buildInitSpec = (
       ...buildCliArgs({
         configValuesMap: node.config.configValuesMap,
         configTranslationMap: node.spec.configTranslation,
-        excludeConfigKeys: [...BASE_EXCLUDED_KEYS, 'memoryPolicy', ...configKeys(node, false)],
+        excludeConfigKeys: [
+          ...BASE_EXCLUDED_KEYS,
+          'memoryPolicy',
+          ...configKeys(node, false),
+        ],
       }),
     ],
   };

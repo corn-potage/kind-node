@@ -9,7 +9,6 @@
     "defaultImageTag": "v3.9.0",
     "input": {
       "defaultConfig": {
-        "memoryPolicy": "Automatic",
         "http": "Enabled",
         "httpCorsDomains": "http://localhost",
         "webSockets": "Enabled",
@@ -58,41 +57,6 @@
     }
   },
   "configTranslation": {
-    "memoryPolicy": {
-      "displayName": "Go memory target (GiB)",
-      "category": "Memory",
-      "addNodeFlow": "advanced",
-      "uiControl": {
-        "type": "select/single",
-        "controlTranslations": [
-          {
-            "value": "Automatic"
-          },
-          {
-            "value": "Client default"
-          },
-          {
-            "value": "2"
-          },
-          {
-            "value": "4"
-          },
-          {
-            "value": "6"
-          },
-          {
-            "value": "8"
-          },
-          {
-            "value": "10"
-          },
-          {
-            "value": "12"
-          }
-        ]
-      },
-      "infoDescription": "Automatic selects 8 GiB on Linux with at least 23 GiB RAM. Otherwise the client chooses. Assumes one node pair. Total usage can be higher."
-    },
     "network": {
       "displayName": "Network",
       "cliConfigPrefix": "--chain ",

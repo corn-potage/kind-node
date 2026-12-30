@@ -4,8 +4,11 @@ import erigonSpec from '../../common/NodeSpecs/erigon/erigon-v1.0.0.json';
 import ethereum from '../../common/NodeSpecs/ethereum/ethereum-v1.0.0.json';
 import geth from '../../common/NodeSpecs/geth/geth-v1.0.0.json';
 import lighthouse from '../../common/NodeSpecs/lighthouse/lighthouse-v1.0.0.json';
+import teku from '../../common/NodeSpecs/teku/teku-v1.0.0.json';
+import type { ClientHealth, PackageHealth } from '../../common/health';
 import type Node from '../../common/node';
 import { type NodePackage, NodeStatus, NodeStoppedBy } from '../../common/node';
+import { injectDefaultControllerConfig } from '../../common/node-spec-tool/injectDefaultControllerConfig';
 import { buildCliArgs } from '../../common/nodeConfig';
 import type {
   NodePackageSpecification,
@@ -43,6 +46,7 @@ import { reconcileAndRestartNodes } from '../../main/lifecycleStartup';
 import { getCheckForControllerUpdate } from '../../main/nodeLibraryManager';
 import {
   applyNodeUpdate,
+  confirmDeferredUpdates,
   getNodeUpdateForDisplay,
   resetNodeConfig,
   startNode,
@@ -1358,6 +1362,91 @@ test('a powerMonitor resume waits for suspend to finish before restarting client
   });
 });
 
+describe('deferred client checks', () => {
+  const runningPair = () => {
+    const pkg = createPackage(NodeStatus.running);
+    const at = Date.now();
+    for (const { node } of pkg.services) {
+      nodes.get(node.id).lastStartedTimestampMs = at;
+    }
+    const snapshot: PackageHealth = {
+      packageId: pkg.id,
+      network: 'Mainnet',
+      observedAt: at,
+      status: 'syncing',
+      syncStatus: 'syncing',
+      issues: [],
+      clients: Object.fromEntries<ClientHealth>(
+        pkg.services.map(({ serviceId, node }): [string, ClientHealth] => [
+          node.id,
+          {
+            nodeId: node.id,
+            serviceId,
+            containerStatus: NodeStatus.running,
+            available: true,
+            status: 'syncing',
+            syncStatus: 'syncing',
+            issues: [],
+            reading: {
+              observedAt: at,
+              chainId: 1,
+              peers: 8,
+              current: 100,
+              target: 200,
+              syncing: true,
+              executionOffline: false,
+            },
+          },
+        ]),
+      ),
+    };
+    return { snapshot, node: nodes.get('lighthouse') };
+  };
+
+  test('a saved configuration is verified once without announcing a client update', () => {
+    const { snapshot, node } = runningPair();
+    node.runtime.pendingHealthCheck = true;
+    const stale = structuredClone(snapshot);
+    stale.clients.lighthouse.reading.observedAt--;
+    confirmDeferredUpdates(stale);
+    expect(addNotification).not.toHaveBeenCalled();
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBe(true);
+
+    confirmDeferredUpdates(snapshot);
+    confirmDeferredUpdates(snapshot);
+    expect(addNotification).toHaveBeenCalledExactlyOnceWith(
+      NOTIFICATIONS.COMPLETED.CLIENT_CONFIGURATION_VERIFIED,
+      node.spec.displayName,
+    );
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBeUndefined();
+  });
+
+  test('a real deferred upgrade still announces the client update once', () => {
+    const { snapshot, node } = runningPair();
+    node.runtime.pendingHealthCheck = true;
+    node.runtime.upgrade = {
+      from: { id: 'old', specVersion: '1.0.0' },
+      to: { id: 'new', specVersion: '2.0.0' },
+      startedAtMs: snapshot.observedAt,
+      ran: true,
+    };
+    confirmDeferredUpdates(snapshot);
+    confirmDeferredUpdates(snapshot);
+    expect(addNotification).toHaveBeenCalledExactlyOnceWith(
+      NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+      node.spec.displayName,
+    );
+    expect(nodes.get(node.id).runtime.upgrade).toBeUndefined();
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBeUndefined();
+  });
+
+  test('an ordinary restart without pending checks has no success notification', () => {
+    const { snapshot } = runningPair();
+    confirmDeferredUpdates(snapshot);
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+});
+
 describe('saving settings', () => {
   const withSettings = (status = NodeStatus.stopped) => {
     const node = createNode('geth', status);
@@ -1438,6 +1527,25 @@ describe('saving settings', () => {
       expect(values.httpPort).toBe('1234');
     },
   );
+  test('saving Teku heap settings with the existing default tag does not schedule an update check', async () => {
+    createPackage();
+    const node = nodes.get('lighthouse');
+    node.spec = structuredClone(teku) as NodeSpecification;
+    injectDefaultControllerConfig(node.spec);
+    node.config.configValuesMap.memoryPolicy = 'Automatic';
+
+    await updateNodeSettings(node.id, {
+      serviceVersion: teku.execution.defaultImageTag,
+      network: 'Mainnet',
+      memoryPolicy: '6',
+    });
+    expect(nodes.get(node.id).config.configValuesMap.memoryPolicy).toBe('6');
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBeUndefined();
+
+    await updateNodeSettings(node.id, { serviceVersion: 'v2.0.0' });
+    expect(nodes.get(node.id).runtime.pendingHealthCheck).toBe(true);
+  });
+
   test('merge validated values onto the stored config by ID', async () => {
     withSettings();
     await updateNodeSettings('geth', {

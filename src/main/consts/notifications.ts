@@ -45,6 +45,12 @@ export const NOTIFICATIONS = Object.freeze({
       status: STATUS.COMPLETED,
       limit: 0,
     },
+    CLIENT_CONFIGURATION_VERIFIED: {
+      title: 'ClientConfigurationVerifiedTitle',
+      description: 'ClientConfigurationVerifiedDescription',
+      status: STATUS.COMPLETED,
+      limit: 0,
+    },
   },
   WARNING: {
     NODE_OPERATION_JOURNAL_DAMAGED: {

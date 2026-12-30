@@ -5,6 +5,8 @@
   "NodeOperationPendingDescription": "{{variable}}",
   "ClientSuccessfulyUpdatedTitle": "Client successfully updated",
   "ClientSuccessfulyUpdatedDescription": "{{variable}} has been updated",
+  "ClientConfigurationVerifiedTitle": "Client configuration verified",
+  "ClientConfigurationVerifiedDescription": "{{variable}} is responding with its saved configuration.",
   "ClientUpdateErrorTitle": "Client update error",
   "ClientUpdateErrorDescription": "An error occurred while updating {{variable}}",
   "ClientRolledBackTitle": "Client update undone",

@@ -14,9 +14,10 @@ import {
 } from '../common/node';
 import { injectDefaultControllerConfig } from '../common/node-spec-tool/injectDefaultControllerConfig.js';
 import { calcNewControllerConfig } from '../common/node-spec-tool/updateActiveControllerConfig.js';
-import type {
-  ConfigTranslationMap,
-  ConfigValuesMap,
+import {
+  type ConfigTranslationMap,
+  type ConfigValuesMap,
+  getNetwork,
 } from '../common/nodeConfig';
 import {
   pairConnected,
@@ -574,11 +575,20 @@ export const updateNodeSettings = (nodeId: NodeId, configValuesMap: unknown) =>
         node.config.configValuesMap.serviceVersion ||
         config.configValuesMap.network !== node.config.configValuesMap.network)
     ) {
-      validateUpgrade(pkg, { ...node, config }, getNode);
-      return nodeStore.updateNodeProperties(nodeId, {
-        config,
-        runtime: { ...node.runtime, pendingHealthCheck: true },
-      });
+      const proposed = { ...node, config };
+      validateUpgrade(pkg, proposed, getNode);
+      // The settings form may populate an omitted version or network with its
+      // existing default. Only a change to the effective selection needs checks.
+      if (
+        getImageReference(proposed) !== getImageReference(node) ||
+        getNetwork(config.configValuesMap) !==
+          getNetwork(node.config.configValuesMap)
+      ) {
+        return nodeStore.updateNodeProperties(nodeId, {
+          config,
+          runtime: { ...node.runtime, pendingHealthCheck: true },
+        });
+      }
     }
     return nodeStore.updateNodeProperties(nodeId, { config });
   });
@@ -900,7 +910,9 @@ export const confirmDeferredUpdates = (snapshot: PackageHealth) => {
     confirmed.runtime.pendingHealthCheck = undefined;
     nodeStore.updateNode(confirmed);
     addNotification(
-      NOTIFICATIONS.COMPLETED.CLIENT_UPDATED,
+      upgrading
+        ? NOTIFICATIONS.COMPLETED.CLIENT_UPDATED
+        : NOTIFICATIONS.COMPLETED.CLIENT_CONFIGURATION_VERIFIED,
       node.spec.displayName,
     );
   }

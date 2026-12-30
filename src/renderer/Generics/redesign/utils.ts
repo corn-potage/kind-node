@@ -3,7 +3,7 @@ import { type ClientStatusProps, SYNC_STATUS } from './consts';
 
 export const getStatusObject = (
   status: NodeStatus,
-  health: ClientStatusProps['health'] = 'unknown',
+  health: ClientStatusProps['health'] = 'connecting',
   updateAvailable = false,
   syncStatus?: ClientStatusProps['syncStatus'],
   history?: string | null,

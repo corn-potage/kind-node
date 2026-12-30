@@ -150,6 +150,63 @@ test.each([
   expect(snapshot(data).status).toBe(status);
 });
 
+test('shows connecting immediately after restart, then syncing as soon as either client reports progress', () => {
+  const data = observations();
+  for (const obs of data) obs.reading = undefined;
+  const check = (at: number) =>
+    evaluate('eth', 'Mainnet', data, new Map(), now, at);
+  expect(check(now)).toMatchObject({
+    status: 'connecting',
+    issues: [],
+  });
+  data[0].reading = { ...execution, syncing: true };
+  expect(check(now + 1000)).toMatchObject({
+    status: 'syncing',
+    syncStatus: 'syncing',
+    issues: [],
+    clients: {
+      el: { syncStatus: 'syncing' },
+      cl: { syncStatus: 'connecting' },
+    },
+  });
+  const later = now + 61_000;
+  data[0].reading.observedAt = later;
+  expect(check(later)).toMatchObject({
+    status: 'degraded',
+    syncStatus: 'syncing',
+    issues: ['rpcUnavailable'],
+  });
+  data[1].reading = { ...beacon, chainId: 560048, observedAt: later };
+  expect(check(later)).toMatchObject({
+    status: 'degraded',
+    syncStatus: 'unknown',
+    issues: ['networkMismatch'],
+  });
+});
+
+test('recognizes an advancing stale head even when a client reports syncing false', () => {
+  const data = observations();
+  const history = new Map<string, Progress>();
+  data[0].reading.timestamp -= 120;
+  expect(evaluate('eth', 'Mainnet', data, history, now, now)).toMatchObject({
+    status: 'connecting',
+    clients: { el: { syncStatus: 'connecting' } },
+  });
+  data[0].reading.current++;
+  data[0].reading.block++;
+  data[0].reading.timestamp += 12;
+  expect(snapshot(data, now + cycleMs, history)).toMatchObject({
+    syncStatus: 'syncing',
+    clients: { el: { syncStatus: 'syncing' } },
+  });
+  const nextPoll = now + 2 * cycleMs;
+  for (const obs of data) obs.reading.observedAt = nextPoll;
+  expect(snapshot(data, nextPoll, history).syncStatus).toBe('syncing');
+  const stalled = now + cycleMs + 20 * 60_000;
+  for (const obs of data) obs.reading.observedAt = stalled;
+  expect(snapshot(data, stalled, history).status).toBe('stalled');
+});
+
 test('advancing execution heads count even when the sync counter is flat', () => {
   const data = observations();
   const history = new Map<string, Progress>();
@@ -342,6 +399,8 @@ test('translates beacon progress and preserves unknown execution connectivity', 
     is_optimistic: true,
     el_offline: false,
   };
+  let partialHead = false;
+  let headOptimistic: unknown = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -351,19 +410,21 @@ test('translates beacon progress and preserves unknown execution connectivity', 
         : url.endsWith('spec')
           ? { DEPOSIT_CHAIN_ID: '1' }
           : url.endsWith('head')
-            ? {
-                message: {
-                  slot: '500',
-                  body: {
-                    execution_payload_header: {
-                      block_number: '25',
-                      timestamp: '1000',
+            ? partialHead
+              ? { message: {} }
+              : {
+                  message: {
+                    slot: '500',
+                    body: {
+                      execution_payload_header: {
+                        block_number: '25',
+                        timestamp: '1000',
+                      },
                     },
                   },
-                },
-              }
+                }
             : { connected: '6' };
-      return Response.json({ data, execution_optimistic: true });
+      return Response.json({ data, execution_optimistic: headOptimistic });
     }),
   );
   const read = () => readClient(pair[1].node, new AbortController().signal);
@@ -375,8 +436,24 @@ test('translates beacon progress and preserves unknown execution connectivity', 
     peers: 6,
     optimistic: true,
   });
+  partialHead = true;
+  await expect(read()).resolves.toMatchObject({
+    current: 500,
+    target: 550,
+    syncing: true,
+    block: undefined,
+    timestamp: undefined,
+  });
+  partialHead = false;
   sync.is_optimistic = false;
   await expect(read()).resolves.toMatchObject({ optimistic: true });
+  headOptimistic = 'invalid';
+  await expect(read()).resolves.toMatchObject({
+    syncing: true,
+    block: undefined,
+    timestamp: undefined,
+  });
+  headOptimistic = true;
   sync.el_offline = undefined;
   await expect(read()).resolves.toMatchObject({ executionOffline: undefined });
   sync.el_offline = 'invalid';
@@ -404,6 +481,14 @@ test('rejects bad JSON-RPC data and validates the optional reference network', a
     current: 10,
     peers: 10,
     chainId: 1,
+  });
+  results.eth_syncing = { currentBlock: '0x4', highestBlock: '0xA' };
+  results.eth_getBlockByNumber = { number: null };
+  await expect(readClient(pair[0].node, signal)).resolves.toMatchObject({
+    current: 4,
+    target: 10,
+    syncing: true,
+    block: undefined,
   });
   results.net_peerCount = '0x5junk';
   await expect(readClient(pair[0].node, signal)).rejects.toThrow('quantity');

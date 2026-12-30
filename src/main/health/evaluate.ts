@@ -10,6 +10,7 @@ import { networks } from './rpc';
 
 export const cycleMs = 15000;
 const stallMs = 20 * 60_000;
+const startupGraceMs = 60_000;
 const fresh = (now: number, at: number) => now >= at && now - at <= 2 * cycleMs;
 export type Progress = {
   height: number;
@@ -17,6 +18,7 @@ export type Progress = {
   block?: number;
   since: number;
   lowSince?: number;
+  catchingUpAt?: number;
 };
 export type Observation = {
   snap?: number;
@@ -73,7 +75,7 @@ export const evaluate = (
     )
       issues.push('lowDisk');
     if (!data) {
-      if (now - started < 60000) client.syncStatus = 'connecting';
+      if (now - started < startupGraceMs) client.syncStatus = 'connecting';
       else issues.push('rpcUnavailable');
       client.status = issues.length ? 'degraded' : client.syncStatus;
       progress.delete(nodeId);
@@ -120,10 +122,29 @@ export const evaluate = (
     if (now - sample.since >= stallMs && !recentHead) issues.push('stalled');
     const validNetwork =
       !issues.includes('networkMismatch') && !issues.includes('clockSkew');
+    // Some clients report is_syncing=false while their local head is still
+    // catching up. A genuinely advancing, old head is evidence of progress.
+    if (
+      validNetwork &&
+      prev &&
+      data.timestamp !== undefined &&
+      data.timestamp > 0 &&
+      seconds - data.timestamp > 90 &&
+      data.current >= prev.height
+    ) {
+      // Retain fresh evidence between polls while the old head catches up.
+      sample.catchingUpAt =
+        data.current > prev.height || blockAdvanced || snapAdvanced
+          ? now
+          : prev.catchingUpAt;
+    }
+    const catchingUp =
+      sample.catchingUpAt !== undefined && now - sample.catchingUpAt < stallMs;
     if (
       validNetwork &&
       !issues.includes('stalled') &&
       (data.syncing ||
+        catchingUp ||
         data.optimistic ||
         data.distance > 1 ||
         data.target > data.current + 1)
@@ -139,7 +160,11 @@ export const evaluate = (
           data.distance !== undefined))
     )
       client.syncStatus = 'synced';
-    else if (validNetwork && data.peers === 0) client.syncStatus = 'connecting';
+    else if (
+      validNetwork &&
+      (data.peers === 0 || now - started < startupGraceMs)
+    )
+      client.syncStatus = 'connecting';
     if (issues.includes('stalled')) client.status = 'stalled';
     else if (issues.length) client.status = 'degraded';
     else client.status = client.syncStatus;
@@ -181,21 +206,23 @@ export const evaluate = (
       (referenceBlock !== undefined && referenceBlock > block + 5))
   )
     issues.push('divergentHeads');
-  if (pair.some((c) => c?.syncStatus === 'connecting'))
-    result.syncStatus = 'connecting';
-  else if (
+  if (
     pair.every((c) => c?.syncStatus === 'synced') &&
     !issues.includes('divergentHeads')
   )
     result.syncStatus = 'synced';
   else if (
-    pair.every((c) => c?.available) &&
+    pair.every((c) => c?.containerStatus === NodeStatus.running) &&
     !issues.includes('stalled') &&
     !issues.includes('networkMismatch') &&
     !issues.includes('clockSkew') &&
-    pair.some((c) => c.syncStatus === 'syncing')
+    pair.some((c) => c?.syncStatus === 'syncing')
   )
+    // If one client is demonstrably syncing, keep that progress visible even
+    // while its sibling waits for RPC. Health issues are still shown below.
     result.syncStatus = 'syncing';
+  else if (pair.some((c) => c?.syncStatus === 'connecting'))
+    result.syncStatus = 'connecting';
   if (standalone) result.syncStatus = all[0].syncStatus;
   if (issues.includes('stalled')) result.status = 'stalled';
   else if (issues.length) result.status = 'degraded';

@@ -29,7 +29,12 @@ afterEach(cleanup);
 
 describe('shared health', () => {
   it('requires an explicit synced observation while running', () => {
-    expect(getSyncStatus(getStatusObject(NodeStatus.running))).toBe('unknown');
+    expect(getSyncStatus(getStatusObject(NodeStatus.running))).toBe(
+      'connecting',
+    );
+    expect(getSyncStatus(getStatusObject(NodeStatus.running, 'unknown'))).toBe(
+      'unknown',
+    );
     expect(getSyncStatus(getStatusObject(NodeStatus.running, 'synced'))).toBe(
       'synchronized',
     );
@@ -93,7 +98,9 @@ describe('ClientCard', () => {
   });
 
   it('shows no sync progress before a running client reports any', () => {
-    renderCard(NodeStatus.running);
+    renderCard(NodeStatus.running, {
+      status: getStatusObject(NodeStatus.running),
+    });
     expect(screen.queryByText('InitialSyncInProgress')).toBeNull();
     expect(screen.getByText('health.connecting')).toBeTruthy();
   });
@@ -113,6 +120,18 @@ it('spins during startup, connecting and sync, then shows a dot for online or de
     expect(container.querySelector('svg')).toBeNull();
   }
   expect(screen.getByText('CheckPodman')).toBeTruthy();
+});
+
+it('shows observed sync alongside a real degraded warning', () => {
+  render(
+    <MetricTypes
+      statsType="status"
+      statsValue="degraded"
+      syncStatus="syncing"
+    />,
+  );
+  expect(screen.getByText('health.syncing')).toBeTruthy();
+  expect(screen.getByText('health.degraded')).toBeTruthy();
 });
 
 it('distinguishes an unavailable container from an unknown RPC reading', () => {

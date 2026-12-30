@@ -141,14 +141,20 @@ export const readClient = async (
       rpc('eth_chainId'),
       rpc('net_peerCount'),
       rpc('eth_syncing'),
-      rpc('eth_getBlockByNumber', ['latest', false]).catch(
-        (): undefined => undefined,
-      ),
+      rpc('eth_getBlockByNumber', ['latest', false])
+        .then((result) => {
+          const head = record(result);
+          return {
+            block: integer(head.number),
+            timestamp: integer(head.timestamp),
+          };
+        })
+        .catch((): undefined => undefined),
       rpc('web3_clientVersion').catch((): undefined => undefined),
     ]);
-    const block = head === undefined ? undefined : integer(record(head).number);
-    const timestamp =
-      head === undefined ? undefined : integer(record(head).timestamp);
+    // The head can be absent or incomplete while the state sync is running.
+    // A valid eth_syncing response still supplies the client's progress.
+    const { block, timestamp } = head ?? {};
     const current = sync === false ? block : integer(record(sync).currentBlock);
     if (current === undefined) throw new Error('Execution head is missing');
     const target =
@@ -183,21 +189,28 @@ export const readClient = async (
   const distance = integer(sync.sync_distance);
   const target = integer(current + distance);
   const syncing = flag(sync.is_syncing);
-  const optimistic =
-    flag(sync.is_optimistic) ||
-    (head?.execution_optimistic !== undefined &&
-      flag(head.execution_optimistic));
+  const headOptimistic = head?.execution_optimistic;
+  const optimistic = flag(sync.is_optimistic) || headOptimistic === true;
   const executionOffline =
     sync.el_offline === undefined ? undefined : flag(sync.el_offline);
   let block: number | undefined;
   let timestamp: number | undefined;
-  if (head) {
-    const message = record(record(head.data).message);
-    const body = record(message.body);
-    const payload = body.execution_payload_header ?? body.execution_payload;
-    if (payload && Math.abs(integer(message.slot) - current) <= 1) {
-      block = integer(record(payload).block_number);
-      timestamp = integer(record(payload).timestamp);
+  if (
+    head &&
+    (headOptimistic === undefined || typeof headOptimistic === 'boolean')
+  ) {
+    try {
+      const message = record(record(head.data).message);
+      const body = record(message.body);
+      const payload = body.execution_payload_header ?? body.execution_payload;
+      if (payload && Math.abs(integer(message.slot) - current) <= 1) {
+        const parsedBlock = integer(record(payload).block_number);
+        timestamp = integer(record(payload).timestamp);
+        block = parsedBlock;
+      }
+    } catch {
+      // An incomplete head cannot prove synchronization, but it must not
+      // discard the valid progress from /eth/v1/node/syncing.
     }
   }
   return {
